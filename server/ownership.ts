@@ -3,17 +3,24 @@ import {transaction,pool,HttpError} from './db.js';
 export const accountId=(subject:string)=>createHash('sha256').update(subject).digest('hex');
 export async function ensureReader(id:string){
  const playAccount=accountId(id);
- await pool.query(`WITH registered AS (
+ await transaction(async db=>{
+  await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,2))',[id]);
+  await db.query(`WITH registered AS (
   INSERT INTO readers(id,play_account_id,free_claim_limit) VALUES($1,$2,0) ON CONFLICT DO NOTHING
   RETURNING id
  ), backfilled AS (
   UPDATE readers SET play_account_id=$2 WHERE id=$1 AND play_account_id IS NULL
  )
- INSERT INTO credit_grants(order_id,reader_id,amount) SELECT $3,id,2 FROM registered`,[id,playAccount,'signup:'+playAccount]);
+ INSERT INTO credit_grants(order_id,reader_id,amount)
+ SELECT $3,id,2 FROM registered WHERE NOT EXISTS (
+  SELECT 1 FROM retired_credit_orders WHERE order_hash=encode(sha256(convert_to($3,'UTF8')),'hex')
+ )`,[id,playAccount,'signup:'+playAccount]);
+ });
 }
 export async function freeClaimsRemaining(reader:string){
  const {rows:[row]}=await pool.query(`SELECT free_claim_limit -
   (SELECT count(*)::int FROM free_claims WHERE reader_id=readers.id) AS remaining FROM readers WHERE id=$1`,[reader]);
+ if (!row) throw new HttpError(404,'Narrivoy account not found');
  return row.remaining as number;
 }
 export const familyReadersSql=`SELECT $1::text AS reader_id UNION SELECT peer.reader_id FROM family_members me JOIN family_members peer ON peer.family_id=me.family_id WHERE me.reader_id=$1`;
@@ -33,6 +40,7 @@ export async function claimFree(reader:string,book:string){
  return transaction(async db=>{
   // The reader row serializes every distinct claim, including concurrent devices.
   const {rows:[account]}=await db.query('SELECT free_claim_limit FROM readers WHERE id=$1 FOR UPDATE',[reader]);
+  if (!account) throw new HttpError(404,'Narrivoy account not found');
   const b=await db.query('SELECT id FROM books WHERE id=$1 AND published=true',[book]);if(!b.rowCount)throw new HttpError(404,'Book is not published');
   const claims=await db.query('SELECT book_id,slot FROM free_claims WHERE reader_id=$1',[reader]);
   const shared=await db.query(`WITH eligible AS (${familyReadersSql}) SELECT 1 FROM (${permanentBooksSql}) owned WHERE book_id=$2`,[reader,book]);
@@ -69,4 +77,10 @@ export async function recordPurchase(reader:string,book:string,token:string,play
 export async function reconcile(play:PlayProvider,reader?:string){
  const rows=await pool.query("SELECT reader_id,book_id,token FROM purchases WHERE state<>'revoked' AND ($1::text IS NULL OR reader_id=$1)",[reader||null]);
  for(const row of rows.rows)await recordPurchase(row.reader_id,row.book_id,row.token,play);
+}
+export async function revokeBookPurchase(token:string){
+ await transaction(async db=>{
+  await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[token]);
+  await db.query("UPDATE purchases SET state='revoked',checked_at=now() WHERE token=$1 AND state<>'revoked'",[token]);
+ });
 }

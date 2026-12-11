@@ -1,4 +1,4 @@
-package com.bluegrain.books
+package com.bluegrain.narrivoy
 
 import org.json.JSONObject
 import org.json.JSONArray

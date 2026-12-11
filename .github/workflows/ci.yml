@@ -10,6 +10,21 @@ permissions:
   contents: read
 
 jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BACKEND_URL: https://example.invalid
+      GOOGLE_WEB_CLIENT_ID: readiness-check.apps.googleusercontent.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check the Android production variant
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          android/gradlew -p android :app:testProductionDebugUnitTest :app:lintProductionRelease :app:bundleProductionRelease
+
   checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -45,3 +60,20 @@ jobs:
       - run: node --import tsx tests/acceptance.ts
       - name: Build isolated reader API image
         run: docker build --platform=linux/amd64 --tag narrivoy-api:check .
+      - name: Check access boundaries in the reader API image
+        run: |
+          docker run --rm -i --entrypoint node narrivoy-api:check --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readdir } from 'node:fs/promises';
+          import { createApp } from './dist/server/app.js';
+          assert.deepEqual((await readdir('/app')).sort(), ['dist', 'node_modules', 'package.json']);
+          assert.deepEqual((await readdir('/app/dist')).sort(), ['server', 'shared']);
+          const app = createApp();
+          try {
+            assert.equal((await app.inject('/admin/')).statusCode, 404);
+            assert.equal((await app.inject('/admin/api/books')).statusCode, 404);
+            assert.equal((await app.inject('/me')).statusCode, 401);
+          } finally {
+            await app.close();
+          }
+          JS

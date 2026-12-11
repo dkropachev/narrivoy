@@ -1,4 +1,4 @@
-package com.bluegrain.books
+package com.bluegrain.narrivoy
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*

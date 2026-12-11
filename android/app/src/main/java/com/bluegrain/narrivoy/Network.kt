@@ -1,12 +1,15 @@
-package com.bluegrain.books
+package com.bluegrain.narrivoy
 
 import android.app.Activity
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.android.billingclient.api.*
 import com.android.billingclient.api.BillingFlowParams.ProductDetailsParams.SubscriptionProductReplacementParams
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -33,22 +36,56 @@ data class WalletStatus(
 data class FamilyMember(val id:String,val name:String,val isYou:Boolean,val isOwner:Boolean)
 data class FamilySummary(val id:String,val name:String,val isOwner:Boolean,val members:List<FamilyMember>)
 data class FamilyInvite(val code:String,val expiresAt:String)
+class BackendError(val status:Int,message:String):Exception(message)
 
 class BooksApi(private val activity:Activity){
  private val client=OkHttpClient.Builder().connectTimeout(20,TimeUnit.SECONDS).readTimeout(60,TimeUnit.SECONDS).build()
  var token:String?=null;private set
+ private var session=0
  suspend fun signIn(silent:Boolean=false):String{
+  val previousSession=session
   require(BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()){"Google sign-in needs a configured client ID"}
-  val option=GetGoogleIdOption.Builder().setServerClientId(BuildConfig.GOOGLE_WEB_CLIENT_ID).setFilterByAuthorizedAccounts(silent).setAutoSelectEnabled(silent).build()
-  val result=CredentialManager.create(activity).getCredential(activity,GetCredentialRequest.Builder().addCredentialOption(option).setPreferImmediatelyAvailableCredentials(silent).build())
-  token=GoogleIdTokenCredential.createFrom(result.credential.data).idToken
-  return request("/me").getString("accountId")
+  val option=if(silent){
+   GetGoogleIdOption.Builder().setServerClientId(BuildConfig.GOOGLE_WEB_CLIENT_ID)
+    .setFilterByAuthorizedAccounts(true).setAutoSelectEnabled(true).build()
+  }else GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID).build()
+  val request=GetCredentialRequest.Builder().addCredentialOption(option).setPreferImmediatelyAvailableCredentials(silent).build()
+  val result=try{
+   CredentialManager.create(activity).getCredential(activity,request)
+  }catch(error:NoCredentialException){
+   if(silent)throw error
+   throw IllegalStateException(activity.getString(R.string.google_account_unavailable),error)
+  }
+  val credential=GoogleIdTokenCredential.createFrom(result.credential.data).idToken
+  val profile=send("/me",if(silent)null else JSONObject(),credential,"GET")
+  if(previousSession!=session)throw CancellationException("Account session changed")
+  session++
+  token=credential
+  return profile.getString("accountId")
  }
  private fun url(path:String):String {require(BuildConfig.BACKEND_URL.startsWith("https://")){"Connect this build to an HTTPS book backend"};return BuildConfig.BACKEND_URL.trimEnd('/')+path}
- suspend fun request(path:String,body:JSONObject?=null):JSONObject=withContext(Dispatchers.IO){
-  val r=Request.Builder().url(url(path));token?.let{r.header("Authorization","Bearer $it")};if(body!=null)r.post(body.toString().toRequestBody("application/json".toMediaType()))
-  client.newCall(r.build()).execute().use{response->val json=JSONObject(response.body?.string()?:"{}");check(response.isSuccessful){json.optString("error","Backend unavailable")};json}
+ suspend fun request(path:String,body:JSONObject?=null):JSONObject{
+  val credential=token
+  val result=send(path,body,credential,"GET")
+  if(credential!=null&&credential!=token)throw CancellationException("Account session changed")
+  return result
  }
+ private suspend fun send(path:String,body:JSONObject?,credential:String?,method:String):JSONObject=withContext(Dispatchers.IO){
+  val r=Request.Builder().url(url(path))
+  credential?.let{r.header("Authorization","Bearer $it")}
+  if(body!=null)r.post(body.toString().toRequestBody("application/json".toMediaType()))
+  else r.method(method,null)
+  client.newCall(r.build()).execute().use{response->
+   val result=response.body?.string().orEmpty()
+   if(!response.isSuccessful){
+    val message=runCatching{JSONObject(result).getString("error")}.getOrDefault("Backend unavailable")
+    throw BackendError(response.code,message)
+   }
+   if(result.isBlank())JSONObject() else JSONObject(result)
+  }
+ }
+ suspend fun deleteAccount(){send("/me",null,checkNotNull(token),"DELETE")}
+ fun clearSession(){session++;token=null}
  suspend fun catalog(lang:String):List<CatalogBook>{val json=request("/catalog?language=$lang");return json.getJSONArray("books").objects().map{CatalogBook(it.getString("id"),it.getString("title"),it.getString("author"),it.getString("productId"),it.getString("sha256"),it.getLong("size"),it.getInt("version"),it.optInt("creditPrice",1),it.optBoolean("membershipIncluded"))}}
  suspend fun wallet():WalletStatus {
   val json=request("/me/wallet")

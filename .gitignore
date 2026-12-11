@@ -26,6 +26,9 @@ gha-creds-*.json
 *.key
 *service-account*.json
 *credentials*.json
+client_secret*.json
+google-services.json
+*.password
 .DS_Store
 !artifacts/verification/
 artifacts/verification/*

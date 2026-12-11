@@ -106,5 +106,10 @@
   <item quantity="many">Потратьте %1$d кредитов, чтобы оставить книгу в своей библиотеке.</item>
   <item quantity="other">Потратьте %1$d кредита, чтобы оставить книгу в своей библиотеке.</item>
  </plurals>
+ <string name="delete_account">Удалить аккаунт</string>
+ <string name="delete_account_confirm">Навсегда удалить аккаунт Narrivoy, кредиты, доступ к библиотеке и семейные данные? Если вы создали семейную группу, её участники потеряют общий доступ. Действующей подпиской можно управлять отдельно в Google Play.</string>
+ <string name="account_deleted">Ваш аккаунт Narrivoy удалён.</string>
+ <string name="privacy_policy">Политика конфиденциальности</string>
+ <string name="google_account_unavailable">Добавьте аккаунт Google на это устройство, чтобы войти в Narrivoy.</string>
  <string name="original_narration">Исходная озвучка</string>
 </resources>

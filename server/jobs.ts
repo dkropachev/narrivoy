@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pool} from './db.js';
 import {GooglePlay} from './google.js';
-import {reconcile} from './ownership.js';
+import {reconcilePlay} from './play-reconciliation.js';
 import {publicationSchema,registerPublication} from './publication.js';
 import {validateContents,readPackage} from '../shared/package.js';
 import {hash} from '../shared/io.js';
@@ -37,7 +37,7 @@ try{
    const db=await pool.connect();
    try{
     const {rows}=await db.query('SELECT pg_try_advisory_lock(64231824) AS acquired');
-    if(rows[0].acquired){try{await reconcile(new GooglePlay());}finally{await db.query('SELECT pg_advisory_unlock(64231824)');}}
+    if(rows[0].acquired){try{await reconcilePlay(new GooglePlay());}finally{await db.query('SELECT pg_advisory_unlock(64231824)');}}
    }finally{db.release();}
    break;
   }

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import urllib.error
 import unittest
 from unittest.mock import patch
 
@@ -57,16 +58,21 @@ class ReleaseTests(unittest.TestCase):
         self.image = Path(self.directory.name) / 'image.json'
         self.config = {'account': 'ci@example.iam.gserviceaccount.com', 'project': 'example-project',
                        'region': 'us-east1', 'service': 'faro-api', 'sql_instance': 'faro-postgres',
-                       'bucket': 'example-packages', 'repository': 'backend', 'android_package': 'com.bluegrain.books'}
+                       'bucket': 'example-packages', 'repository': 'backend', 'android_package': 'com.bluegrain.narrivoy'}
         self.image.write_text(json.dumps({'source_sha256': 'matching-source', 'image':
             'us-east1-docker.pkg.dev/example-project/backend/api@sha256:' + 'a' * 64}))
         for name, value in [('CONFIG', self.config), ('REGION', 'us-east1'), ('PROJECT', 'example-project'), ('IMAGE_FILE', self.image)]:
             p = patch.object(deploy, name, value); p.start(); self.addCleanup(p.stop)
         p = patch.object(deploy, 'source_hash', return_value='matching-source'); p.start(); self.addCleanup(p.stop)
         self.old = {'spec': {'template': {'spec': {'containers': [{'env': [
-            {'name': 'GOOGLE_CLIENT_ID', 'value': 'test.apps.googleusercontent.com'}]}]}}},
-            'status': {'latestReadyRevisionName': 'previous', 'url': 'https://example.run.app'}}
-        self.new = {'status': {'latestReadyRevisionName': 'candidate', 'url': 'https://example.run.app'}}
+            {'name': 'GOOGLE_CLIENT_ID', 'value': 'test.apps.googleusercontent.com'},
+            {'name': 'PRIVACY_CONTACT_EMAIL', 'value': 'privacy@example.com'}]}]}}},
+            'status': {'latestReadyRevisionName': 'previous', 'traffic': [{'revisionName': 'previous', 'percent': 100}],
+                       'url': 'https://example.run.app'}}
+        self.new = {'status': {'latestReadyRevisionName': 'previous', 'latestCreatedRevisionName': 'candidate',
+                               'url': 'https://example.run.app'}}
+        self.candidate = {'status': {'conditions': [{'type': 'Ready', 'status': 'True'}]},
+                          'spec': {'containers': [{'image': json.loads(self.image.read_text())['image']}]}}
 
     def test_missing_bootstrap_fails_before_mutation(self):
         with patch.object(deploy, 'query', side_effect=subprocess.CalledProcessError(1, ['gcloud'])), patch.object(deploy, 'gc') as gc:
@@ -80,6 +86,20 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'OAuth'):
                 deploy.release()
             gc.assert_not_called()
+
+    def test_missing_privacy_contact_fails_before_mutation(self):
+        self.old['spec']['template']['spec']['containers'][0]['env'].pop()
+        with patch.object(deploy, 'query', return_value=self.old), patch.object(deploy, 'gc') as gc:
+            with self.assertRaisesRegex(RuntimeError, 'PRIVACY_CONTACT_EMAIL'):
+                deploy.release()
+            gc.assert_not_called()
+
+    def test_database_user_api_errors_do_not_echo_password(self):
+        password = 'placeholder-sensitive-value'
+        response = urllib.error.HTTPError('https://sqladmin.googleapis.com/', 400, password, {}, None)
+        with patch.object(deploy, 'gc', return_value='test-token'), patch.object(deploy.urllib.request, 'urlopen', side_effect=response):
+            with self.assertRaisesRegex(RuntimeError, '^Cloud SQL user creation returned HTTP 400$'):
+                deploy.create_database_user('faro-postgres', password)
 
     def test_changed_source_rejected_before_migration(self):
         with patch.object(deploy, 'release_preflight', return_value=self.old), patch.object(deploy, 'source_hash', return_value='changed'), patch.object(deploy, 'gc') as gc:
@@ -105,7 +125,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(len(gc.call_args_list), 2)
 
     def test_failed_smoke_restores_previous_traffic_and_keeps_old_job_images(self):
-        with patch.object(deploy, 'release_preflight', return_value=self.old), patch.object(deploy, 'query', return_value=self.new), patch.object(deploy, 'gc') as gc, patch.object(deploy, 'smoke', side_effect=RuntimeError('unhealthy')):
+        with patch.object(deploy, 'release_preflight', return_value=self.old), patch.object(deploy, 'query', side_effect=[self.new, self.candidate]), patch.object(deploy, 'gc') as gc, patch.object(deploy, 'smoke', side_effect=RuntimeError('unhealthy')):
             with self.assertRaisesRegex(RuntimeError, 'unhealthy'): deploy.release()
             self.assertIn('--to-revisions=previous=100', gc.call_args_list[-1].args)
             jobs = [c.args[3] for c in gc.call_args_list if c.args[:3] == ('run', 'jobs', 'update')]
@@ -113,12 +133,13 @@ class ReleaseTests(unittest.TestCase):
 
     def test_success_updates_jobs_only_after_smoke(self):
         calls = []
-        with patch.object(deploy, 'release_preflight', return_value=self.old), patch.object(deploy, 'query', return_value=self.new), patch.object(deploy, 'gc', side_effect=lambda *a, **k: calls.append(a)), patch.object(deploy, 'smoke', side_effect=lambda url: calls.append(('smoke', url))):
+        with patch.object(deploy, 'release_preflight', return_value=self.old), patch.object(deploy, 'query', side_effect=[self.new, self.candidate]), patch.object(deploy, 'gc', side_effect=lambda *a, **k: calls.append(a)), patch.object(deploy, 'smoke', side_effect=lambda url: calls.append(('smoke', url))):
             deploy.release()
         smoke_index = next(i for i, c in enumerate(calls) if c[0] == 'smoke')
         for job in ['faro-publish', 'faro-reconcile']:
             self.assertGreater(next(i for i, c in enumerate(calls) if c[:4] == ('run', 'jobs', 'update', job)), smoke_index)
         self.assertTrue(any('--no-traffic' in c for c in calls))
+        self.assertTrue(any('--to-revisions=candidate=100' in c for c in calls))
 
 
 if __name__ == '__main__':

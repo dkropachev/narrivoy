@@ -8,5 +8,6 @@
   "sql_instance": "faro-postgres",
   "bucket": "your-google-cloud-project-packages",
   "repository": "backend",
-  "android_package": "com.bluegrain.books"
+  "android_package": "com.bluegrain.narrivoy",
+  "privacy_contact_email": "privacy@example.com"
 }

@@ -1,4 +1,4 @@
-package com.bluegrain.books
+package com.bluegrain.narrivoy
 
 import android.os.Bundle
 import android.content.Context
@@ -70,7 +70,7 @@ class MainActivity:ComponentActivity(){
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun Narrivoy(model:ReaderModel){
  val state by model.ui.collectAsStateWithLifecycle()
- val activity=androidx.compose.ui.platform.LocalContext.current as ComponentActivity
+ val activity=checkNotNull(androidx.activity.compose.LocalActivity.current)
  val scope=rememberCoroutineScope()
  val api=remember{BooksApi(activity)}
  var accountId by remember{mutableStateOf<String?>(null)}
@@ -81,6 +81,13 @@ class MainActivity:ComponentActivity(){
  var freeRemaining by remember{mutableIntStateOf(0)}
  var connectionEpoch by remember{mutableIntStateOf(0)}
  fun task(block:suspend()->Unit){scope.launch{model.busy(true);try{block()}catch(e:CancellationException){throw e}catch(e:Exception){model.message(e.message?:activity.getString(R.string.operation_failed))}finally{model.busy(false)}}}
+ fun clearAccount(){
+  api.clearSession()
+  accountId=null
+  wallet=null
+  freeRemaining=0
+  model.clearAccount()
+ }
  suspend fun refreshWallet(){
   val account=accountId
   val loaded=api.wallet()
@@ -130,9 +137,14 @@ class MainActivity:ComponentActivity(){
    }
    model.ownership(api.ownership());freeRemaining=api.request("/me").getInt("freeRemaining")
    handlePurchases(billing.restore(),false)
-  }catch(e:CancellationException){throw e}catch(_:Exception){/* Keep the last verified offline ownership until reconnect succeeds. */}
+  }catch(e:CancellationException){throw e}catch(e:BackendError){
+   if(e.status==404)clearAccount()
+  }catch(_:Exception){/* Keep the last verified offline ownership until reconnect succeeds. */}
  }
- LaunchedEffect(Unit){while(true){delay(5*60*1000L);if(!BuildConfig.DEMO&&api.token!=null)try{refreshWallet();model.ownership(api.ownership())}catch(_:Exception){}}}
+ LaunchedEffect(Unit){while(true){delay(5*60*1000L);if(!BuildConfig.DEMO&&api.token!=null)try{
+  refreshWallet()
+  model.ownership(api.ownership())
+ }catch(e:CancellationException){throw e}catch(e:BackendError){if(e.status==404)clearAccount()}catch(_:Exception){}}}
  BackHandler(enabled=hubOpen||state.opened!=null){if(hubOpen)hubOpen=false else if(state.lookup!=null)model.closeLookup()else model.closeBook()}
  val hubAction=stringResource(R.string.open_books_family)
  val narrationAction=stringResource(R.string.open_narration)
@@ -202,7 +214,12 @@ class MainActivity:ComponentActivity(){
     if(accountId!=id)wallet=null
     accountId=id;model.account(id);refreshWallet();model.ownership(api.ownership());freeRemaining=api.request("/me").getInt("freeRemaining")
     handlePurchases(billing.restore(),false)
-   }},onClose={hubOpen=false})
+   }},onDeleteAccount={
+    api.deleteAccount()
+    clearAccount()
+    hubOpen=false
+    model.message(activity.getString(R.string.account_deleted))
+   },onClose={hubOpen=false})
   }
  }
  if(narrationOpen)NarrationPanel(model,state){narrationOpen=false}

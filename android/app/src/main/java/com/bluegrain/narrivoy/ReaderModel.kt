@@ -1,4 +1,4 @@
-package com.bluegrain.books
+package com.bluegrain.narrivoy
 
 import android.app.Application
 import android.net.Uri
@@ -120,6 +120,18 @@ class ReaderModel(app:Application):AndroidViewModel(app){
   prefs.edit().putString("account",accountId).remove("ownership").remove("memberBookIds").remove("memberUntil").apply()
   closeBook()
   scheduleMembershipExpiry()
+ }
+ fun clearAccount(){
+  player.stop()
+  player.clearMediaItems()
+  resumeAfterLookup=false
+  membershipExpiryJob?.cancel()
+  val accountKeys=setOf("account","ownership","memberBookIds","memberUntil")
+  val progressPrefixes=listOf("progressVersion:","position:","passage:","reading:","lastOpened:")
+  val edit=prefs.edit()
+  prefs.all.keys.filter{key->key in accountKeys || progressPrefixes.any{key.startsWith(it)}}.forEach{edit.remove(it)}
+  edit.apply()
+  mutable.value=mutable.value.copy(opened=null,lookup=null,playing=false,position=0,visiblePassage=null,installed=libraryBooks())
  }
  fun ownedIds():Set<String> = prefs.getStringSet("ownership",emptySet())!!.toSet()
  fun memberIds():Set<String> = if(prefs.getLong("memberUntil",0)>System.currentTimeMillis())prefs.getStringSet("memberBookIds",emptySet())!!.toSet() else emptySet()
