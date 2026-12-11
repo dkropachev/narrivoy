@@ -3,6 +3,7 @@ import java.security.MessageDigest
 
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 fun setting(name:String)=providers.gradleProperty(name).orElse(providers.environmentVariable(name)).getOrElse("")
+val bundledBook=rootProject.file("../artifacts/la-luz-del-faro-v4.bookpack")
 fun quoted(s:String)="\""+s.replace("\\","\\\\").replace("\"","\\\"")+"\""
 val uploadSigning = listOf("ANDROID_UPLOAD_KEYSTORE", "ANDROID_UPLOAD_STORE_PASSWORD",
  "ANDROID_UPLOAD_KEY_ALIAS", "ANDROID_UPLOAD_KEY_PASSWORD")
@@ -31,7 +32,7 @@ android {
  productFlavors {
   create("demo") {
    dimension="delivery";applicationIdSuffix=".demo";buildConfigField("boolean","DEMO","true")
-   val pack=rootProject.file("../artifacts/la-luz-del-faro-v1.bookpack")
+   val pack=bundledBook
    val digest=MessageDigest.getInstance("SHA-256")
    if(pack.exists())pack.inputStream().use{input->val buffer=ByteArray(65536);while(true){val count=input.read(buffer);if(count<0)break;digest.update(buffer,0,count)}}
    buildConfigField("String","BUNDLED_BOOK_HASH",quoted(if(pack.exists())digest.digest().joinToString(""){"%02x".format(it)} else ""))
@@ -51,7 +52,7 @@ android {
  testOptions {unitTests.isReturnDefaultValues=true}
 }
 val prepareDemoAssets by tasks.registering(Sync::class){
- val pack=rootProject.file("../artifacts/la-luz-del-faro-v1.bookpack")
+ val pack=bundledBook
  from(pack);into(layout.buildDirectory.dir("generated/demoAssets/bookpacks"))
  doFirst {require(pack.exists()){"Generate and validate the finished bookpack before building the demo"}}
 }

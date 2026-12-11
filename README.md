@@ -25,16 +25,15 @@ Google Cloud preparation and deployment commands are in [deploy/gcp/README.md](d
 
 GitHub Actions runs type checks, unit/database tests, deployment recovery tests, book validation and an isolated API image build. Pushes to `prod` run those checks, authenticate to Google Cloud through OIDC, build/push an immutable image, migrate, update Cloud Run, and verify the deployed endpoints. Initial infrastructure and Google OAuth setup must be completed first. See [CI/CD setup](deploy/gcp/CI-CD.md). Generation and its credentials remain on the local PC.
 
-## First delivery
+## Faro demo
 
-- [Installable Narrivoy demo APK](https://github.com/dkropachev/narrivoy/releases/download/v0.1.0/narrivoy-demo.apk): current name and icon, complete book bundled, with no account or API credential needed for offline reading.
-- [Finished book package](https://github.com/dkropachev/narrivoy/releases/download/v0.1.0/la-luz-del-faro-v1.bookpack): Spanish original, English and Russian editions, narrated audio, contextual explanations, aligned words and six animated scenes.
-- [Original verification report](artifacts/verification/report.json), [current Android preview](artifacts/verification/narrivoy/android-library.png), and [current studio preview](artifacts/verification/narrivoy/studio-desktop.png).
-- [Current source archive](https://github.com/dkropachev/narrivoy/archive/refs/heads/main.zip): Android, backend API, separate local generation code/skills, approved branding, finished content and deployment preparation; excludes credentials and build caches. The release also contains its matching source snapshot.
+Run `npm ci` and `npm run book:pack`, then follow the [Android build instructions](#android) to bundle Faro v4 for offline use. Install the resulting APK with `adb install -r android/app/build/outputs/apk/demo/debug/app-demo-debug.apk`, or transfer it to an Android 8+ device.
 
-Install with `adb install -r artifacts/narrivoy-demo.apk`, or transfer the APK to an Android 8+ device. The demo is signed with a development certificate. Production Google identity, Play products/service-account/PubSub configuration, public HTTPS hosting and release signing remain deployment prerequisites; live billing has not been verified.
+The demo is signed with a development certificate. Production Google identity, Play products, service-account and Pub/Sub configuration, public HTTPS hosting and release signing are deployment prerequisites. Live billing still needs verification.
 
-To rebuild the bundled demo from the source archive without generating content again, run `npm ci`, `npm run book:pack`, then the Android build below. To publish the supplied finished book in a fresh local studio, seed it, start the backend, open it in the studio and select **Publish**. Generation credentials are required only for generating or replacing content.
+[Original verification report](artifacts/verification/report.json), [Android preview](artifacts/verification/narrivoy/android-library.png), and [studio preview](artifacts/verification/narrivoy/studio-desktop.png).
+
+To publish the finished book in a fresh local studio, seed it, start the backend, open it in the studio and select **Publish**. Generation credentials are required only for generating or replacing content.
 
 ## Run the studio
 
@@ -83,6 +82,33 @@ Checkpoints bind input content, model settings and generation revision; complete
 
 Illustrations live in `books/la-luz-del-faro/assets/`. Their generation prompts and provenance are in `books/la-luz-del-faro/illustrations.json`. Transparent clouds, lamp glow, door and lighthouse beam are stored separately from six backgrounds. Scene coordinates and cues travel inside the package; they can be adjusted in the studio without recompiling Android.
 
+## Generate narration from an approved recording locally
+
+Run `book:narration` after the book's edition text is ready in `reader-draft.json` or `book.json`. It uses your signed-in local [Suno MCP connection](https://help.suno.com/en/articles/14551361) to send the approved audio reference and exact passage text to Suno v6 Cover. The style is `Spoken-word narration`. The reference supplies the delivery, and the script supplies the words.
+
+```sh
+# Preview one English passage using Дарья's approved Russian recording.
+npm run book:narration -- books/la-luz-del-faro --language en --reference-language ru --persona darya --passage s1
+# Submit that passage to Suno.
+npm run book:narration -- books/la-luz-del-faro --language en --reference-language ru --persona darya --passage s1 --generate
+```
+
+Omit `--passage` to process every passage in the selected edition. The default is the persona's preferred recording. Use `--reference quiet-backing` to select a saved reference with music. Each remote submission and take list is recorded under the book's ignored `work/suno-reference/` directory. Rerunning the same command resumes the saved submission. Use `--attempt NAME` for a fresh batch, `--target-seconds N` to give a clipped passage more room, or `--audio-influence N` to adjust the strength of the reference on a scale from 0 to 1. Review the words, ending, and delivery before downloading and aligning a take for the book. This command stages candidates only. Suno hosts the audio, while the command runs locally and writes candidates outside the book package.
+
+## Generate book ambience locally
+
+Use the [book-ambience skill](.agents/skills/book-ambience/SKILL.md) and
+[agent](.codex/agents/book-ambience.toml) to extract environmental sound cues from
+an edition. The cue plan ties each sound to the passage that supports it. A
+different narration can use the same plan with its own word timings.
+
+```sh
+npm run book:ambience -- books/la-luz-del-faro books/la-luz-del-faro/ambience/es.json
+```
+
+This prints the timed Spanish cue plan. Once the plan has local sound assets,
+add `--output NEW_DIR` to render a separate WAV and its timing manifest.
+
 ## Book package
 
 `.bookpack` is a versioned ZIP with `book.json`, original `source.json`, `narration.json`, three complete WAV tracks, shared PNG layers, cover, and `checksums.json`. Text, contextual explanations in all three languages, stable word IDs, millisecond word timings, cross-edition story-beat references and animation instructions are embedded in `book.json`. Runtime scene state is a pure function of the edition and playback position. Silent reading uses the visible passage's final composition. Reduced motion uses static compositions. Animation never advances on a separate wall clock.
@@ -98,7 +124,7 @@ JAVA_HOME=/path/to/jdk17 ./gradlew :app:assembleDemoDebug
 # APK: app/build/outputs/apk/demo/debug/app-demo-debug.apk
 ```
 
-The demo build requires the finished `artifacts/la-luz-del-faro-v1.bookpack` and bundles it for offline use. Production contains no bundled book or entitlement bypass:
+The demo build requires the finished `artifacts/la-luz-del-faro-v4.bookpack` and bundles it for offline use. Production contains no bundled book or entitlement bypass:
 
 ```sh
 ./gradlew :app:assembleProductionRelease \
@@ -111,6 +137,10 @@ Production release output is unsigned until signed with your Play app signing/up
 Pull inward from either side edge to open the full-screen bookshop, family, and preferences area. A compact 55 dp strip keeps Listen/Pause, seeking, and speed available while reading; pull up from the bottom edge for narration and follow-word options. The reader has no top app bar and stays in portrait on phones. UI language (English, Spanish, or Russian) is independent of reading and explanation languages. The installed book is shown from local storage immediately; the bundled package is installed again only when its content hash changes.
 
 Family owners can create a group of up to six accounts and issue single-use invitation codes that expire after seven days. Members share access to all permanently claimed and currently purchased books, while each device retains its own reading progress. Leaving or deleting a family removes shared access at the next successful ownership reconciliation; independently owned books remain available. Pending or revoked purchases are never shared. Apply `server/schema.sql` before running the updated backend. The offline demo exposes the new screens and local preferences/narration controls; purchases and cross-device family sharing require the configured HTTPS backend, Google identity, and Google Play setup described below.
+
+Faro v4 bundles complete ElevenLabs narrations by Leonardo in Spanish, George in English, and Klara in Russian. An edition with multiple complete recordings shows the Narration picker in the bottom panel. Switching narrations keeps the reader on the same word using each recording’s timing.
+
+Each edition has its own set of persona names in the [persona catalog](books/la-luz-del-faro/audio/samples/personas.json). The Russian edition has approved opening-passage references for Marina, Anton, Mikhail, and Darya. The English and Spanish persona names are reserved for future recordings. The reader offers narrations once a complete recording has been aligned and verified.
 
 Media3 provides narration playback and audio focus. Tapping a word pauses playback and its scene, and opens the contextual explanation sheet. Dismissal resumes only previously active playback, two seconds before the selected word. Backgrounding always pauses. Position and silent-reading passage are persisted per book and edition; language, speed, narration, auto-scroll and motion settings survive relaunch. Installed books remain available offline using the last reconciled ownership; signing into a different account clears the previous account's cached grants before reconciliation.
 

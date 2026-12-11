@@ -107,4 +107,5 @@
  <string name="account_deleted">Se eliminó tu cuenta de Narrivoy.</string>
  <string name="privacy_policy">Política de privacidad</string>
  <string name="google_account_unavailable">Añade una cuenta de Google a este dispositivo para iniciar sesión en Narrivoy.</string>
+ <string name="original_narration">Narración original</string>
 </resources>

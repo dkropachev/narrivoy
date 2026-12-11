@@ -9,6 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "book:generate": "tsx generation/generate.ts",
+    "book:narration": "tsx generation/reference-narration.ts",
+    "book:ambience": "tsx generation/ambience.ts",
     "book:pack": "tsx generation/pack.ts",
     "book:validate": "tsx generation/pack.ts --validate",
     "db:migrate": "tsx server/migrate.ts",

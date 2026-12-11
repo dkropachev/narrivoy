@@ -10,7 +10,10 @@ export const wordSchema = z.object({ id, text: z.string().min(1), start: z.numbe
 export const passageSchema = z.object({ id, sceneId: id, title: z.string().min(1), text: z.string().min(1), words: z.array(wordSchema).min(1) });
 export const cueSchema = z.object({ id, sceneId: id, layerId: id, wordId: id,
   action: z.enum(['drift','flicker','sweep','open']), duration: z.number().int().min(100).max(120000), repeat: z.boolean() });
-export const editionSchema = z.object({ language, title: z.string().min(1), audio: assetPath,
+export const narrationSchema = z.object({id:id.refine(value=>value!=='default'),title:z.string().min(1),description:z.string().optional(),audio:assetPath,
+  duration:z.number().int().positive(),alignment:z.literal('mfa'),transcriptVerified:z.literal(true),
+  words:z.array(z.object({id,start:z.number().int().nonnegative(),end:z.number().int().positive()})).min(1)});
+export const editionSchema = z.object({ language, title: z.string().min(1), audio: assetPath,narrator:z.string().optional(),narrations:z.array(narrationSchema).optional(),
   duration: z.number().int().positive(), alignment: z.literal('mfa'), transcriptVerified: z.literal(true),
   passages: z.array(passageSchema).min(6), cues: z.array(cueSchema) });
 export const bookSchema = z.object({ formatVersion: z.literal(1), id, version: z.number().int().positive(),
@@ -23,6 +26,12 @@ export const bookSchema = z.object({ formatVersion: z.literal(1), id, version: z
 export type Book = z.infer<typeof bookSchema>;
 export type Edition = z.infer<typeof editionSchema>;
 export type Word = z.infer<typeof wordSchema>;
+export function narrationEdition(edition:Edition,narrationId='default'):Edition {
+  const narration=edition.narrations?.find(n=>n.id===narrationId);
+  if(!narration)return edition;
+  const timings=new Map(narration.words.map(w=>[w.id,w]));
+  return {...edition,audio:narration.audio,duration:narration.duration,passages:edition.passages.map(p=>({...p,words:p.words.map(w=>({...w,start:timings.get(w.id)!.start,end:timings.get(w.id)!.end}))}))};
+}
 export function tokenize(text: string): string[] { return text.trim().split(/\s+/u); }
 export function normalized(text:string):string[] { return text.toLocaleLowerCase().normalize('NFC').replaceAll('’',"'").match(/[\p{L}\p{N}]+(?:'[\p{L}]+)*/gu) || []; }
 export function validateBook(input:unknown):Book {
@@ -33,6 +42,14 @@ export function validateBook(input:unknown):Book {
   for(const scene of b.scenes) unique(scene.layers.map(l=>l.id),'layer');
   for(const lang of languages){
     const e=b.editions[lang]; if(e.language!==lang) throw new Error('Edition language mismatch');
+    unique((e.narrations||[]).map(n=>n.id),'narration');
+    unique([e.audio,...(e.narrations||[]).map(n=>n.audio)],'narration audio');
+    const baseWords=e.passages.flatMap(p=>p.words);
+    for(const n of e.narrations||[]){
+      if(n.words.length!==baseWords.length||n.words.some((w,i)=>w.id!==baseWords[i].id))throw new Error('Narration word coverage mismatch');
+      let previous=0;
+      for(const w of n.words){if(w.start<previous||w.end<=w.start||w.end>n.duration)throw new Error('Invalid narration word timing');previous=w.end;}
+    }
     unique(e.passages.map(p=>p.id),'passage'); unique(e.passages.flatMap(p=>p.words.map(w=>w.id)),'word'); unique(e.cues.map(c=>c.id),'cue');
     if(new Set(e.passages.map(p=>p.sceneId)).size!==6) throw new Error('All six scenes must be covered');
     const words=new Map(e.passages.flatMap(p=>p.words.map(w=>[w.id,{...w,sceneId:p.sceneId}] as const)));
@@ -56,8 +73,8 @@ export function validateBook(input:unknown):Book {
 }
 
 /** Entire visual state is a pure function of media time; no animation callbacks. */
-export function sceneState(book:Book, lang:typeof languages[number], position:number, reducedMotion=false, visiblePassage?:string){
-  const e=book.editions[lang];
+export function sceneState(book:Book, lang:typeof languages[number], position:number, reducedMotion=false, visiblePassage?:string,narrationId='default'){
+  const e=narrationEdition(book.editions[lang],narrationId);
   const t=Math.max(0,Math.min(Number.isFinite(position)?position:0,e.duration));
   const passage=visiblePassage ? e.passages.find(p=>p.id===visiblePassage) : e.passages.findLast(p=>p.words[0].start<=t);
   const p=passage||e.passages[0], clock=visiblePassage?p.words.at(-1)!.end:t;

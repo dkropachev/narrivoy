@@ -102,33 +102,57 @@ class LibraryUiTest {
   val prefs=context.getSharedPreferences("reader",0)
   try{
    val old=JSONObject(File(original.directory,"book.json").readText()).put("id",id).put("version",1)
+   val oldEn=old.getJSONObject("editions").getJSONObject("en")
+   val times=org.json.JSONArray()
+   for(p in oldEn.getJSONArray("passages").objects())for(w in p.getJSONArray("words").objects())times.put(JSONObject().put("id",w.getString("id")).put("start",w.getLong("start")*2).put("end",w.getLong("end")*2))
+   oldEn.put("narrations",org.json.JSONArray().put(JSONObject().put("id","removed").put("title","Removed narrator").put("audio","audio/removed.wav").put("duration",oldEn.getLong("duration")*2).put("alignment","mfa").put("transcriptVerified",true).put("words",times)))
    File(oldDir,"book.json").writeText(old.toString())
    val updated=JSONObject(old.toString()).put("version",2)
    for(language in listOf("es","en","ru")){
     val e=updated.getJSONObject("editions").getJSONObject(language)
-    e.put("duration",e.getLong("duration")*2)
+    e.remove("narrations");e.put("duration",e.getLong("duration")*4)
     for(p in e.getJSONArray("passages").objects())for(w in p.getJSONArray("words").objects()){
-     w.put("start",w.getLong("start")*2);w.put("end",w.getLong("end")*2)
+     w.put("start",w.getLong("start")*4);w.put("end",w.getLong("end")*4)
     }
    }
    File(newDir,"book.json").writeText(updated.toString())
    // Simulate the verified installation pointer moving before bookmark migration.
    pointer.writeText(newDir.name)
-   prefs.edit().putInt("progressVersion:$id",1).putLong("position:$id:en",12000).commit()
+   prefs.edit().putInt("progressVersion:$id",1).putLong("position:$id:en",12000).putString("narration:$id:en","removed").commit()
    compose.runOnUiThread{
     val store=ViewModelStore()
     try{
      val fresh=ViewModelProvider(store,ViewModelProvider.AndroidViewModelFactory.getInstance(context.application))[ReaderModel::class.java]
      assertTrue(fresh.ui.value.installed.any{it.book.id==id})
      assertEquals(24000L,prefs.getLong("position:$id:en",0))
-     assertEquals(2,prefs.getInt("progressVersion:$id",0))
+     assertEquals(2,prefs.getInt("progressVersion:$id",0));assertEquals("default",prefs.getString("narration:$id:en",null))
     }finally{store.clear()}
    }
   }finally{
    pointer.delete();oldDir.deleteRecursively();newDir.deleteRecursively()
-   prefs.edit().remove("progressVersion:$id").remove("position:$id:en").commit()
+   prefs.edit().remove("progressVersion:$id").remove("position:$id:en").remove("narration:$id:en").commit()
    compose.runOnUiThread{model().reload()}
   }
+ }
+
+ @Test fun klaraIsTheOnlyRussianNarratorAndPickerIsHidden(){
+  val book=installed();val originalSettings=model().ui.value.settings
+  val base=book.book.editions.getValue("ru")
+  assertEquals("Клара",base.narrator);assertTrue(base.narrations.isEmpty())
+  compose.runOnUiThread{
+   model().closeBook()
+   compose.activity.getSharedPreferences("reader",0).edit().putString("narration:${book.book.id}:ru","ru-grigory-lively").commit()
+   model().reload();model().settings(originalSettings.copy(language="ru",narration=true));model().open(book)
+   assertEquals("default",model().ui.value.narrationId)
+   assertEquals(base,model().ui.value.edition)
+   assertTrue(model().player.currentMediaItem!!.localConfiguration!!.uri.path!!.endsWith(base.audio))
+  }
+  compose.onNodeWithTag("settings-gesture").performTouchInput{val start=Offset(width/2f,height-140f);swipe(start,start+Offset(0f,-300f),450)}
+  compose.onNodeWithTag("narration-panel").assertIsDisplayed()
+  compose.onNodeWithTag("narrator-picker").assertDoesNotExist()
+  compose.onNodeWithText(compose.activity.getString(R.string.done)).performClick()
+  compose.onNodeWithTag("narration-transport").assertIsDisplayed()
+  compose.runOnUiThread{model().closeBook();model().settings(originalSettings)}
  }
 
 }

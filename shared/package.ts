@@ -1,9 +1,9 @@
 import yauzl from 'yauzl';
 import {z} from 'zod';
-import {validateBook,assetPath,normalized,type Book} from './book.js';
+import {validateBook,assetPath,normalized,narrationEdition,type Book} from './book.js';
 import {hash} from './io.js';
 const maxSize=200*1024*1024;
-export function references(book:Book){return new Set(['book.json','source.json','narration.json',book.cover,...book.scenes.flatMap(s=>[s.background,...s.layers.map(l=>l.asset)]),...Object.values(book.editions).map(e=>e.audio)]);}
+export function references(book:Book){return new Set(['book.json','source.json','narration.json',book.cover,...book.scenes.flatMap(s=>[s.background,...s.layers.map(l=>l.asset)]),...Object.values(book.editions).flatMap(e=>[e.audio,...(e.narrations||[]).map(n=>n.audio)])]);}
 export function validateContents(files:Map<string,Buffer>){
  const checks=z.record(z.string(),z.string().regex(/^[a-f0-9]{64}$/)).parse(JSON.parse(files.get('checksums.json')?.toString()||'null'));
  const expected=new Set([...Object.keys(checks),'checksums.json']);if(expected.size!==files.size)throw new Error('Unlisted package entries');
@@ -14,8 +14,9 @@ export function validateContents(files:Map<string,Buffer>){
  const source=JSON.parse(files.get('source.json')!.toString());
  if(source.language!=='es'||normalized(source.passages.map((p:any)=>p.text).join(' ')).join(' ')!==normalized(book.editions.es.passages.map(p=>p.text).join(' ')).join(' '))throw new Error('Spanish edition differs from original source');
  const evidence=JSON.parse(files.get('narration.json')!.toString());
- for(const [lang,edition] of Object.entries(book.editions)){
-  const proof=evidence.editions?.[lang],audio=files.get(edition.audio)!;
+ for(const [lang,base] of Object.entries(book.editions))for(const narrationId of ['default',...(base.narrations||[]).map(n=>n.id)]){
+  const edition=narrationEdition(base,narrationId);
+  const proof=narrationId==='default'?evidence.editions?.[lang]:evidence.editions?.[lang]?.narrations?.[narrationId],audio=files.get(edition.audio)!;
   if(!proof||proof.audioSha256!==hash(audio)||normalized(proof.transcript||'').join(' ')!==normalized(edition.passages.map(p=>p.text).join(' ')).join(' '))throw new Error('Narration evidence does not match edition');
   if(audio.length<44||audio.toString('ascii',0,4)!=='RIFF'||audio.toString('ascii',8,12)!=='WAVE'||audio.toString('ascii',36,40)!=='data'||audio.readUInt16LE(20)!==1||audio.readUInt16LE(34)!==16)throw new Error('Unsupported or incomplete narration audio');
   const rate=audio.readUInt32LE(24),channels=audio.readUInt16LE(22),size=audio.readUInt32LE(40);

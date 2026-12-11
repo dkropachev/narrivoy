@@ -10,7 +10,7 @@
  <string name="explanation_language">Объяснения слов</string>
  <string name="language_help">Язык приложения меняет меню и элементы управления. Языки чтения и объяснений выбираются отдельно.</string>
  <string name="reduced_motion">Уменьшить движение</string>
- <string name="narration">Озвучивание</string>
+ <string name="narration">Озвучка</string>
  <string name="narration_enabled">Читать с озвучиванием</string>
  <string name="follow_words">Следить за произносимыми словами</string>
  <string name="narration_speed">Скорость озвучивания</string>
@@ -111,4 +111,5 @@
  <string name="account_deleted">Ваш аккаунт Narrivoy удалён.</string>
  <string name="privacy_policy">Политика конфиденциальности</string>
  <string name="google_account_unavailable">Добавьте аккаунт Google на это устройство, чтобы войти в Narrivoy.</string>
+ <string name="original_narration">Исходная озвучка</string>
 </resources>

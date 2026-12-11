@@ -31,8 +31,9 @@ class BookStore(private val context:Context){
     require((b.assets()+setOf("book.json","source.json","narration.json")).all{it in names}){"Missing package asset"}
     fun normalized(text:String)=Regex("[\\p{L}\\p{N}]+(?:['’][\\p{L}]+)*").findAll(java.text.Normalizer.normalize(text.lowercase(java.util.Locale.ROOT),java.text.Normalizer.Form.NFC)).joinToString(" "){it.value}
     val proof=JSONObject(File(staging,"narration.json").readText()).getJSONObject("editions")
-    for((language,edition)in b.editions){
-     val audio=File(staging,edition.audio);val evidence=proof.getJSONObject(language)
+    for((language,base)in b.editions)for(narrationId in listOf("default")+base.narrations.map{it.id}){
+     val edition=base.narration(narrationId)
+     val audio=File(staging,edition.audio);val evidence=if(narrationId=="default")proof.getJSONObject(language) else proof.getJSONObject(language).getJSONObject("narrations").getJSONObject(narrationId)
      require(evidence.getString("audioSha256")==sha256(audio)&&normalized(evidence.getString("transcript"))==normalized(edition.passages.joinToString(" "){it.text})){"Narration evidence mismatch"}
      val bytes=ByteArray(44);RandomAccessFile(audio,"r").use{it.readFully(bytes)};val header=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
      require(String(bytes,0,4)=="RIFF"&&String(bytes,8,4)=="WAVE"&&String(bytes,36,4)=="data"&&header.getShort(20).toInt()==1&&header.getShort(34).toInt()==16)

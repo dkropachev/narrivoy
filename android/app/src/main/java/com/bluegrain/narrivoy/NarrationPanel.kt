@@ -14,9 +14,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 
 @Composable fun NarrationTransport(model:ReaderModel,state:ReaderUi){
- val edition=state.opened?.book?.editions?.get(state.settings.language)?:return
+ val edition=state.edition?:return
  var dragging by remember(edition.language){mutableStateOf<Float?>(null)}
  var speedMenu by remember{mutableStateOf(false)}
  val positionLabel=stringResource(R.string.position)
@@ -37,7 +38,7 @@ import androidx.compose.ui.unit.dp
     TextButton(onClick={speedMenu=true},contentPadding=PaddingValues(horizontal=8.dp),modifier=Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp).semantics{contentDescription=speedLabel}){
      Text("${state.settings.speed.toString().removeSuffix(".0")}×",style=MaterialTheme.typography.labelLarge)
     }
-    DropdownMenu(expanded=speedMenu,onDismissRequest={speedMenu=false}){
+    DropdownMenu(expanded=speedMenu,onDismissRequest={speedMenu=false},containerColor=Paper){
      for(speed in listOf(.75f,1f,1.25f,1.5f))DropdownMenuItem(text={Text("$speed×")},onClick={model.settings(state.settings.copy(speed=speed));speedMenu=false})
     }
    }
@@ -55,9 +56,32 @@ import androidx.compose.ui.unit.dp
    }
    if(state.opened==null)Text(stringResource(R.string.open_book_first),style=MaterialTheme.typography.bodyMedium)
    else{
+    NarrationPicker(model,state)
     SettingSwitch(stringResource(R.string.narration_enabled),state.settings.narration){model.settings(state.settings.copy(narration=it))}
     SettingSwitch(stringResource(R.string.follow_words),state.settings.autoScroll){model.settings(state.settings.copy(autoScroll=it))}
    }
+  }
+ }
+}
+
+@Composable private fun NarrationPicker(model:ReaderModel,state:ReaderUi){
+ val base=state.opened?.book?.editions?.get(state.settings.language)?:return
+ if(base.narrations.isEmpty())return
+ var expanded by remember{mutableStateOf(false)}
+ val original=base.narrator?:stringResource(R.string.original_narration)
+ val selected=base.narrations.find{it.id==state.narrationId}?.title?:original
+ Box(Modifier.fillMaxWidth()){
+  TextButton(onClick={expanded=true},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("narrator-picker"),contentPadding=PaddingValues(horizontal=0.dp)){
+   Text(stringResource(R.string.narration),color=Ink,modifier=Modifier.padding(end=16.dp),style=MaterialTheme.typography.bodyMedium)
+   Text(selected,modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelLarge)
+   Canvas(Modifier.padding(start=8.dp).size(16.dp)){
+    drawLine(Sea,Offset(size.width*.2f,size.height*.4f),Offset(size.width*.5f,size.height*.7f),2.dp.toPx(),StrokeCap.Round)
+    drawLine(Sea,Offset(size.width*.5f,size.height*.7f),Offset(size.width*.8f,size.height*.4f),2.dp.toPx(),StrokeCap.Round)
+   }
+  }
+  DropdownMenu(expanded=expanded,onDismissRequest={expanded=false},containerColor=Paper){
+   DropdownMenuItem(text={Text(original)},leadingIcon={RadioButton(state.narrationId=="default",onClick=null)},onClick={model.selectNarration("default");expanded=false},modifier=Modifier.testTag("narrator-default").semantics{this.selected=state.narrationId=="default"})
+   for(n in base.narrations)DropdownMenuItem(text={Column{Text(n.title);if(n.description.isNotBlank())Text(n.description,style=MaterialTheme.typography.bodySmall)}},leadingIcon={RadioButton(state.narrationId==n.id,onClick=null)},onClick={model.selectNarration(n.id);expanded=false},modifier=Modifier.testTag("narrator-${n.id}").semantics{this.selected=state.narrationId==n.id})
   }
  }
 }

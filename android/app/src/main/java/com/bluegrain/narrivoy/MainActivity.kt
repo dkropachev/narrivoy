@@ -264,11 +264,11 @@ fun duration(ms:Long)="%d:%02d".format(ms/60000,(ms/1000)%60)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable fun Reader(model:ReaderModel,state:ReaderUi,opened:InstalledBook){
- val e=opened.book.editions[state.settings.language]!!;val silent=!state.settings.narration
+ val e=state.edition?:return;val silent=!state.settings.narration
  val visible=if(silent)state.visiblePassage?:e.passages.first().id else null
  val visual=sceneState(opened.book,e,state.position,state.settings.reducedMotion,visible)
  val list=rememberLazyListState()
- LaunchedEffect(e.language,silent){if(silent){val restored=e.passages.indexOfFirst{it.id==state.visiblePassage}.coerceAtLeast(0);list.scrollToItem(restored);snapshotFlow{val info=list.layoutInfo;val center=(info.viewportStartOffset+info.viewportEndOffset)/2;info.visibleItemsInfo.find{it.offset<=center&&it.offset+it.size>center}?.index?:list.firstVisibleItemIndex}.collect{index->e.passages.getOrNull(index)?.let{model.visible(it.id)}}}}
+ LaunchedEffect(e.language,state.narrationId,silent){if(silent){val restored=e.passages.indexOfFirst{it.id==state.visiblePassage}.coerceAtLeast(0);list.scrollToItem(restored);snapshotFlow{val info=list.layoutInfo;val center=(info.viewportStartOffset+info.viewportEndOffset)/2;info.visibleItemsInfo.find{it.offset<=center&&it.offset+it.size>center}?.index?:list.firstVisibleItemIndex}.collect{index->e.passages.getOrNull(index)?.let{model.visible(it.id)}}}}
  Column(Modifier.fillMaxSize()){
   SceneCanvas(opened,visual,state.settings.reducedMotion,Modifier.fillMaxWidth().height(208.dp))
   Row(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=10.dp),horizontalArrangement=Arrangement.SpaceBetween){Text("${e.passages.indexOf(visual.passage)+1} / 6  ·  ${visual.passage.title}",fontSize=11.sp,color=Sea,modifier=Modifier.weight(1f));Text(stringResource(if(silent)R.string.read_pace else R.string.explore_word),fontSize=9.sp,letterSpacing=.8.sp,color=Sea)}
