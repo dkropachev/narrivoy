@@ -106,4 +106,6 @@
   <item quantity="many">Потратьте %1$d кредитов, чтобы оставить книгу в своей библиотеке.</item>
   <item quantity="other">Потратьте %1$d кредита, чтобы оставить книгу в своей библиотеке.</item>
  </plurals>
+ <string name="narrator">Рассказчик</string>
+ <string name="original_narrator">Исходная озвучка</string>
 </resources>

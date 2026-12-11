@@ -98,7 +98,7 @@ JAVA_HOME=/path/to/jdk17 ./gradlew :app:assembleDemoDebug
 # APK: app/build/outputs/apk/demo/debug/app-demo-debug.apk
 ```
 
-The demo build requires the finished `artifacts/la-luz-del-faro-v1.bookpack` and bundles it for offline use. Production contains no bundled book or entitlement bypass:
+The demo build requires the finished `artifacts/la-luz-del-faro-v4.bookpack` and bundles it for offline use. Production contains no bundled book or entitlement bypass:
 
 ```sh
 ./gradlew :app:assembleProductionRelease \
@@ -111,6 +111,8 @@ Production release output is unsigned until signed with your Play app signing/up
 Pull inward from either side edge to open the full-screen bookshop, family, and preferences area. A compact 55 dp strip keeps Listen/Pause, seeking, and speed available while reading; pull up from the bottom edge for narration and follow-word options. The reader has no top app bar and stays in portrait on phones. UI language (English, Spanish, or Russian) is independent of reading and explanation languages. The installed book is shown from local storage immediately; the bundled package is installed again only when its content hash changes.
 
 Family owners can create a group of up to six accounts and issue single-use invitation codes that expire after seven days. Members share access to all permanently claimed and currently purchased books, while each device retains its own reading progress. Leaving or deleting a family removes shared access at the next successful ownership reconciliation; independently owned books remain available. Pending or revoked purchases are never shared. Apply `server/schema.sql` before running the updated backend. The offline demo exposes the new screens and local preferences/narration controls; purchases and cross-device family sharing require the configured HTTPS backend, Google identity, and Google Play setup described below.
+
+Faro v4 bundles complete ElevenLabs narrations by Leonardo in Spanish, George in English, and Klara in Russian. An edition with multiple complete recordings shows the Narrator picker in the bottom panel. Switching narrators keeps the reader on the same word by using each recording’s own timing. Warm Narrator is an approved opening-passage sample recorded in `books/la-luz-del-faro/audio/samples/approved.json`.
 
 Media3 provides narration playback and audio focus. Tapping a word pauses playback and its scene, and opens the contextual explanation sheet. Dismissal resumes only previously active playback, two seconds before the selected word. Backgrounding always pauses. Position and silent-reading passage are persisted per book and edition; language, speed, narration, auto-scroll and motion settings survive relaunch. Installed books remain available offline using the last reconciled ownership; signing into a different account clears the previous account's cached grants before reconciliation.
 
