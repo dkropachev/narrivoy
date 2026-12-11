@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 data class ReaderSettings(val uiLanguage:String="en",val language:String="en",val explanation:String="ru",val speed:Float=1f,val narration:Boolean=true,val autoScroll:Boolean=true,val reducedMotion:Boolean=false)
-data class ReaderUi(val installed:List<InstalledBook> = emptyList(),val opened:InstalledBook?=null,val settings:ReaderSettings=ReaderSettings(),val position:Long=0,val playing:Boolean=false,val visiblePassage:String?=null,val lookup:Word?=null,val busy:Boolean=false,val message:String?=null)
+data class ReaderUi(val installed:List<InstalledBook> = emptyList(),val opened:InstalledBook?=null,val settings:ReaderSettings=ReaderSettings(),val position:Long=0,val playing:Boolean=false,val edition:Edition?=null,val narrationId:String="default",val visiblePassage:String?=null,val lookup:Word?=null,val busy:Boolean=false,val message:String?=null)
 class ReaderModel(app:Application):AndroidViewModel(app){
  private val prefs=app.getSharedPreferences("reader",0)
  val store=BookStore(app)
@@ -49,7 +49,7 @@ class ReaderModel(app:Application):AndroidViewModel(app){
   val state=mutable.value
   val book=state.opened?:return
   val position=player.currentPosition.coerceAtLeast(0)
-  val completed=state.settings.narration&&(player.playbackState==Player.STATE_ENDED||position>=book.book.editions.getValue(state.settings.language).duration)
+  val completed=state.settings.narration&&(player.playbackState==Player.STATE_ENDED||position>=state.edition!!.duration)
   prefs.edit().putInt("progressVersion:${book.book.id}",book.book.version).putLong("position:$key",position).putString("passage:$key",state.visiblePassage).putBoolean("reading:${book.book.id}",!completed).apply()
  }
  private fun libraryBooks():List<InstalledBook>{
@@ -68,10 +68,16 @@ class ReaderModel(app:Application):AndroidViewModel(app){
     store.revision(id,version)?.let{previous->
      for((language,edition)in latest.book.editions){
       val key="position:$id:$language"
-      val before=previous.book.editions[language]
-      if(before!=null&&prefs.contains(key))edit.putLong(key,remapNarrationPosition(before,edition,prefs.getLong(key,0)))
+      val narrationId=prefs.getString("narration:$id:$language","default")!!
+      val before=previous.book.editions[language]?.narration(narrationId)
+      if(before!=null&&prefs.contains(key))edit.putLong(key,remapNarrationPosition(before,edition.narration(narrationId),prefs.getLong(key,0)))
      }
     }
+   }
+   for((language,edition)in latest.book.editions){
+    val key="narration:$id:$language"
+    val selected=prefs.getString(key,"default")!!
+    if(selected!="default"&&edition.narrations.none{it.id==selected})edit.putString(key,"default")
    }
    edit.putInt("progressVersion:$id",latest.book.version).apply()
   }
@@ -87,14 +93,25 @@ class ReaderModel(app:Application):AndroidViewModel(app){
  }
  fun open(book:InstalledBook){saveProgress();player.pause();prefs.edit().putBoolean("reading:${book.book.id}",true).putLong("lastOpened:${book.book.id}",System.currentTimeMillis()).apply();mutable.value=mutable.value.copy(opened=book,lookup=null,playing=false);loadEdition()}
 
- private fun loadEdition(){val state=mutable.value;val opened=state.opened?:return;val e=opened.book.editions[state.settings.language]?:return;player.setMediaItem(MediaItem.fromUri(Uri.fromFile(store.asset(opened,e.audio))));player.prepare();player.setPlaybackSpeed(state.settings.speed);val key="${opened.book.id}:${state.settings.language}";val pos=prefs.getLong("position:$key",0).coerceIn(0,e.duration);player.seekTo(pos);mutable.value=state.copy(position=pos,playing=false,visiblePassage=prefs.getString("passage:$key",null),lookup=null)}
+ private fun loadEdition(){val state=mutable.value;val opened=state.opened?:return;val base=opened.book.editions[state.settings.language]?:return;val narrationKey="narration:${opened.book.id}:${state.settings.language}";val saved=prefs.getString(narrationKey,"default")!!;val selected=if(base.narrations.any{it.id==saved})saved else "default";val e=base.narration(selected);prefs.edit().putString(narrationKey,selected).apply();player.setMediaItem(MediaItem.fromUri(Uri.fromFile(store.asset(opened,e.audio))));player.prepare();player.setPlaybackSpeed(state.settings.speed);val key="${opened.book.id}:${state.settings.language}";val pos=prefs.getLong("position:$key",0).coerceIn(0,e.duration);player.seekTo(pos);mutable.value=state.copy(position=pos,playing=false,edition=e,narrationId=selected,visiblePassage=prefs.getString("passage:$key",null),lookup=null)}
+ fun selectNarration(id:String){
+  val state=mutable.value;val opened=state.opened?:return;val before=state.edition?:return
+  val base=opened.book.editions.getValue(state.settings.language)
+  if(id==state.narrationId||id!="default"&&base.narrations.none{it.id==id})return
+  val wasPlaying=player.isPlaying
+  saveProgress();val position=remapNarrationPosition(before,base.narration(id),player.currentPosition.coerceAtLeast(0));player.pause();resumeAfterLookup=false
+  prefs.edit().putString("narration:${opened.book.id}:${state.settings.language}",id).putLong("position:${opened.book.id}:${state.settings.language}",position).apply()
+  mutable.value=mutable.value.copy(lookup=null,playing=false)
+  loadEdition()
+  if(wasPlaying&&state.settings.narration){player.play();mutable.value=mutable.value.copy(playing=true)}
+ }
  fun settings(settings:ReaderSettings){val old=mutable.value.settings;val keepPlaying=player.isPlaying&&old.language==settings.language&&old.uiLanguage==settings.uiLanguage&&settings.narration;saveProgress();if(!keepPlaying)player.pause();resumeAfterLookup=false;mutable.value=mutable.value.copy(settings=settings,lookup=null,playing=keepPlaying);prefs.edit().putString("uiLanguage",settings.uiLanguage).putString("language",settings.language).putString("explanation",settings.explanation).putFloat("speed",settings.speed).putBoolean("narration",settings.narration).putBoolean("autoScroll",settings.autoScroll).putBoolean("reducedMotion",settings.reducedMotion).apply();if(old.language!=settings.language)loadEdition();else player.setPlaybackSpeed(settings.speed)}
- fun playPause(){if(!mutable.value.settings.narration||mutable.value.lookup!=null)return;if(player.isPlaying)player.pause() else {val e=mutable.value.opened?.book?.editions?.get(mutable.value.settings.language)?:return;if(player.currentPosition>=e.duration)player.seekTo(0);mutable.value=mutable.value.copy(visiblePassage=null);player.play()}}
- fun seek(time:Long){val e=mutable.value.opened?.book?.editions?.get(mutable.value.settings.language)?:return;player.seekTo(time.coerceIn(0,e.duration));mutable.value=mutable.value.copy(position=time.coerceIn(0,e.duration),visiblePassage=null);saveProgress()}
+ fun playPause(){if(!mutable.value.settings.narration||mutable.value.lookup!=null)return;if(player.isPlaying)player.pause() else {val e=mutable.value.edition?:return;if(player.currentPosition>=e.duration)player.seekTo(0);mutable.value=mutable.value.copy(visiblePassage=null);player.play()}}
+ fun seek(time:Long){val e=mutable.value.edition?:return;player.seekTo(time.coerceIn(0,e.duration));mutable.value=mutable.value.copy(position=time.coerceIn(0,e.duration),visiblePassage=null);saveProgress()}
  fun visible(id:String){if(!mutable.value.settings.narration){mutable.value=mutable.value.copy(visiblePassage=id);saveProgress()}}
  fun lookup(word:Word){if(mutable.value.lookup==null)resumeAfterLookup=player.isPlaying;player.pause();mutable.value=mutable.value.copy(lookup=word,playing=false)}
  fun closeLookup(){val word=mutable.value.lookup?:return;val resume=resumeAfterLookup&&mutable.value.settings.narration;resumeAfterLookup=false;mutable.value=mutable.value.copy(lookup=null);if(resume){seek((word.start-2000).coerceAtLeast(0));player.play()}}
- fun closeBook(){saveProgress();player.pause();resumeAfterLookup=false;mutable.value=mutable.value.copy(opened=null,lookup=null,playing=false,installed=libraryBooks())}
+ fun closeBook(){saveProgress();player.pause();resumeAfterLookup=false;mutable.value=mutable.value.copy(opened=null,edition=null,narrationId="default",lookup=null,playing=false,installed=libraryBooks())}
  fun background(){saveProgress();player.pause();resumeAfterLookup=false;mutable.value=mutable.value.copy(playing=false)}
  fun message(text:String?){mutable.value=mutable.value.copy(message=text)}
  fun busy(value:Boolean){mutable.value=mutable.value.copy(busy=value)}

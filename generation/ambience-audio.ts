@@ -1,0 +1,153 @@
+import {execFile} from 'node:child_process';
+import {constants} from 'node:fs';
+import {copyFile, mkdtemp, open, rm, stat} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join, resolve} from 'node:path';
+import {promisify} from 'node:util';
+
+export type RenderCue = {
+ id: string;
+ assetPath: string;
+ kind: 'loop' | 'one-shot';
+ startMs: number;
+ endMs: number;
+ gainDb: number;
+ fadeInMs: number;
+ fadeOutMs: number;
+};
+
+const exec = promisify(execFile);
+const sampleRate = 48000;
+const channels = 2;
+const frameBytes = channels * Float32Array.BYTES_PER_ELEMENT;
+const frames = (ms: number) => Math.round(ms * sampleRate / 1000);
+const seamLimit = frames(50);
+const blockFrames = frames(1000);
+const outputPeakLimit = 0.99;
+
+function validate(cues: RenderCue[], durationMs: number) {
+ if (!Number.isSafeInteger(frames(durationMs)) || frames(durationMs) <= 0) {
+  throw new Error('Ambience duration must be positive and fit in the sample timeline.');
+ }
+ for (const cue of cues) {
+  if (
+   ![cue.startMs, cue.endMs, cue.gainDb, cue.fadeInMs, cue.fadeOutMs].every(Number.isFinite) ||
+   cue.startMs < 0 || cue.endMs > durationMs || frames(cue.endMs) <= frames(cue.startMs) ||
+   cue.fadeInMs < 0 || cue.fadeOutMs < 0
+  ) {
+   throw new Error(`Invalid ambience level, fades or time range for ${cue.id}.`);
+  }
+ }
+}
+
+async function loadAsset(path: string, maxFrames: number) {
+ if (!(await stat(path)).isFile()) throw new Error('Expected a local audio file.');
+ const {stdout} = await exec('ffmpeg', [
+  '-nostdin', '-v', 'error', '-xerror', '-protocol_whitelist', 'file', '-i', path,
+  '-map', '0:a:0', '-af', `aresample=${sampleRate},atrim=end_sample=${maxFrames}`,
+  '-ac', String(channels), '-f', 'f32le', 'pipe:1',
+ ], {encoding: 'buffer', maxBuffer: maxFrames * frameBytes + 64 * 1024});
+ if (!stdout.length || stdout.length % frameBytes) throw new Error('Decoded audio has no complete samples.');
+ return stdout;
+}
+
+async function prepareCues(cues: RenderCue[]) {
+ const assets = new Map<string, number>();
+ for (const cue of cues) {
+  const path = resolve(cue.assetPath);
+  const length = frames(cue.endMs) - frames(cue.startMs);
+  assets.set(path, Math.max(assets.get(path) ?? 0, length));
+ }
+ const decoded = new Map<string, Buffer>();
+ for (const [path, length] of assets) {
+  try {
+   decoded.set(path, await loadAsset(path, length));
+  } catch (error) {
+   throw new Error(`Cannot decode ambience asset ${path}: ${(error as Error).message}`, {cause: error});
+  }
+ }
+ return cues.map(cue => {
+  const samples = decoded.get(resolve(cue.assetPath))!;
+  const sourceFrames = samples.length / frameBytes;
+  const start = frames(cue.startMs);
+  const cueFrames = frames(cue.endMs) - start;
+  const length = cue.kind === 'one-shot' ? Math.min(cueFrames, sourceFrames) : cueFrames;
+  const overlaps = cue.kind === 'loop' && sourceFrames < length;
+  const seam = overlaps ? Math.min(seamLimit, Math.floor(sourceFrames / 4)) : 0;
+  return {
+   samples, start, end: start + length, length,
+   cycle: sourceFrames - seam, seam,
+   gain: 10 ** (cue.gainDb / 20),
+   fadeIn: Math.min(length, frames(cue.fadeInMs)),
+   fadeOut: Math.min(length, frames(cue.fadeOutMs)),
+  };
+ }).sort((a, b) => a.start - b.start);
+}
+
+type PreparedCue = Awaited<ReturnType<typeof prepareCues>>[number];
+
+function addCue(block: Float64Array, cue: PreparedCue, blockStart: number, blockEnd: number) {
+ const start = Math.max(blockStart, cue.start);
+ const end = Math.min(blockEnd, cue.end);
+ for (let frame = start; frame < end; frame++) {
+  const elapsed = frame - cue.start;
+  const sourceFrame = elapsed % cue.cycle;
+  // Overlap each repeat with the tail of the preceding copy.
+  const overlap = elapsed >= cue.cycle && sourceFrame < cue.seam;
+  const head = overlap ? (1 - Math.cos(Math.PI * sourceFrame / cue.seam)) / 2 : 1;
+  const fadeIn = cue.fadeIn ? Math.min(1, elapsed / cue.fadeIn) : 1;
+  const fadeOut = cue.fadeOut ? Math.min(1, (cue.length - 1 - elapsed) / cue.fadeOut) : 1;
+  const gain = cue.gain * fadeIn * fadeOut;
+  for (let channel = 0; channel < channels; channel++) {
+   const byte = sourceFrame * frameBytes + channel * Float32Array.BYTES_PER_ELEMENT;
+   const sample = cue.samples.readFloatLE(byte);
+   const tail = overlap ? cue.samples.readFloatLE(byte + cue.cycle * frameBytes) : 0;
+   block[(frame - blockStart) * channels + channel] += gain * (head * sample + (1 - head) * tail);
+  }
+ }
+}
+
+export async function renderAmbience(cues: RenderCue[], durationMs: number, outputPath: string): Promise<void> {
+ validate(cues, durationMs);
+ const totalFrames = frames(durationMs);
+ const prepared = await prepareCues(cues);
+ const directory = await mkdtemp(join(tmpdir(), 'book-ambience-'));
+ const rawPath = join(directory, 'ambience.f32');
+ const wavPath = join(directory, 'ambience.wav');
+ try {
+  const raw = await open(rawPath, 'wx');
+  let peak = 0;
+  try {
+   let next = 0;
+   let active: PreparedCue[] = [];
+   for (let start = 0; start < totalFrames; start += blockFrames) {
+    const end = Math.min(totalFrames, start + blockFrames);
+    active = active.filter(cue => cue.end > start);
+    while (next < prepared.length && prepared[next].start < end) active.push(prepared[next++]);
+    const block = new Float64Array((end - start) * channels);
+    for (const cue of active) addCue(block, cue, start, end);
+    const bytes = Buffer.alloc((end - start) * frameBytes);
+    for (let i = 0; i < block.length; i++) {
+     bytes.writeFloatLE(block[i], i * Float32Array.BYTES_PER_ELEMENT);
+     peak = Math.max(peak, Math.abs(block[i]));
+    }
+    await raw.writeFile(bytes);
+   }
+  } finally {
+   await raw.close();
+  }
+  if (!Number.isFinite(peak) || peak > 3.4e38) {
+   throw new Error('The ambience mix contains invalid sample levels.');
+  }
+  // Apply one gain change to the complete track so overlap never causes pumping.
+  const gain = peak > outputPeakLimit ? outputPeakLimit / peak : 1;
+  await exec('ffmpeg', [
+   '-nostdin', '-v', 'error', '-xerror', '-n',
+   '-f', 'f32le', '-ar', String(sampleRate), '-ac', String(channels), '-i', rawPath,
+   '-af', `volume=${gain}`, '-c:a', 'pcm_s24le', '-rf64', 'auto', wavPath,
+  ]);
+  await copyFile(wavPath, outputPath, constants.COPYFILE_EXCL);
+ } finally {
+  await rm(directory, {recursive: true, force: true});
+ }
+}

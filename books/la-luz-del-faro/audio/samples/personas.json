@@ -1,0 +1,80 @@
+{
+  "ru": {
+    "female": {
+      "name": "Марина",
+      "language": "ru",
+      "scope": "opening-passage",
+      "sourceUrl": "https://suno.com/song/4126bbde-f9b4-4de4-8862-7e7e112e1f61",
+      "backingMusic": true
+    },
+    "male": {
+      "name": "Антон",
+      "language": "ru",
+      "scope": "opening-passage",
+      "file": "ru-male-suno-v6-take-2.mp3",
+      "sha256": "331a400c94fafd061d201692c863c4e7940ca587788d8af0e7257967f4f9a64e",
+      "sourceUrl": "https://suno.com/song/d444d9ab-8db0-47b8-9184-3c4ed3beebe5",
+      "sourceModel": "v6",
+      "backingMusic": true
+    },
+    "warm-narrator": {
+      "name": "Михаил",
+      "language": "ru",
+      "scope": "opening-passage",
+      "file": "ru-warm-narrator-emphasis-70.mp3",
+      "sha256": "8ad75afe62ee83bea55eb4f9502d33309b666a92d68d9e517f4feaabc09b9334",
+      "sourceUrl": "https://suno.com/song/de6b6286-1109-4aa4-8c0f-d3667bcc3f2a",
+      "sourceModel": "v6",
+      "emphasisPauseIncreasePercent": 70,
+      "pauseBaselineFile": "ru-warm-narrator.mp3"
+    },
+    "darya": {
+      "name": "Дарья",
+      "language": "ru",
+      "scope": "opening-passage",
+      "sourceUrl": "https://suno.com/song/56e81e41-b8e9-4820-b479-c746347e23a9",
+      "sourceModel": "v6",
+      "backingMusic": false,
+      "cover": {
+        "referenceUrl": "https://suno.com/song/d7487748-9c73-4afe-a8b6-e84924f903e1",
+        "style": "Spoken-word narration",
+        "audioInfluence": 0.95,
+        "targetDurationSeconds": 40
+      },
+      "alternateReferences": [
+        {
+          "sourceUrl": "https://suno.com/song/d7487748-9c73-4afe-a8b6-e84924f903e1",
+          "sourceModel": "v6",
+          "backingMusic": false
+        },
+        {
+          "sourceUrl": "https://suno.com/song/01121132-aff4-48bf-9e34-2921a8f2f4fa",
+          "sourceModel": "v6",
+          "backingMusic": true
+        }
+      ]
+    }
+  },
+  "en": {
+    "female": {
+      "name": "Claire"
+    },
+    "male": {
+      "name": "Owen"
+    },
+    "warm-narrator": {
+      "name": "Graham"
+    }
+  },
+  "es": {
+    "female": {
+      "name": "Lucía"
+    },
+    "male": {
+      "name": "Diego"
+    },
+    "warm-narrator": {
+      "name": "Javier"
+    }
+  }
+}

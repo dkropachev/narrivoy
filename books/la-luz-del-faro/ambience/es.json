@@ -1,0 +1,222 @@
+{
+  "bookId": "la-luz-del-faro",
+  "bookVersion": 4,
+  "language": "es",
+  "sounds": {
+    "cottage-room": {
+      "description": "Quiet interior room tone from just inside a modest coastal house, with faint, filtered air near a window. Use a long continuous recording with naturally spaced variation and a smooth seam if the scene outlasts it. No sharp transients, identifiable outdoor calls, clock, machinery, speech, or music."
+    },
+    "night-harbor": {
+      "description": "A sparse, distant sheltered harbor at night, heard from land. Faint water against the quay and a soft air bed, no exposed surf, horn, voices, motors, birds, or music. Seamless loop with no pronounced transient."
+    },
+    "ship-horn": {
+      "description": "One low ship-horn blast heard at a distance, with a clear onset in the first fraction of a second and a natural short tail. The first call uses the longer section and the reply uses two separate short instances of this same blast. No additional blast, surf, voice, or music."
+    },
+    "path-steps": {
+      "description": "Unhurried, spaced steps on a coarse uphill path, one person at a near perspective. Quiet, irregular tread with no panting, dialogue, wind, or score. Seamless loop with a natural interval between steps."
+    },
+    "tower-wind": {
+      "description": "Gusty outdoor wind passing a stone tower on the coast, from just outside the entrance. Loop smoothly through the lulls. No surf crash, howling tone, rain, voice, or music."
+    },
+    "stuck-wooden-door": {
+      "description": "One heavy wooden door releasing with a brief groan from the wood and hinges, followed by the continuing opening movement. Close at the threshold. No slam, squealing horror effect, voice, or music."
+    },
+    "stair-steps": {
+      "description": "Measured ascending steps on a hard spiral staircase, with a short enclosed stone reflection after each footfall. Around one light step per second, with no spoken counting, breath, wind, or music. A seamless loop between footsteps."
+    },
+    "lantern-on-stone": {
+      "description": "A portable metal-and-glass lantern set gently on a hard stone floor, heard nearby. One subdued metal contact, almost no glass rattle. No break, voice, or music."
+    },
+    "rope-from-gear": {
+      "description": "A short, close scrape of coarse rope fibers against an iron gear as the last part slides free. Hand movement at low speed, no snapping, running motor, voice, or music."
+    },
+    "hand-crank": {
+      "description": "A close, restrained turn of a mechanical hand crank with a dry gear click and soft metallic movement. One operation, no electric motor or ignition sound, voice, or music."
+    },
+    "lantern-on-wood": {
+      "description": "The same portable metal-and-glass lantern set gently on a wooden table in a quiet room. One rounded contact with a light handle tick, no glass breaking, voice, or music."
+    }
+  },
+  "cues": [
+    {
+      "id": "house-room-tone",
+      "passageId": "s1",
+      "evidence": "Inés miraba el faro desde la ventana de su casa.",
+      "sound": "cottage-room",
+      "kind": "loop",
+      "start": {"phrase": "Cada tarde,", "edge": "start"},
+      "end": {"phrase": "Inés prometió hacerlo.", "edge": "end"},
+      "gainDb": -5,
+      "fadeInMs": 650,
+      "fadeOutMs": 850
+    },
+    {
+      "id": "harbor-after-dark",
+      "passageId": "s2",
+      "evidence": "Esa noche, la niebla cubrió el puerto.",
+      "sound": "night-harbor",
+      "kind": "loop",
+      "start": {"phrase": "Esa noche,", "edge": "start"},
+      "end": {"phrase": "hacia la torre.", "edge": "end"},
+      "gainDb": -12,
+      "fadeInMs": 450,
+      "fadeOutMs": 1000
+    },
+    {
+      "id": "first-ship-call",
+      "passageId": "s2",
+      "evidence": "A lo lejos sonó la bocina de un barco.",
+      "sound": "ship-horn",
+      "kind": "one-shot",
+      "start": {"phrase": "sonó la bocina", "edge": "end"},
+      "durationMs": 1000,
+      "gainDb": -13,
+      "fadeInMs": 25,
+      "fadeOutMs": 250
+    },
+    {
+      "id": "up-the-path",
+      "passageId": "s2",
+      "evidence": "salió al camino. La pequeña llama temblaba bajo el cristal. Aunque tenía miedo, siguió subiendo hacia la torre.",
+      "sound": "path-steps",
+      "kind": "loop",
+      "start": {"phrase": "salió al camino.", "edge": "start"},
+      "end": {"phrase": "hacia la torre.", "edge": "end"},
+      "gainDb": -15,
+      "fadeInMs": 150,
+      "fadeOutMs": 350
+    },
+    {
+      "id": "gusts-at-the-tower",
+      "passageId": "s3",
+      "evidence": "El viento empujaba con fuerza cuando Inés llegó al faro.",
+      "sound": "tower-wind",
+      "kind": "loop",
+      "start": {"phrase": "El viento empujaba", "edge": "start"},
+      "end": {"phrase": "Dentro olía a sal y hierro.", "edge": "start"},
+      "gainDb": -12,
+      "fadeInMs": 300,
+      "fadeOutMs": 650
+    },
+    {
+      "id": "door-gives-way",
+      "passageId": "s3",
+      "evidence": "Por fin, la puerta se abrió.",
+      "sound": "stuck-wooden-door",
+      "kind": "one-shot",
+      "start": {"phrase": "la puerta se abrió.", "edge": "start"},
+      "end": {"phrase": "Dentro olía a sal y hierro.", "edge": "start"},
+      "gainDb": -10,
+      "fadeInMs": 45,
+      "fadeOutMs": 250
+    },
+    {
+      "id": "climbing-the-stairs",
+      "passageId": "s3",
+      "evidence": "Subió la escalera, contando los peldaños para no pensar en la oscuridad.",
+      "sound": "stair-steps",
+      "kind": "loop",
+      "start": {"phrase": "Subió la escalera,", "edge": "start"},
+      "end": {"phrase": "para no pensar en la oscuridad.", "edge": "end"},
+      "gainDb": -13,
+      "fadeInMs": 120,
+      "fadeOutMs": 360
+    },
+    {
+      "id": "lantern-placed-on-floor",
+      "passageId": "s4",
+      "evidence": "Dejó la lámpara en el suelo",
+      "sound": "lantern-on-stone",
+      "kind": "one-shot",
+      "start": {"phrase": "en el suelo", "edge": "end"},
+      "durationMs": 450,
+      "gainDb": -14,
+      "fadeInMs": 10,
+      "fadeOutMs": 130
+    },
+    {
+      "id": "rope-slips-free",
+      "passageId": "s4",
+      "evidence": "soltó la cuerda con cuidado.",
+      "sound": "rope-from-gear",
+      "kind": "one-shot",
+      "start": {"phrase": "la cuerda con cuidado.", "edge": "start"},
+      "durationMs": 800,
+      "gainDb": -14,
+      "fadeInMs": 40,
+      "fadeOutMs": 180
+    },
+    {
+      "id": "turning-the-handle",
+      "passageId": "s4",
+      "evidence": "Entonces giró la manivela.",
+      "sound": "hand-crank",
+      "kind": "one-shot",
+      "start": {"phrase": "giró la manivela.", "edge": "start"},
+      "end": {"phrase": "La gran lámpara se encendió,", "edge": "start"},
+      "gainDb": -13,
+      "fadeInMs": 40,
+      "fadeOutMs": 190
+    },
+    {
+      "id": "harbor-through-the-tower-glass",
+      "passageId": "s5",
+      "evidence": "Inés esperó junto al cristal, buscando el barco entre la niebla. Pasaron unos segundos que parecieron interminables.",
+      "sound": "night-harbor",
+      "kind": "loop",
+      "start": {"phrase": "Inés esperó junto al cristal,", "edge": "start"},
+      "end": {"phrase": "parecieron interminables.", "edge": "end"},
+      "gainDb": -20,
+      "fadeInMs": 350,
+      "fadeOutMs": 800
+    },
+    {
+      "id": "reply-first-short-call",
+      "passageId": "s5",
+      "evidence": "Después escuchó dos sonidos cortos de bocina.",
+      "sound": "ship-horn",
+      "kind": "one-shot",
+      "start": {"phrase": "dos sonidos cortos de bocina.", "edge": "end"},
+      "durationMs": 290,
+      "gainDb": -14,
+      "fadeInMs": 20,
+      "fadeOutMs": 100
+    },
+    {
+      "id": "reply-second-short-call",
+      "passageId": "s5",
+      "evidence": "Después escuchó dos sonidos cortos de bocina.",
+      "sound": "ship-horn",
+      "kind": "one-shot",
+      "start": {"phrase": "dos sonidos cortos de bocina.", "edge": "end", "offsetMs": 435},
+      "durationMs": 290,
+      "gainDb": -14,
+      "fadeInMs": 20,
+      "fadeOutMs": 100
+    },
+    {
+      "id": "back-in-the-house",
+      "passageId": "s6",
+      "evidence": "Inés volvió a casa. Su abuelo la esperaba junto a la ventana.",
+      "sound": "cottage-room",
+      "kind": "loop",
+      "start": {"phrase": "volvió a casa.", "edge": "start"},
+      "end": {"phrase": "sin decir nada.", "edge": "end"},
+      "gainDb": -10,
+      "fadeInMs": 400,
+      "fadeOutMs": 1000
+    },
+    {
+      "id": "lantern-placed-on-table",
+      "passageId": "s6",
+      "evidence": "Ella puso la lámpara sobre la mesa",
+      "sound": "lantern-on-wood",
+      "kind": "one-shot",
+      "start": {"phrase": "sobre la mesa", "edge": "end"},
+      "durationMs": 420,
+      "gainDb": -14,
+      "fadeInMs": 10,
+      "fadeOutMs": 140
+    }
+  ]
+}

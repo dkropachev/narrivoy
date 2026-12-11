@@ -2,41 +2,1281 @@
   "editions": {
     "es": {
       "transcript": "Cada tarde, Inés miraba el faro desde la ventana de su casa. Su abuelo había cuidado aquella luz durante cuarenta años. Ahora descansaba con una pierna herida. Antes de dormir, le pidió una cosa: «Si llega la niebla, comprueba que el faro sigue encendido». Inés prometió hacerlo. Esa noche, la niebla cubrió el puerto. Inés buscó el destello habitual, pero solo encontró oscuridad. A lo lejos sonó la bocina de un barco. Tomó una lámpara y salió al camino. La pequeña llama temblaba bajo el cristal. Aunque tenía miedo, siguió subiendo hacia la torre. El viento empujaba con fuerza cuando Inés llegó al faro. La puerta estaba atascada. Apoyó el hombro en la madera y empujó una vez más. Por fin, la puerta se abrió. Dentro olía a sal y hierro. Subió la escalera, contando los peldaños para no pensar en la oscuridad. Arriba descubrió el problema: una cuerda se había enredado en el engranaje. Recordó las manos de su abuelo enseñándole a limpiar la máquina. Dejó la lámpara en el suelo y soltó la cuerda con cuidado. Entonces giró la manivela. La gran lámpara se encendió, llenando la habitación de luz dorada. El haz de luz comenzó a barrer el mar. Inés esperó junto al cristal, buscando el barco entre la niebla. Pasaron unos segundos que parecieron interminables. Después escuchó dos sonidos cortos de bocina. El barco había encontrado el camino al puerto. Inés dejó escapar el aire y sonrió. Al amanecer, Inés volvió a casa. Su abuelo la esperaba junto a la ventana. Ella puso la lámpara sobre la mesa y le contó lo ocurrido. Él tomó su mano sin decir nada. Afuera, las nubes se alejaban del puerto. Inés comprendió que cuidar una luz también era cuidar a quienes todavía no podían verla.",
-      "audioSha256": "a3b7419f14cd76a39c8b2a252648a15540d63c5ea7faa30ac213400e21bc45f8",
+      "audioSha256": "30e4965649793b5367ad31a77bc12c6137c0ded19940a960b4f4f500a74c0ddb",
       "sampleRate": 24000,
       "channels": 1,
-      "duration": 125850,
+      "duration": 113081,
       "dictionarySha256": "185a852247b9f185c338a3ecb45e0551b3e12ea0e6b1cf1e6a6e2ca255361d2b",
       "pronunciationOverrides": {},
-      "alignmentToolVersion": "3.3.9"
+      "alignmentToolVersion": "3.3.9",
+      "provider": "ElevenLabs",
+      "speechModel": "eleven_multilingual_v2",
+      "voiceId": "VXjRHQ6N3eD8sokFNy9I",
+      "voiceName": "Leonardo - Calm, Essay Narrator",
+      "passages": [
+        {
+          "id": "s1",
+          "generationId": "ndwIE1K1Tb72Hk4KuT4d",
+          "flowId": "VCFQNVn1RR1yvjWBB2uq",
+          "nodeId": "TTPBF1CDJYas5yfa2517",
+          "sessionIds": [
+            "lv0S0CAsgoKDkurlBEzw"
+          ],
+          "model": "eleven_multilingual_v2",
+          "voiceId": "VXjRHQ6N3eD8sokFNy9I",
+          "approvedTextSha256": "677b015e7c65153ae1d19d4157f73ef6ca2d3183f7039b38bc9621919a243544",
+          "sourceMp3Sha256": "869f894867eb99786b849c0d789f8255fc60c72a5794008936f69241e448e888",
+          "canonicalPcmWavSha256": "dbd1f21c5edf2d62a73090776e85d4db7a8ded8b2bb51178c89067a303abec52",
+          "duration": 19505,
+          "providerPrice": {
+            "credits": 279,
+            "price_cents": 2.79,
+            "cost_fiat_currency": "usd"
+          },
+          "transcriptVerification": {
+            "engine": "faster-whisper",
+            "model": "Systran/faster-whisper-medium",
+            "sourceAudioSha256": "869f894867eb99786b849c0d789f8255fc60c72a5794008936f69241e448e888",
+            "transcript": "Cada tarde Inés miraba el faro desde la ventana de su casa. Su abuelo había cuidado aquella luz durante 40 años. Ahora descansaba con una pierna herida. Antes de dormir, le pidió una cosa. Si llega la niebla, comprueba que el faro sigue encendido. Inés prometió hacerlo.",
+            "promptSupplied": false,
+            "normalizationReview": {
+              "verified": true,
+              "exactNormalizedMatch": false,
+              "rawTranscript": "Cada tarde Inés miraba el faro desde la ventana de su casa. Su abuelo había cuidado aquella luz durante 40 años. Ahora descansaba con una pierna herida. Antes de dormir, le pidió una cosa. Si llega la niebla, comprueba que el faro sigue encendido. Inés prometió hacerlo.",
+              "primaryTranscript": "Cada tarde Inés miraba el faro desde la ventana de su casa. Su abuelo había cuidado aquella luz durante 40 años. Ahora descansaba con una pierna herida. Antes de dormir, le pidió una cosa. Si llega la niebla, comprueba que el faro sigue encendido. Inés prometió hacerlo.",
+              "primaryEngine": "faster-whisper",
+              "equivalences": [
+                "Ines/Inez/Inés name spelling",
+                "Иннес/Инес name spelling",
+                "Russian е/ё orthography",
+                "40 numeral spelling",
+                "harbour/harbor and realised/realized British/American orthography",
+                "window pane/windowpane compound spacing",
+                "заботится/заботиться homophones, dictated soft sign determined by grammar"
+              ],
+              "differences": [
+                "- cuarenta",
+                "+ 40"
+              ]
+            },
+            "engineVersion": "1.2.1",
+            "modelSha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+            "language": "es",
+            "languageProbability": 1
+          },
+          "signalChecks": {
+            "key": "es-s1",
+            "duration": 19.50475,
+            "peak": 0.833465576171875,
+            "rms": 0.13388746632326562,
+            "clippedSamples": 0,
+            "nearSilenceFraction": 0.012020576184433706
+          }
+        },
+        {
+          "id": "s2",
+          "generationId": "vPmdTMW5ufm7FJ2U2RIH",
+          "flowId": "VCFQNVn1RR1yvjWBB2uq",
+          "nodeId": "c1wNcHVHlb2Nif1Wqeon",
+          "sessionIds": [
+            "urM3DFSPmBFLYUDa4hdG"
+          ],
+          "model": "eleven_multilingual_v2",
+          "voiceId": "VXjRHQ6N3eD8sokFNy9I",
+          "approvedTextSha256": "0eb6c21acf235ebc9b114b871866378424c00b5776578aea94fb98d41158237a",
+          "sourceMp3Sha256": "e1673a544f143d1c9652dd285f72b6b74617a50f58808dfe6d16e2a76f0f83f0",
+          "canonicalPcmWavSha256": "2a5df6b7741bde4d9c88cf45d5bbd451a6c60e1be5ed1e49353220b8415acd9f",
+          "duration": 17276,
+          "providerPrice": {
+            "credits": 271,
+            "price_cents": 2.71,
+            "cost_fiat_currency": "usd"
+          },
+          "transcriptVerification": {
+            "engine": "faster-whisper",
+            "model": "Systran/faster-whisper-medium",
+            "sourceAudioSha256": "e1673a544f143d1c9652dd285f72b6b74617a50f58808dfe6d16e2a76f0f83f0",
+            "transcript": "Esa noche la niebla cubrió el puerto. Inés buscó el destello habitual pero solo encontró oscuridad. A lo lejos sonó la bocina de un barco. Tomó una lámpara y salió al camino. La pequeña llama temblaba bajo el cristal. Aunque tenía miedo, siguió subiendo hacia la torre.",
+            "promptSupplied": false,
+            "normalizationReview": {
+              "verified": true,
+              "exactNormalizedMatch": true,
+              "rawTranscript": "Esa noche la niebla cubrió el puerto. Inés buscó el destello habitual pero solo encontró oscuridad. A lo lejos sonó la bocina de un barco. Tomó una lámpara y salió al camino. La pequeña llama temblaba bajo el cristal. Aunque tenía miedo, siguió subiendo hacia la torre.",
+              "primaryTranscript": "Esa noche la niebla cubrió el puerto. Inés buscó el destello habitual pero solo encontró oscuridad. A lo lejos sonó la bocina de un barco. Tomó una lámpara y salió al camino. La pequeña llama temblaba bajo el cristal. Aunque tenía miedo, siguió subiendo hacia la torre.",
+              "primaryEngine": "faster-whisper",
+              "equivalences": [
+                "Ines/Inez/Inés name spelling",
+                "Иннес/Инес name spelling",
+                "Russian е/ё orthography",
+                "40 numeral spelling",
+                "harbour/harbor and realised/realized British/American orthography",
+                "window pane/windowpane compound spacing",
+                "заботится/заботиться homophones, dictated soft sign determined by grammar"
+              ],
+              "differences": []
+            },
+            "engineVersion": "1.2.1",
+            "modelSha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+            "language": "es",
+            "languageProbability": 1
+          },
+          "signalChecks": {
+            "key": "es-s2",
+            "duration": 17.275666666666666,
+            "peak": 0.771636962890625,
+            "rms": 0.11760459371608514,
+            "clippedSamples": 0,
+            "nearSilenceFraction": 0.013344878152314431
+          }
+        },
+        {
+          "id": "s3",
+          "generationId": "1np1ssR4YeEpuIfaI2xO",
+          "flowId": "VCFQNVn1RR1yvjWBB2uq",
+          "nodeId": "J7fPnaFMsj9ltuWIKBwc",
+          "sessionIds": [
+            "Vv6GpQTMAqOVYZ8bsLbA"
+          ],
+          "model": "eleven_multilingual_v2",
+          "voiceId": "VXjRHQ6N3eD8sokFNy9I",
+          "approvedTextSha256": "a7dd3f0371bfdc39eb25ede5deb77a1ed297254af53199e6982cf0c6f7bf133e",
+          "sourceMp3Sha256": "fa3039aac98b327baffbb05d5180bc75345657ed90a6835ca80d3fb107c62133",
+          "canonicalPcmWavSha256": "a661ad52ef85cf355764f8aeb58e642db3a8cd2ea8cf3381573dab0453cb24b3",
+          "duration": 17647,
+          "providerPrice": {
+            "credits": 264,
+            "price_cents": 2.64,
+            "cost_fiat_currency": "usd"
+          },
+          "transcriptVerification": {
+            "engine": "faster-whisper",
+            "model": "Systran/faster-whisper-medium",
+            "sourceAudioSha256": "fa3039aac98b327baffbb05d5180bc75345657ed90a6835ca80d3fb107c62133",
+            "transcript": "El viento empujaba con fuerza cuando Inés llegó al faro. La puerta estaba atascada. Apoyó el hombro en la madera y empujó una vez más. Por fin, la puerta se abrió. Dentro olía a sal y hierro. Subió la escalera contando los peldaños para no pensar en la oscuridad.",
+            "promptSupplied": false,
+            "normalizationReview": {
+              "verified": true,
+              "exactNormalizedMatch": true,
+              "rawTranscript": "El viento empujaba con fuerza cuando Inés llegó al faro. La puerta estaba atascada. Apoyó el hombro en la madera y empujó una vez más. Por fin, la puerta se abrió. Dentro olía a sal y hierro. Subió la escalera contando los peldaños para no pensar en la oscuridad.",
+              "primaryTranscript": "El viento empujaba con fuerza cuando Inés llegó al faro. La puerta estaba atascada. Apoyó el hombro en la madera y empujó una vez más. Por fin, la puerta se abrió. Dentro olía a sal y hierro. Subió la escalera contando los peldaños para no pensar en la oscuridad.",
+              "primaryEngine": "faster-whisper",
+              "equivalences": [
+                "Ines/Inez/Inés name spelling",
+                "Иннес/Инес name spelling",
+                "Russian е/ё orthography",
+                "40 numeral spelling",
+                "harbour/harbor and realised/realized British/American orthography",
+                "window pane/windowpane compound spacing",
+                "заботится/заботиться homophones, dictated soft sign determined by grammar"
+              ],
+              "differences": []
+            },
+            "engineVersion": "1.2.1",
+            "modelSha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+            "language": "es",
+            "languageProbability": 1
+          },
+          "signalChecks": {
+            "key": "es-s3",
+            "duration": 17.647166666666667,
+            "peak": 0.75775146484375,
+            "rms": 0.10329152908556266,
+            "clippedSamples": 0,
+            "nearSilenceFraction": 0.03042273074997875
+          }
+        },
+        {
+          "id": "s4",
+          "generationId": "Qm8OX16p8A0KTibFSZS7",
+          "flowId": "VCFQNVn1RR1yvjWBB2uq",
+          "nodeId": "DPPUlgg5etsjVkAi3ze1",
+          "sessionIds": [
+            "6Xpv1iKlHfwWXV0bpEUv"
+          ],
+          "model": "eleven_multilingual_v2",
+          "voiceId": "VXjRHQ6N3eD8sokFNy9I",
+          "approvedTextSha256": "2d171ef58e01dd392d5005bfa7b43d820c1bf0c2a1807993b80a001d1328471d",
+          "sourceMp3Sha256": "986a47e4f457ef8dc6f801ac6f97b57d63fb6856d3d48db110efa94881089f34",
+          "canonicalPcmWavSha256": "30020918b5fce7a63dace3756d156997164940e3ef070a1282be9165d86e080f",
+          "duration": 18158,
+          "providerPrice": {
+            "credits": 293,
+            "price_cents": 2.9299999999999997,
+            "cost_fiat_currency": "usd"
+          },
+          "transcriptVerification": {
+            "engine": "faster-whisper",
+            "model": "Systran/faster-whisper-medium",
+            "sourceAudioSha256": "986a47e4f457ef8dc6f801ac6f97b57d63fb6856d3d48db110efa94881089f34",
+            "transcript": "Arriba descubrió el problema, una cuerda se había enredado en el engranaje, recordó las manos de su abuelo enseñándole a limpiar la máquina, dejó la lámpara en el suelo y soltó la cuerda con cuidado, entonces giró la manivela. La gran lámpara se encendió, llenando la habitación de luz dorada.",
+            "promptSupplied": false,
+            "normalizationReview": {
+              "verified": true,
+              "exactNormalizedMatch": true,
+              "rawTranscript": "Arriba descubrió el problema, una cuerda se había enredado en el engranaje, recordó las manos de su abuelo enseñándole a limpiar la máquina, dejó la lámpara en el suelo y soltó la cuerda con cuidado, entonces giró la manivela. La gran lámpara se encendió, llenando la habitación de luz dorada.",
+              "primaryTranscript": "Arriba descubrió el problema, una cuerda se había enredado en el engranaje, recordó las manos de su abuelo enseñándole a limpiar la máquina, dejó la lámpara en el suelo y soltó la cuerda con cuidado, entonces giró la manivela. La gran lámpara se encendió, llenando la habitación de luz dorada.",
+              "primaryEngine": "faster-whisper",
+              "equivalences": [
+                "Ines/Inez/Inés name spelling",
+                "Иннес/Инес name spelling",
+                "Russian е/ё orthography",
+                "40 numeral spelling",
+                "harbour/harbor and realised/realized British/American orthography",
+                "window pane/windowpane compound spacing",
+                "заботится/заботиться homophones, dictated soft sign determined by grammar"
+              ],
+              "differences": []
+            },
+            "engineVersion": "1.2.1",
+            "modelSha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+            "language": "es",
+            "languageProbability": 1
+          },
+          "signalChecks": {
+            "key": "es-s4",
+            "duration": 18.158,
+            "peak": 0.693267822265625,
+            "rms": 0.11397761843093546,
+            "clippedSamples": 0,
+            "nearSilenceFraction": 0.014034218159121783
+          }
+        },
+        {
+          "id": "s5",
+          "generationId": "7A5x68svpWCR70YDc8Th",
+          "flowId": "VCFQNVn1RR1yvjWBB2uq",
+          "nodeId": "PZb0oJ0Ar54jTUrqLju3",
+          "sessionIds": [
+            "8PVhP0wg6w1nFcftZgV9"
+          ],
+          "model": "eleven_multilingual_v2",
+          "voiceId": "VXjRHQ6N3eD8sokFNy9I",
+          "approvedTextSha256": "9b1b147230c128301c73455b81d2d99f2f668cfa3dc2ad00939a2644b922f803",
+          "sourceMp3Sha256": "22f7f579bc932efc9b5d5974528f7a3f9068c0806c7ece7288cce006cfdd5340",
+          "canonicalPcmWavSha256": "aed814703c70f4114867eaba324636107fc1535383132edd25ba266e26d921ef",
+          "duration": 19737,
+          "providerPrice": {
+            "credits": 284,
+            "price_cents": 2.84,
+            "cost_fiat_currency": "usd"
+          },
+          "transcriptVerification": {
+            "engine": "faster-whisper",
+            "model": "Systran/faster-whisper-medium",
+            "sourceAudioSha256": "22f7f579bc932efc9b5d5974528f7a3f9068c0806c7ece7288cce006cfdd5340",
+            "transcript": "El haz de luz comenzó a barrer el mar. Inés esperó junto al cristal, buscando el barco entre la niebla. Pasaron unos segundos que parecieron interminables. Después escuchó dos sonidos cortos de bocina. El barco había encontrado el camino al puerto. Inés dejó escapar el aire y sonrió.",
+            "promptSupplied": false,
+            "normalizationReview": {
+              "verified": true,
+              "exactNormalizedMatch": true,
+              "rawTranscript": "El haz de luz comenzó a barrer el mar. Inés esperó junto al cristal, buscando el barco entre la niebla. Pasaron unos segundos que parecieron interminables. Después escuchó dos sonidos cortos de bocina. El barco había encontrado el camino al puerto. Inés dejó escapar el aire y sonrió.",
+              "primaryTranscript": "El haz de luz comenzó a barrer el mar. Inés esperó junto al cristal, buscando el barco entre la niebla. Pasaron unos segundos que parecieron interminables. Después escuchó dos sonidos cortos de bocina. El barco había encontrado el camino al puerto. Inés dejó escapar el aire y sonrió.",
+              "primaryEngine": "faster-whisper",
+              "equivalences": [
+                "Ines/Inez/Inés name spelling",
+                "Иннес/Инес name spelling",
+                "Russian е/ё orthography",
+                "40 numeral spelling",
+                "harbour/harbor and realised/realized British/American orthography",
+                "window pane/windowpane compound spacing",
+                "заботится/заботиться homophones, dictated soft sign determined by grammar"
+              ],
+              "differences": []
+            },
+            "engineVersion": "1.2.1",
+            "modelSha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+            "language": "es",
+            "languageProbability": 1
+          },
+          "signalChecks": {
+            "key": "es-s5",
+            "duration": 19.736958333333334,
+            "peak": 0.894683837890625,
+            "rms": 0.13691435931640164,
+            "clippedSamples": 0,
+            "nearSilenceFraction": 0.0082142849603219
+          }
+        },
+        {
+          "id": "s6",
+          "generationId": "LccaDuSSIgAmYMNu5Rdv",
+          "flowId": "VCFQNVn1RR1yvjWBB2uq",
+          "nodeId": "K1Erp0c8GjzCvvYDDZZr",
+          "sessionIds": [
+            "D6WfU99ppkOfpRtMMrH9"
+          ],
+          "model": "eleven_multilingual_v2",
+          "voiceId": "VXjRHQ6N3eD8sokFNy9I",
+          "approvedTextSha256": "7b3a86a3b78597cde3d7af370ac1cdac82387269b7c85a5e5422aac6b9c68236",
+          "sourceMp3Sha256": "2f7cf7115eb515feb1f3f8867c99bde29e37514b702ff5a70cb6faefff1c4adb",
+          "canonicalPcmWavSha256": "2c07c47eebbcd5b2268b2136c79b236ada0ac91f83a27a18f6be6878375e6b01",
+          "duration": 20759,
+          "providerPrice": {
+            "credits": 296,
+            "price_cents": 2.96,
+            "cost_fiat_currency": "usd"
+          },
+          "transcriptVerification": {
+            "engine": "faster-whisper",
+            "model": "Systran/faster-whisper-medium",
+            "sourceAudioSha256": "2f7cf7115eb515feb1f3f8867c99bde29e37514b702ff5a70cb6faefff1c4adb",
+            "transcript": "Al amanecer, Inés volvió a casa. Su abuelo la esperaba junto a la ventana. Ella puso la lámpara sobre la mesa y le contó lo ocurrido. Él tomó su mano sin decir nada. Afuera, las nubes se alejaban del puerto. Inés comprendió que cuidar una luz también era cuidar a quienes todavía no podían verla.",
+            "promptSupplied": false,
+            "normalizationReview": {
+              "verified": true,
+              "exactNormalizedMatch": true,
+              "rawTranscript": "Al amanecer, Inés volvió a casa. Su abuelo la esperaba junto a la ventana. Ella puso la lámpara sobre la mesa y le contó lo ocurrido. Él tomó su mano sin decir nada. Afuera, las nubes se alejaban del puerto. Inés comprendió que cuidar una luz también era cuidar a quienes todavía no podían verla.",
+              "primaryTranscript": "Al amanecer, Inés volvió a casa. Su abuelo la esperaba junto a la ventana. Ella puso la lámpara sobre la mesa y le contó lo ocurrido. Él tomó su mano sin decir nada. Afuera, las nubes se alejaban del puerto. Inés comprendió que cuidar una luz también era cuidar a quienes todavía no podían verla.",
+              "primaryEngine": "faster-whisper",
+              "equivalences": [
+                "Ines/Inez/Inés name spelling",
+                "Иннес/Инес name spelling",
+                "Russian е/ё orthography",
+                "40 numeral spelling",
+                "harbour/harbor and realised/realized British/American orthography",
+                "window pane/windowpane compound spacing",
+                "заботится/заботиться homophones, dictated soft sign determined by grammar"
+              ],
+              "differences": []
+            },
+            "engineVersion": "1.2.1",
+            "modelSha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+            "language": "es",
+            "languageProbability": 1
+          },
+          "signalChecks": {
+            "key": "es-s6",
+            "duration": 20.758666666666667,
+            "peak": 0.808502197265625,
+            "rms": 0.12472335419682813,
+            "clippedSamples": 0,
+            "nearSilenceFraction": 0.01213348641531248
+          }
+        }
+      ]
     },
     "en": {
       "transcript": "Every afternoon, Inés watched the lighthouse from the window of her house. Her grandfather had tended that light for forty years. Now he was resting with an injured leg. Before going to sleep, he asked her to do one thing: “If the fog rolls in, make sure the lighthouse is still lit.” Inés promised she would. That night, fog blanketed the harbor. Inés looked for the familiar flash, but found only darkness. In the distance, a ship’s horn sounded. She took a lamp and set out along the path. The little flame trembled beneath the glass. Though she was afraid, she kept climbing toward the tower. The wind was blowing hard when Inés reached the lighthouse. The door was stuck. She braced her shoulder against the wood and pushed once more. At last, the door opened. Inside, it smelled of salt and iron. She climbed the stairs, counting the steps to keep from thinking about the darkness. At the top of the stairs, she discovered the problem: a rope had gotten tangled in the gears. She remembered watching her grandfather’s hands as he showed her how to clean the machinery. She set her lamp on the floor and carefully freed the rope. Then she turned the crank. The great lamp lit up, filling the room with golden light. The beam of light began to sweep across the sea. Inés waited by the windowpane, scanning the fog for the ship. Only a few seconds passed, but they seemed to last forever. Then she heard two short blasts from the ship’s horn. The ship had found its way to the harbor. Inés let out her breath and smiled. At dawn, Inés returned home. Her grandfather was waiting for her by the window. She set the lamp on the table and told him what had happened. He took her hand without saying a word. Outside, the clouds were drifting away from the harbor. Inés realized that tending a light also meant caring for those who couldn’t yet see it.",
-      "audioSha256": "d0eecf6e61238b3a65ca8efbd291a4cb2ed1a85c6a545e213ad345e4d65804ad",
+      "audioSha256": "a92206edb3bc6e344cb90f2a4d517c4b17b14e30cc9325cb717de7bae28a5fd1",
       "sampleRate": 24000,
       "channels": 1,
-      "duration": 128150,
+      "duration": 114638,
       "dictionarySha256": "81f4fc01edeb0190974a489a59d7805c18f994fec9364e2e8bdd252445a314fe",
       "pronunciationOverrides": {
         "inés": [
           "IY0 N EH1 S"
         ]
       },
-      "alignmentToolVersion": "3.3.9"
+      "alignmentToolVersion": "3.3.9",
+      "provider": "ElevenLabs",
+      "speechModel": "eleven_multilingual_v2",
+      "voiceId": "JBFqnCBsd6RMkjVDRZzb",
+      "voiceName": "George - Warm, Captivating Storyteller",
+      "passages": [
+        {
+          "id": "s1",
+          "generationId": "X1GkIE3xvTVJflvGEKoc",
+          "flowId": "VCFQNVn1RR1yvjWBB2uq",
+          "nodeId": "qA7VMwOfk7KIV79fX3eh",
+          "sessionIds": [
+            "v0X0KEaFWAToJ2dtzXJr"
+          ],
+          "model": "eleven_multilingual_v2",
+          "voiceId": "JBFqnCBsd6RMkjVDRZzb",
+          "approvedTextSha256": "6c849fe52fbfd0c71d6885eb9594bfdaf6cea81090c2a63afe90591a47834303",
+          "sourceMp3Sha256": "35707acef721b9170122882f567e2c2eb1e61928bd8050d3e0cc050593f485f3",
+          "canonicalPcmWavSha256": "8cf1496614a4a07a7f96d5ad6fae812d2c4f219ee7cd9f35496d7a99e9532258",
+          "duration": 19505,
+          "providerPrice": {
+            "credits": 309,
+            "price_cents": 3.09,
+            "cost_fiat_currency": "usd"
+          },
+          "transcriptVerification": {
+            "engine": "faster-whisper",
+            "model": "Systran/faster-whisper-medium",
+            "sourceAudioSha256": "35707acef721b9170122882f567e2c2eb1e61928bd8050d3e0cc050593f485f3",
+            "transcript": "Every afternoon Inez watched the lighthouse from the window of her house. Her grandfather had tended that light for 40 years. Now he was resting with an injured leg. Before going to sleep, he asked her to do one thing. If the fog rolls in, make sure the lighthouse is still lit. Inez promised she would.",
+            "promptSupplied": false,
+            "normalizationReview": {
+              "verified": true,
+              "exactNormalizedMatch": false,
+              "rawTranscript": "Every afternoon Inez watched the lighthouse from the window of her house. Her grandfather had tended that light for 40 years. Now he was resting with an injured leg. Before going to sleep, he asked her to do one thing. If the fog rolls in, make sure the lighthouse is still lit. Inez promised she would.",
+              "primaryTranscript": "Every afternoon Inez watched the lighthouse from the window of her house. Her grandfather had tended that light for 40 years. Now he was resting with an injured leg. Before going to sleep, he asked her to do one thing. If the fog rolls in, make sure the lighthouse is still lit. Inez promised she would.",
+              "primaryEngine": "faster-whisper",
+              "equivalences": [
+                "Ines/Inez/Inés name spelling",
+                "Иннес/Инес name spelling",
+                "Russian е/ё orthography",
+                "40 numeral spelling",
+                "harbour/harbor and realised/realized British/American orthography",
+                "window pane/windowpane compound spacing",
+                "заботится/заботиться homophones, dictated soft sign determined by grammar"
+              ],
+              "differences": [
+                "- inés",
+                "+ inez",
+                "- forty",
+                "+ 40",
+                "- inés",
+                "+ inez"
+              ]
+            },
+            "engineVersion": "1.2.1",
+            "modelSha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+            "language": "en",
+            "languageProbability": 1
+          },
+          "signalChecks": {
+            "key": "en-s1",
+            "duration": 19.50475,
+            "peak": 0.61480712890625,
+            "rms": 0.07551769937535045,
+            "clippedSamples": 0,
+            "nearSilenceFraction": 0.18069743694911924
+          }
+        },
+        {
+          "id": "s2",
+          "generationId": "8B8XPMybsTiLkB4UDEld",
+          "flowId": "VCFQNVn1RR1yvjWBB2uq",
+          "nodeId": "JmqmiWTSpVdhpbh6sZ9B",
+          "sessionIds": [
+            "GXFocteLaLBYuxfCXbuc"
+          ],
+          "model": "eleven_multilingual_v2",
+          "voiceId": "JBFqnCBsd6RMkjVDRZzb",
+          "approvedTextSha256": "871654bd566af90097abe870609a6801aa240fd177770edc4b4decbb3517012b",
+          "sourceMp3Sha256": "83ac1c0123a91686799a69c31e2f83fffe2174565928b832e84087b552651adc",
+          "canonicalPcmWavSha256": "1c0b634aabf3ba2d98283e821fc6dae7d2400064a7609e80ccb7fd639d218d55",
+          "duration": 18204,
+          "providerPrice": {
+            "credits": 286,
+            "price_cents": 2.86,
+            "cost_fiat_currency": "usd"
+          },
+          "transcriptVerification": {
+            "engine": "faster-whisper",
+            "model": "Systran/faster-whisper-medium",
+            "sourceAudioSha256": "83ac1c0123a91686799a69c31e2f83fffe2174565928b832e84087b552651adc",
+            "transcript": "That night, fog blanketed the harbour. Ines looked for the familiar flash, but found only darkness. In the distance, a ship's horn sounded. She took a lamp and set out along the path. The little flame trembled beneath the glass. Though she was afraid, she kept climbing toward the tower.",
+            "promptSupplied": false,
+            "normalizationReview": {
+              "verified": true,
+              "exactNormalizedMatch": false,
+              "rawTranscript": "That night, fog blanketed the harbour. Ines looked for the familiar flash, but found only darkness. In the distance, a ship's horn sounded. She took a lamp and set out along the path. The little flame trembled beneath the glass. Though she was afraid, she kept climbing toward the tower.",
+              "primaryTranscript": "That night, fog blanketed the harbour. Ines looked for the familiar flash, but found only darkness. In the distance, a ship's horn sounded. She took a lamp and set out along the path. The little flame trembled beneath the glass. Though she was afraid, she kept climbing toward the tower.",
+              "primaryEngine": "faster-whisper",
+              "equivalences": [
+                "Ines/Inez/Inés name spelling",
+                "Иннес/Инес name spelling",
+                "Russian е/ё orthography",
+                "40 numeral spelling",
+                "harbour/harbor and realised/realized British/American orthography",
+                "window pane/windowpane compound spacing",
+                "заботится/заботиться homophones, dictated soft sign determined by grammar"
+              ],
+              "differences": [
+                "- harbor",
+                "+ harbour",
+                "?      +\n",
+                "- inés",
+                "?   ^\n",
+                "+ ines",
+                "?   ^\n"
+              ]
+            },
+            "engineVersion": "1.2.1",
+            "modelSha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+            "language": "en",
+            "languageProbability": 1
+          },
+          "signalChecks": {
+            "key": "en-s2",
+            "duration": 18.204458333333335,
+            "peak": 0.64117431640625,
+            "rms": 0.06837183768861409,
+            "clippedSamples": 0,
+            "nearSilenceFraction": 0.1329939781234908
+          }
+        },
+        {
+          "id": "s3",
+          "generationId": "Rv5HFfJP59sBtHwdCIRG",
+          "flowId": "VCFQNVn1RR1yvjWBB2uq",
+          "nodeId": "Asx5yZlo3cznxSD1z2Qo",
+          "sessionIds": [
+            "hHe71hSMxEpgZObs9QFo"
+          ],
+          "model": "eleven_multilingual_v2",
+          "voiceId": "JBFqnCBsd6RMkjVDRZzb",
+          "approvedTextSha256": "1ca65cb70279b45d17d99fb57eaec5b3aba5b21b84fdc19ac2d0e07666c5e866",
+          "sourceMp3Sha256": "250ef556aa33998bb5c016304a292fb92ec8f6493dd7df8d6e4297e1a8ea1499",
+          "canonicalPcmWavSha256": "c3a66461a7d9e65540fcd4ca0a972f7d335a33de4abe11c51918ed54cae12f33",
+          "duration": 18414,
+          "providerPrice": {
+            "credits": 290,
+            "price_cents": 2.9,
+            "cost_fiat_currency": "usd"
+          },
+          "transcriptVerification": {
+            "engine": "faster-whisper",
+            "engineVersion": "1.2.1",
+            "model": "Systran/faster-whisper-large-v3",
+            "modelSha256": "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1",
+            "sourceAudioSha256": "c3a66461a7d9e65540fcd4ca0a972f7d335a33de4abe11c51918ed54cae12f33",
+            "sourceFormat": "Edited canonical PCM WAV",
+            "language": "en",
+            "transcript": "The wind was blowing hard when Inez reached the lighthouse. The door was stuck. She braced her shoulder against the wood and pushed once more. At last, the door opened. Inside, it smelled of salt and iron. She climbed the stairs, counting the steps to keep from thinking about the darkness.",
+            "promptSupplied": false,
+            "normalizationReview": {
+              "verified": true,
+              "equivalences": [
+                "Inez/Inés proper-name spelling only"
+              ],
+              "rawTranscript": "The wind was blowing hard when Inez reached the lighthouse. The door was stuck. She braced her shoulder against the wood and pushed once more. At last, the door opened. Inside, it smelled of salt and iron. She climbed the stairs, counting the steps to keep from thinking about the darkness.",
+              "approvedWordsChanged": false
+            }
+          },
+          "signalChecks": {
+            "peak": 0.65185546875,
+            "rms": 0.06374498337018868,
+            "clippedSamples": 0,
+            "nearSilenceFraction": 0.12836021505376344
+          },
+          "recordingEdited": true,
+          "audioEditing": {
+            "operation": "Remove first redundant spoken it from provider recording; no words generated or substituted",
+            "originalProviderMp3Sha256": "250ef556aa33998bb5c016304a292fb92ec8f6493dd7df8d6e4297e1a8ea1499",
+            "originalPcmWavSha256": "7381d00fb9f7a75b2fe9787b432f375e3db35b4eeca0aba8fae08c2378423864",
+            "cutStartSeconds": 11.56,
+            "cutEndSeconds": 11.89975,
+            "boundarySelection": "Nearest zero crossing within 8ms of independently recognized word boundaries",
+            "crossfadeMilliseconds": 8,
+            "crossfadeSamples": 192,
+            "sampleRate": 24000,
+            "channels": 1,
+            "editedPcmWavSha256": "c3a66461a7d9e65540fcd4ca0a972f7d335a33de4abe11c51918ed54cae12f33",
+            "originalSamples": 450282,
+            "editedSamples": 441936,
+            "independentTranscriptBefore": {
+              "engine": "faster-whisper",
+              "engineVersion": "1.2.1",
+              "model": "Systran/faster-whisper-large-v3",
+              "modelSha256": "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1",
+              "sourceAudioSha256": "250ef556aa33998bb5c016304a292fb92ec8f6493dd7df8d6e4297e1a8ea1499",
+              "language": "en",
+              "transcript": "The wind was blowing hard when Inez reached the lighthouse. The door was stuck. She braced her shoulder against the wood and pushed once more. At last, the door opened. Inside it, it smelled of salt and iron. She climbed the stairs, counting the steps to keep from thinking about the darkness.",
+              "promptSupplied": false
+            },
+            "independentTranscriptAfter": {
+              "engine": "faster-whisper",
+              "engineVersion": "1.2.1",
+              "model": "Systran/faster-whisper-large-v3",
+              "modelSha256": "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1",
+              "sourceAudioSha256": "c3a66461a7d9e65540fcd4ca0a972f7d335a33de4abe11c51918ed54cae12f33",
+              "sourceFormat": "Edited canonical PCM WAV",
+              "language": "en",
+              "transcript": "The wind was blowing hard when Inez reached the lighthouse. The door was stuck. She braced her shoulder against the wood and pushed once more. At last, the door opened. Inside, it smelled of salt and iron. She climbed the stairs, counting the steps to keep from thinking about the darkness.",
+              "promptSupplied": false
+            }
+          },
+          "discardedVerification": {
+            "kind": "Generation-linked Scribe response",
+            "reason": "Generation-linked results can reproduce source prompt text; they are not independent audio-only speech recognition and are excluded as verification evidence."
+          }
+        },
+        {
+          "id": "s4",
+          "generationId": "30ABfrGdP7xegT5KGYte",
+          "flowId": "VCFQNVn1RR1yvjWBB2uq",
+          "nodeId": "L3ZyuHo0AtnToUTjvwSq",
+          "sessionIds": [
+            "AsWva2ESE2j03Tt4c4tg"
+          ],
+          "model": "eleven_multilingual_v2",
+          "voiceId": "JBFqnCBsd6RMkjVDRZzb",
+          "approvedTextSha256": "ae93378eb7e8c1e7f96faaaaf5df9ac3d58619efb6722ad9a84168d0f1354634",
+          "sourceMp3Sha256": "eeb0ea86052ef903d60f1c1fc17f1d9509ad198fff647f2936b77268c025b898",
+          "canonicalPcmWavSha256": "29eaacb1b59ec68606e2873c5abf589c77e32e13e3b8fc2354fa12cc88d6bf75",
+          "duration": 19273,
+          "providerPrice": {
+            "credits": 332,
+            "price_cents": 3.3200000000000003,
+            "cost_fiat_currency": "usd"
+          },
+          "transcriptVerification": {
+            "engine": "faster-whisper",
+            "model": "Systran/faster-whisper-medium",
+            "sourceAudioSha256": "eeb0ea86052ef903d60f1c1fc17f1d9509ad198fff647f2936b77268c025b898",
+            "transcript": "At the top of the stairs she discovered the problem, a rope had gotten tangled in the gears. She remembered watching her grandfather's hands as he showed her how to clean the machinery. She set her lamp on the floor and carefully freed the rope. Then she turned the crank. The great lamp lit up, filling the room with golden light.",
+            "promptSupplied": false,
+            "normalizationReview": {
+              "verified": true,
+              "exactNormalizedMatch": true,
+              "rawTranscript": "At the top of the stairs she discovered the problem, a rope had gotten tangled in the gears. She remembered watching her grandfather's hands as he showed her how to clean the machinery. She set her lamp on the floor and carefully freed the rope. Then she turned the crank. The great lamp lit up, filling the room with golden light.",
+              "primaryTranscript": "At the top of the stairs she discovered the problem, a rope had gotten tangled in the gears. She remembered watching her grandfather's hands as he showed her how to clean the machinery. She set her lamp on the floor and carefully freed the rope. Then she turned the crank. The great lamp lit up, filling the room with golden light.",
+              "primaryEngine": "faster-whisper",
+              "equivalences": [
+                "Ines/Inez/Inés name spelling",
+                "Иннес/Инес name spelling",
+                "Russian е/ё orthography",
+                "40 numeral spelling",
+                "harbour/harbor and realised/realized British/American orthography",
+                "window pane/windowpane compound spacing",
+                "заботится/заботиться homophones, dictated soft sign determined by grammar"
+              ],
+              "differences": []
+            },
+            "engineVersion": "1.2.1",
+            "modelSha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+            "language": "en",
+            "languageProbability": 1
+          },
+          "signalChecks": {
+            "key": "en-s4",
+            "duration": 19.272583333333333,
+            "peak": 0.678253173828125,
+            "rms": 0.0660327968380595,
+            "clippedSamples": 0,
+            "nearSilenceFraction": 0.16792421012578318
+          }
+        },
+        {
+          "id": "s5",
+          "generationId": "vWNCvPP0Zm4rUuaTItTl",
+          "flowId": "VCFQNVn1RR1yvjWBB2uq",
+          "nodeId": "3C7YiWzRIHqO1fJWTh13",
+          "sessionIds": [
+            "l2F4xfqulPtWWOGYyGRk"
+          ],
+          "model": "eleven_multilingual_v2",
+          "voiceId": "JBFqnCBsd6RMkjVDRZzb",
+          "approvedTextSha256": "ea1bd2f54e7135af1822cb418bcfa4a2aa05df26a92867f8d5e00e742fec28f5",
+          "sourceMp3Sha256": "f891bcb3156221223298ff93f160eed1fcfc6f2bad93ac61a209d1abb87f1bd0",
+          "canonicalPcmWavSha256": "1c475739f94c3792c648f07b72c1f6d94f573bb7286f04d48b5dc9614c82f60b",
+          "duration": 19551,
+          "providerPrice": {
+            "credits": 302,
+            "price_cents": 3.02,
+            "cost_fiat_currency": "usd"
+          },
+          "transcriptVerification": {
+            "engine": "faster-whisper",
+            "engineVersion": "1.2.1",
+            "model": "Systran/faster-whisper-large-v3",
+            "modelSha256": "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1",
+            "sourceAudioSha256": "f891bcb3156221223298ff93f160eed1fcfc6f2bad93ac61a209d1abb87f1bd0",
+            "language": "en",
+            "transcript": "The beam of light began to sweep across the sea. Inez waited by the windowpane, scanning the fog for the ship. Only a few seconds passed, but they seemed to last forever. Then she heard two short blasts from the ship's horn. The ship had found its way to the harbour. Inez let out her breath and smiled.",
+            "promptSupplied": false,
+            "normalizationReview": {
+              "verified": true,
+              "equivalences": [
+                "Inez/Inés proper-name spelling",
+                "harbour/harbor British/American orthography"
+              ],
+              "rawTranscript": "The beam of light began to sweep across the sea. Inez waited by the windowpane, scanning the fog for the ship. Only a few seconds passed, but they seemed to last forever. Then she heard two short blasts from the ship's horn. The ship had found its way to the harbour. Inez let out her breath and smiled.",
+              "approvedWordsChanged": false
+            },
+            "audioOnlyScribeAdjudication": {
+              "engine": "ElevenLabs Scribe audio-only",
+              "model": "eleven_scribe_v1",
+              "generationId": "0UV81CJ2VusBRLn8B8mY",
+              "uploadAssetId": "fgMKhUM70OTduXyNpSc8",
+              "sourceAudioSha256": "f891bcb3156221223298ff93f160eed1fcfc6f2bad93ac61a209d1abb87f1bd0",
+              "uploadedAudioSha256": "681a2d278d207dd9de57ed263779897332b2ae378dbd46479924f54073c2ca0c",
+              "cropStartSeconds": 14.5,
+              "cropEndSeconds": 19.5,
+              "transcript": "The ship had found its way to the harbor. Inez let out her breath and smiled",
+              "rawTimestampedTranscript": "[0.38-0.44] The\n[0.50-0.68] ship\n[0.72-0.84] had\n[0.90-1.08] found\n[1.10-1.26] its\n[1.30-1.46] way\n[1.52-1.58] to\n[1.62-1.68] the\n[1.74-2.12] harbor.\n[2.78-3.10] Inez\n[3.14-3.30] let\n[3.36-3.50] out\n[3.54-3.66] her\n[3.70-4.02] breath\n[4.08-4.18] and\n[4.30-4.76] smiled",
+              "words": [
+                {
+                  "text": "The",
+                  "type": "word",
+                  "start": 0.38,
+                  "end": 0.44
+                },
+                {
+                  "text": "ship",
+                  "type": "word",
+                  "start": 0.5,
+                  "end": 0.68
+                },
+                {
+                  "text": "had",
+                  "type": "word",
+                  "start": 0.72,
+                  "end": 0.84
+                },
+                {
+                  "text": "found",
+                  "type": "word",
+                  "start": 0.9,
+                  "end": 1.08
+                },
+                {
+                  "text": "its",
+                  "type": "word",
+                  "start": 1.1,
+                  "end": 1.26
+                },
+                {
+                  "text": "way",
+                  "type": "word",
+                  "start": 1.3,
+                  "end": 1.46
+                },
+                {
+                  "text": "to",
+                  "type": "word",
+                  "start": 1.52,
+                  "end": 1.58
+                },
+                {
+                  "text": "the",
+                  "type": "word",
+                  "start": 1.62,
+                  "end": 1.68
+                },
+                {
+                  "text": "harbor.",
+                  "type": "word",
+                  "start": 1.74,
+                  "end": 2.12
+                },
+                {
+                  "text": "Inez",
+                  "type": "word",
+                  "start": 2.78,
+                  "end": 3.1
+                },
+                {
+                  "text": "let",
+                  "type": "word",
+                  "start": 3.14,
+                  "end": 3.3
+                },
+                {
+                  "text": "out",
+                  "type": "word",
+                  "start": 3.36,
+                  "end": 3.5
+                },
+                {
+                  "text": "her",
+                  "type": "word",
+                  "start": 3.54,
+                  "end": 3.66
+                },
+                {
+                  "text": "breath",
+                  "type": "word",
+                  "start": 3.7,
+                  "end": 4.019
+                },
+                {
+                  "text": "and",
+                  "type": "word",
+                  "start": 4.08,
+                  "end": 4.18
+                },
+                {
+                  "text": "smiled",
+                  "type": "word",
+                  "start": 4.3,
+                  "end": 4.76
+                }
+              ],
+              "promptSupplied": false,
+              "sourceKind": "Anonymous fresh PCM WAV upload; no generation prompt metadata"
+            }
+          },
+          "signalChecks": {
+            "key": "en-s5",
+            "duration": 19.551208333333335,
+            "peak": 0.588226318359375,
+            "rms": 0.06331354621050327,
+            "clippedSamples": 0,
+            "nearSilenceFraction": 0.1679627644497676
+          },
+          "discardedVerification": {
+            "kind": "Generation-linked Scribe response",
+            "reason": "Generation-linked results can reproduce source prompt text; they are not independent audio-only speech recognition and are excluded as verification evidence."
+          }
+        },
+        {
+          "id": "s6",
+          "generationId": "LcRNykfXnxoZer8GBIor",
+          "flowId": "VCFQNVn1RR1yvjWBB2uq",
+          "nodeId": "njyRoxfy3MJeL8ctYdfe",
+          "sessionIds": [
+            "rJcavC7xS3XZUXDZuQAD"
+          ],
+          "model": "eleven_multilingual_v2",
+          "voiceId": "JBFqnCBsd6RMkjVDRZzb",
+          "approvedTextSha256": "5cca99655232a3d0cd74e3ea2d3270a35e6f420cbb0e434d3c2e8bf6d32715fe",
+          "sourceMp3Sha256": "f1efaf8c5b01ab04aeb41a4c761e098ca69c0d44cc6fef7b0b04db3c880a111b",
+          "canonicalPcmWavSha256": "bdeab1b59b34d14fb481550c1c87353546798839dffe9c80d82b227ae80a1c25",
+          "duration": 19691,
+          "providerPrice": {
+            "credits": 325,
+            "price_cents": 3.25,
+            "cost_fiat_currency": "usd"
+          },
+          "transcriptVerification": {
+            "engine": "faster-whisper",
+            "model": "Systran/faster-whisper-medium",
+            "sourceAudioSha256": "f1efaf8c5b01ab04aeb41a4c761e098ca69c0d44cc6fef7b0b04db3c880a111b",
+            "transcript": "At dawn Ines returned home. Her grandfather was waiting for her by the window. She set the lamp on the table and told him what had happened. He took her hand without saying a word. Outside the clouds were drifting away from the harbour. Ines realised that tending a light also meant caring for those who couldn't yet see it.",
+            "promptSupplied": false,
+            "normalizationReview": {
+              "verified": true,
+              "exactNormalizedMatch": false,
+              "rawTranscript": "At dawn Ines returned home. Her grandfather was waiting for her by the window. She set the lamp on the table and told him what had happened. He took her hand without saying a word. Outside the clouds were drifting away from the harbour. Ines realised that tending a light also meant caring for those who couldn't yet see it.",
+              "primaryTranscript": "At dawn Ines returned home. Her grandfather was waiting for her by the window. She set the lamp on the table and told him what had happened. He took her hand without saying a word. Outside the clouds were drifting away from the harbour. Ines realised that tending a light also meant caring for those who couldn't yet see it.",
+              "primaryEngine": "faster-whisper",
+              "equivalences": [
+                "Ines/Inez/Inés name spelling",
+                "Иннес/Инес name spelling",
+                "Russian е/ё orthography",
+                "40 numeral spelling",
+                "harbour/harbor and realised/realized British/American orthography",
+                "window pane/windowpane compound spacing",
+                "заботится/заботиться homophones, dictated soft sign determined by grammar"
+              ],
+              "differences": [
+                "- inés",
+                "?   ^\n",
+                "+ ines",
+                "?   ^\n",
+                "- harbor",
+                "+ harbour",
+                "?      +\n",
+                "- inés",
+                "?   ^\n",
+                "+ ines",
+                "?   ^\n",
+                "- realized",
+                "?      ^\n",
+                "+ realised",
+                "?      ^\n"
+              ]
+            },
+            "engineVersion": "1.2.1",
+            "modelSha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+            "language": "en",
+            "languageProbability": 1
+          },
+          "signalChecks": {
+            "key": "en-s6",
+            "duration": 19.690541666666668,
+            "peak": 0.7021484375,
+            "rms": 0.06568240162268885,
+            "clippedSamples": 0,
+            "nearSilenceFraction": 0.16274945881377056
+          }
+        }
+      ],
+      "correctionNote": "The third recorded English passage contained an extra it. Removed that recorded word with documented PCM edit; blind large-v3 ASR and complete local MFA realignment then verified the approved wording. Prior generation-linked Scribe evidence for English s3/s5 was discarded and replaced with independent audio-only recognition."
     },
     "ru": {
       "transcript": "Каждый вечер Инес смотрела на маяк из окна своего дома. Её дедушка сорок лет поддерживал этот огонь. Теперь он отдыхал, потому что повредил ногу. Перед сном он попросил её об одном: «Если опустится туман, проверь, не погас ли маяк». Инес пообещала, что проверит. В ту ночь туман окутал гавань. Инес пыталась разглядеть привычный проблеск маяка, но видела лишь темноту. Вдали раздался корабельный гудок. Она взяла фонарь и вышла на дорогу. Маленькое пламя дрожало под стеклом. Ей было страшно, но она продолжала подниматься к башне. Когда Инес добралась до маяка, ветер дул что есть силы. Дверь заклинило. Инес упёрлась плечом в деревянную дверь и толкнула её ещё раз. Наконец дверь открылась. Внутри пахло солью и железом. Она поднялась по лестнице, считая ступеньки, чтобы не думать о темноте. Наверху Инес увидела, в чём дело: в шестернях запуталась верёвка. Она вспомнила руки деда, показывавшего ей, как чистить механизм. Инес поставила лампу на пол и осторожно высвободила верёвку. Затем она повернула рукоятку. Большая лампа зажглась, залив комнату золотым светом. Луч света начал скользить по морю. Инес ждала у окна, высматривая корабль в тумане. Прошло несколько секунд, показавшихся ей бесконечными. Потом она услышала два коротких гудка. Корабль нашёл путь в порт. Инес выдохнула и улыбнулась. На рассвете Инес вернулась домой. Дедушка ждал её у окна. Она поставила лампу на стол и рассказала ему, что случилось. Он молча взял её за руку. За окном облака уплывали прочь от гавани. Инес поняла, что заботиться об огне маяка — значит заботиться и о тех, кто пока не может его увидеть.",
-      "audioSha256": "11c42d0ca86dd3d81f4a328e936dc57d488faf7eb69a357f89a009be2e6fee20",
+      "audioSha256": "d7eb49a9ef9765d9b9ff6730b3769c71eac6ba8ec70894a65d8f23d748f7e4d4",
       "sampleRate": 24000,
       "channels": 1,
-      "duration": 128750,
+      "duration": 133608,
       "dictionarySha256": "8df275e9c746c123b1fd89c5196bd1fd0b678b515d9613036067974f16c6b98a",
       "pronunciationOverrides": {
         "инес": [
           "ɪ n̪ ɛ s̪"
         ]
       },
-      "alignmentToolVersion": "3.3.9"
+      "alignmentToolVersion": "3.3.9",
+      "provider": "ElevenLabs",
+      "speechModel": "eleven_multilingual_v2",
+      "voiceId": "f2EQNLHF7rLwSqoOy0ZY",
+      "voiceName": "Klara - Lively & Expressive",
+      "voiceSettings": null,
+      "passages": [
+        {
+          "id": "s1",
+          "flowId": "cCcfWtcBL3tZNN7o8Tln",
+          "nodeId": "YRprCoSPOs8DNY2OPW4n",
+          "sessionId": "PJJjAFQh1hK0BKeRC41V",
+          "generationId": "gBIhyBBetnPlj8DLzB0l",
+          "model": "eleven_multilingual_v2",
+          "voiceId": "f2EQNLHF7rLwSqoOy0ZY",
+          "prompt": "Каждый вечер Инес смотрела на маяк из окна своего дома. Её дедушка сорок лет поддерживал этот огонь. Теперь он отдыхал, потому что повредил ногу. Перед сном он попросил её об одном: «Если опустится туман, проверь, не погас ли маяк». Инес пообещала, что проверит.",
+          "approvedTextSha256": "4167ce7d9d287eb9d258f5eb9ac3307b9f338337055f4c5731d97528a59816cd",
+          "sourceMp3Sha256": "0ce61713719a89c88cecff2546274184ffe721a2bd775f2302329613d9fad994",
+          "canonicalPcmWavSha256": "9f233e9c3d917729be97f9e86ba2ca15ee06771e8a8f9b7eac9a242cd247f0be",
+          "duration": 21316,
+          "providerPrice": {
+            "credits": 262,
+            "price_cents": 2.62,
+            "cost_fiat_currency": "usd"
+          },
+          "transcriptVerification": {
+            "engine": "faster-whisper",
+            "engineVersion": "1.2.1",
+            "model": "Systran/faster-whisper-medium",
+            "modelSha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+            "sourceAudioSha256": "0ce61713719a89c88cecff2546274184ffe721a2bd775f2302329613d9fad994",
+            "language": "ru",
+            "transcript": "Каждый вечер Инес смотрела на маяк из окна своего дома. Ее дедушка сорок лет поддерживал этот огонь. Теперь он отдыхал, потому что повредил ногу. Перед сном он попросил ее об одном. Если опустится туман, проверь, не погас ли маяк. Инес пообещала, что проверит.",
+            "promptSupplied": false,
+            "normalizationReview": {
+              "verified": true,
+              "exactNormalizedMatch": false,
+              "primaryExactNormalizedMatch": false,
+              "rawTranscript": "Каждый вечер Инес смотрела на маяк из окна своего дома. Ее дедушка сорок лет поддерживал этот огонь. Теперь он отдыхал, потому что повредил ногу. Перед сном он попросил ее об одном. Если опустится туман, проверь, не погас ли маяк. Инес пообещала, что проверит.",
+              "primaryTranscript": "Каждый вечер Инес смотрела на маяк из окна своего дома. Ее дедушка сорок лет поддерживал этот огонь. Теперь он отдыхал, потому что повредил ногу. Перед сном он попросил ее об одном. Если опустится туман, проверь, не погас ли маяк. Инес пообещала, что проверит.",
+              "primaryEngine": "faster-whisper",
+              "equivalences": [
+                "Russian е/ё orthography",
+                "40/сорок numeral spelling",
+                "Иннес/Инесс/Инес proper-name spelling",
+                "Инес/и нес proper-name boundary; exact concatenated letters",
+                "Инес вернулась/и не свернулась proper-name boundary; exact concatenated letters",
+                "заботится/заботиться homophones, dictated spelling determined by grammar"
+              ],
+              "differences": [
+                "- её",
+                "+ ее",
+                "- её",
+                "+ ее"
+              ]
+            }
+          },
+          "signalChecks": {
+            "peak": 0.15655517578125,
+            "rms": 0.01386229071703734,
+            "clippedSamples": 0,
+            "nearSilenceFraction": 0.23532884268797574
+          }
+        },
+        {
+          "id": "s2",
+          "flowId": "cCcfWtcBL3tZNN7o8Tln",
+          "nodeId": "ErBnvd1M7E1UAkJASPWH",
+          "sessionId": "0cS6GR4r5A5eAUfDOMS3",
+          "generationId": "bpUUWe86BwZJPw8QEHT2",
+          "model": "eleven_multilingual_v2",
+          "voiceId": "f2EQNLHF7rLwSqoOy0ZY",
+          "prompt": "В ту ночь туман окутал гавань. Инес пыталась разглядеть привычный проблеск маяка, но видела лишь темноту. Вдали раздался корабельный гудок. Она взяла фонарь и вышла на дорогу. Маленькое пламя дрожало под стеклом. Ей было страшно, но она продолжала подниматься к башне.",
+          "approvedTextSha256": "8d18aa56910dc43d282a72a126d5825e853c633739ff3a7a7ce51e3fe4ce681f",
+          "sourceMp3Sha256": "4d043fde668fccec12ebc7c7e60e8b2e41dbacba8ed7db34a2c3a93529039940",
+          "canonicalPcmWavSha256": "87d44517223919444b1c66c9d644eed850d84f31dbaf26492ba0cc24759ba74b",
+          "duration": 22105,
+          "providerPrice": {
+            "credits": 268,
+            "price_cents": 2.68,
+            "cost_fiat_currency": "usd"
+          },
+          "transcriptVerification": {
+            "engine": "faster-whisper",
+            "engineVersion": "1.2.1",
+            "model": "Systran/faster-whisper-large-v3",
+            "modelSha256": "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1",
+            "sourceAudioSha256": "4d043fde668fccec12ebc7c7e60e8b2e41dbacba8ed7db34a2c3a93529039940",
+            "language": "ru",
+            "transcript": "В ту ночь туман окутал гавань, и Нёс пыталась разглядеть привычный проблеск маяка, но видела лишь темноту. Вдали раздался корабельный гудок. Она взяла фонарь и вышла на дорогу. Маленькое пламя дрожало под стеклом. Ей было страшно, но она продолжала подниматься к башне.",
+            "promptSupplied": false,
+            "normalizationReview": {
+              "verified": true,
+              "exactNormalizedMatch": false,
+              "primaryExactNormalizedMatch": false,
+              "rawTranscript": "В ту ночь туман окутал гавань, и Нёс пыталась разглядеть привычный проблеск маяка, но видела лишь темноту. Вдали раздался корабельный гудок. Она взяла фонарь и вышла на дорогу. Маленькое пламя дрожало под стеклом. Ей было страшно, но она продолжала подниматься к башне.",
+              "primaryTranscript": "В ту ночь туман окутал гавань, и Нёс пыталась разглядеть привычный проблеск маяка, но видела лишь темноту. Вдали раздался корабельный гудок. Она взяла фонарь и вышла на дорогу. Маленькое пламя дрожало под стеклом. Ей было страшно, но она продолжала подниматься к башне.",
+              "primaryEngine": "faster-whisper",
+              "equivalences": [
+                "Russian е/ё orthography",
+                "40/сорок numeral spelling",
+                "Иннес/Инесс/Инес proper-name spelling",
+                "Инес/и нес proper-name boundary; exact concatenated letters",
+                "Инес вернулась/и не свернулась proper-name boundary; exact concatenated letters",
+                "заботится/заботиться homophones, dictated spelling determined by grammar"
+              ],
+              "differences": [
+                "- инес",
+                "+ и",
+                "+ нёс"
+              ]
+            }
+          },
+          "signalChecks": {
+            "peak": 0.132904052734375,
+            "rms": 0.011413010568776897,
+            "clippedSamples": 0,
+            "nearSilenceFraction": 0.21563907790322884
+          }
+        },
+        {
+          "id": "s3",
+          "flowId": "cCcfWtcBL3tZNN7o8Tln",
+          "nodeId": "2P04B4XWWVN91YQ834Ih",
+          "sessionId": "3qsnhGVO7NbXH8NaVyh2",
+          "generationId": "L23W5RD4ul85YlvthMGS",
+          "model": "eleven_multilingual_v2",
+          "voiceId": "f2EQNLHF7rLwSqoOy0ZY",
+          "prompt": "Когда Инес добралась до маяка, ветер дул что есть силы. Дверь заклинило. Инес упёрлась плечом в деревянную дверь и толкнула её ещё раз. Наконец дверь открылась. Внутри пахло солью и железом. Она поднялась по лестнице, считая ступеньки, чтобы не думать о темноте.",
+          "approvedTextSha256": "728c3bb66314489ff25026f2c0c7097666983a4e80a5df5c3f7b8a52169a465f",
+          "sourceMp3Sha256": "5ff90ea1b0f5c6f9d32fa2b43dd78f99e683bd1bf0351b53ecb6a5d4249d5b3a",
+          "canonicalPcmWavSha256": "db2750a6ef5f4a7a2617fe8f5df5dbab54f4a22809d63358ac711caf5a1deba1",
+          "duration": 22338,
+          "providerPrice": {
+            "credits": 262,
+            "price_cents": 2.62,
+            "cost_fiat_currency": "usd"
+          },
+          "transcriptVerification": {
+            "engine": "faster-whisper",
+            "engineVersion": "1.2.1",
+            "model": "Systran/faster-whisper-large-v3",
+            "modelSha256": "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1",
+            "sourceAudioSha256": "5ff90ea1b0f5c6f9d32fa2b43dd78f99e683bd1bf0351b53ecb6a5d4249d5b3a",
+            "language": "ru",
+            "transcript": "Когда Инесс добралась до маяка, ветер дул, что есть силы. Дверь заклинила. Инесс уперлась плечом в деревянную дверь и толкнула ее еще раз. Наконец дверь открылась. Внутри пахло солью и железом. Она поднялась по лестнице, считая ступеньки, чтобы не думать о темноте.",
+            "promptSupplied": false,
+            "normalizationReview": {
+              "verified": true,
+              "exactNormalizedMatch": false,
+              "primaryExactNormalizedMatch": false,
+              "rawTranscript": "Когда Иннес добралась до маяка, ветер дул, что есть силы, дверь заклинила. Иннес уперлась плечом в деревянную дверь и толкнула ее еще раз. Наконец дверь открылась, внутри пахло солью и железом. Она поднялась по лестнице, считая ступеньки, чтобы не думать о темноте.",
+              "primaryTranscript": "Когда Инесс добралась до маяка, ветер дул, что есть силы. Дверь заклинила. Инесс уперлась плечом в деревянную дверь и толкнула ее еще раз. Наконец дверь открылась. Внутри пахло солью и железом. Она поднялась по лестнице, считая ступеньки, чтобы не думать о темноте.",
+              "primaryEngine": "faster-whisper",
+              "equivalences": [
+                "Russian е/ё orthography",
+                "40/сорок numeral spelling",
+                "Иннес/Инесс/Инес proper-name spelling",
+                "Инес/и нес proper-name boundary; exact concatenated letters",
+                "Инес вернулась/и не свернулась proper-name boundary; exact concatenated letters",
+                "заботится/заботиться homophones, dictated spelling determined by grammar",
+                "Klara s3 only: заклинила/заклинило unstressed final а/о homophones; source grammar retained"
+              ],
+              "differences": [
+                "- инес",
+                "+ иннес",
+                "?  +\n",
+                "- заклинило",
+                "?         ^\n",
+                "+ заклинила",
+                "?         ^\n",
+                "- инес",
+                "+ иннес",
+                "?  +\n",
+                "- упёрлась",
+                "?   ^\n",
+                "+ уперлась",
+                "?   ^\n",
+                "- её",
+                "- ещё",
+                "+ ее",
+                "+ еще"
+              ]
+            }
+          },
+          "signalChecks": {
+            "peak": 0.112762451171875,
+            "rms": 0.01112277401526998,
+            "clippedSamples": 0,
+            "nearSilenceFraction": 0.2148378480214586
+          }
+        },
+        {
+          "id": "s4",
+          "flowId": "cCcfWtcBL3tZNN7o8Tln",
+          "nodeId": "V0lNkEoWjIuI8JbfMqld",
+          "sessionId": "h14hIPxu4kR0wh6qcOsA",
+          "generationId": "9j8ZHSHg2xoosirmDUVD",
+          "model": "eleven_multilingual_v2",
+          "voiceId": "f2EQNLHF7rLwSqoOy0ZY",
+          "prompt": "Наверху Инес увидела, в чём дело: в шестернях запуталась верёвка. Она вспомнила руки деда, показывавшего ей, как чистить механизм. Инес поставила лампу на пол и осторожно высвободила верёвку. Затем она повернула рукоятку. Большая лампа зажглась, залив комнату золотым светом.",
+          "approvedTextSha256": "b6cea0ebac5221c5224662059cf5b2ac4a812b76a04b708d0196589620978045",
+          "sourceMp3Sha256": "8a8be846ca66e1d3fe6997848b26a7b45b4de0832830319550e3eb09d44b4141",
+          "canonicalPcmWavSha256": "2c1ec8006c6127cfd2b24b108305515740c547083905a24aa8876fe25bb313b3",
+          "duration": 23081,
+          "providerPrice": {
+            "credits": 275,
+            "price_cents": 2.75,
+            "cost_fiat_currency": "usd"
+          },
+          "transcriptVerification": {
+            "engine": "faster-whisper",
+            "engineVersion": "1.2.1",
+            "model": "Systran/faster-whisper-large-v3",
+            "modelSha256": "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1",
+            "sourceAudioSha256": "8a8be846ca66e1d3fe6997848b26a7b45b4de0832830319550e3eb09d44b4141",
+            "language": "ru",
+            "transcript": "Наверху Инесс увидела, в чем дело. В шестернях запуталась веревка. Она вспомнила руки деда, показывавшего ей, как чистить механизм. Инесс поставила лампу на пол и осторожно высвободила веревку. Затем она повернула рукоятку. Большая лампа зажглась, залив комнату золотым светом.",
+            "promptSupplied": false,
+            "normalizationReview": {
+              "verified": true,
+              "exactNormalizedMatch": false,
+              "primaryExactNormalizedMatch": false,
+              "rawTranscript": "Наверху Инес увидела, в чем дело, в шестернях запуталась веревка. Она вспомнила руки деда, показывавшего ей, как чистить механизм. Инес поставила лампу на пол и осторожно высвободила веревку. Затем она повернула рукоятку. Большая лампа зажглась, залив комнату золотым светом. Редактор субтитров А.Олзоева Корректор А.Кулакова",
+              "primaryTranscript": "Наверху Инесс увидела, в чем дело. В шестернях запуталась веревка. Она вспомнила руки деда, показывавшего ей, как чистить механизм. Инесс поставила лампу на пол и осторожно высвободила веревку. Затем она повернула рукоятку. Большая лампа зажглась, залив комнату золотым светом.",
+              "primaryEngine": "faster-whisper",
+              "equivalences": [
+                "Russian е/ё orthography",
+                "40/сорок numeral spelling",
+                "Иннес/Инесс/Инес proper-name spelling",
+                "Инес/и нес proper-name boundary; exact concatenated letters",
+                "Инес вернулась/и не свернулась proper-name boundary; exact concatenated letters",
+                "заботится/заботиться homophones, dictated spelling determined by grammar"
+              ],
+              "differences": [
+                "- чём",
+                "+ чем",
+                "- верёвка",
+                "?    ^\n",
+                "+ веревка",
+                "?    ^\n",
+                "- верёвку",
+                "?    ^\n",
+                "+ веревку",
+                "?    ^\n",
+                "+ редактор",
+                "+ субтитров",
+                "+ а",
+                "+ олзоева",
+                "+ корректор",
+                "+ а",
+                "+ кулакова"
+              ]
+            }
+          },
+          "signalChecks": {
+            "peak": 0.17852783203125,
+            "rms": 0.012222162202436456,
+            "clippedSamples": 0,
+            "nearSilenceFraction": 0.2057136667659563
+          }
+        },
+        {
+          "id": "s5",
+          "flowId": "cCcfWtcBL3tZNN7o8Tln",
+          "nodeId": "UrxDArDhFiHcV6l8dFgZ",
+          "sessionId": "ZPZxeBCK28RbqsSyfU65",
+          "generationId": "URNp8fx689TmhWrz7u8s",
+          "model": "eleven_multilingual_v2",
+          "voiceId": "f2EQNLHF7rLwSqoOy0ZY",
+          "prompt": "Луч света начал скользить по морю. Инес ждала у окна, высматривая корабль в тумане. Прошло несколько секунд, показавшихся ей бесконечными. Потом она услышала два коротких гудка. Корабль нашёл путь в порт. Инес выдохнула и улыбнулась.",
+          "approvedTextSha256": "db57c4ed1047bdeae4bab922e4de69b83a517f4640053850c30b99c7308360f0",
+          "sourceMp3Sha256": "b1aa15c8435f76a5d3559fee87166f47ac3dc876d8d835431ec9899c839c8093",
+          "canonicalPcmWavSha256": "1d57c692dd5faa9e3a9113bbe8c37bc343e3840df3b196f08ea58b5e2a8850ab",
+          "duration": 19783,
+          "providerPrice": {
+            "credits": 233,
+            "price_cents": 2.33,
+            "cost_fiat_currency": "usd"
+          },
+          "transcriptVerification": {
+            "engine": "faster-whisper",
+            "engineVersion": "1.2.1",
+            "model": "Systran/faster-whisper-large-v3",
+            "modelSha256": "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1",
+            "sourceAudioSha256": "b1aa15c8435f76a5d3559fee87166f47ac3dc876d8d835431ec9899c839c8093",
+            "language": "ru",
+            "transcript": "Луч света начал скользить по морю, и Нес ждала у окна, высматривая корабль в тумане. Прошло несколько секунд, показавшихся ей бесконечными. Потом она услышала два коротких гудка. Корабль нашел путь в порт, и Нес выдохнула и улыбнулась.",
+            "promptSupplied": false,
+            "normalizationReview": {
+              "verified": true,
+              "exactNormalizedMatch": false,
+              "primaryExactNormalizedMatch": false,
+              "rawTranscript": "Луч света начал скользить по морю, и Нёс ждала у окна, высматривая корабль в тумане. Прошло несколько секунд, показавшихся ей бесконечными. Потом она услышала два коротких гудка. Корабль нашёл путь в порт, и Нёс выдохнула и улыбнулась.",
+              "primaryTranscript": "Луч света начал скользить по морю, и Нес ждала у окна, высматривая корабль в тумане. Прошло несколько секунд, показавшихся ей бесконечными. Потом она услышала два коротких гудка. Корабль нашел путь в порт, и Нес выдохнула и улыбнулась.",
+              "primaryEngine": "faster-whisper",
+              "equivalences": [
+                "Russian е/ё orthography",
+                "40/сорок numeral spelling",
+                "Иннес/Инесс/Инес proper-name spelling",
+                "Инес/и нес proper-name boundary; exact concatenated letters",
+                "Инес вернулась/и не свернулась proper-name boundary; exact concatenated letters",
+                "заботится/заботиться homophones, dictated spelling determined by grammar"
+              ],
+              "differences": [
+                "- инес",
+                "+ и",
+                "+ нёс",
+                "- инес",
+                "+ и",
+                "+ нёс"
+              ]
+            }
+          },
+          "signalChecks": {
+            "peak": 0.1302490234375,
+            "rms": 0.010478816367913384,
+            "clippedSamples": 0,
+            "nearSilenceFraction": 0.2579011882848008
+          }
+        },
+        {
+          "id": "s6",
+          "flowId": "cCcfWtcBL3tZNN7o8Tln",
+          "nodeId": "GqyId4rGWaMEI1uOHU8A",
+          "sessionId": "F7BV0eABPaUAzywSww2n",
+          "generationId": "7mygdMptz6M0BMitGfEq",
+          "model": "eleven_multilingual_v2",
+          "voiceId": "f2EQNLHF7rLwSqoOy0ZY",
+          "prompt": "На рассвете Инес вернулась домой. Дедушка ждал её у окна. Она поставила лампу на стол и рассказала ему, что случилось. Он молча взял её за руку. За окном облака уплывали прочь от гавани. Инес поняла, что заботиться об огне маяка — значит заботиться и о тех, кто пока не может его увидеть.",
+          "approvedTextSha256": "cf6942cf4b8b250b141ca1462fede667a585f05690eb37ae7bbd0bbbf9608b5b",
+          "sourceMp3Sha256": "4ee76420aa24e46751e5cf12dc38e8c2c9f03827e4a4d3c56ae3adbdbfeaad97",
+          "canonicalPcmWavSha256": "6b86117d3a719ba618c6446e41f286937110a1a6a22dcd247759a645ee63bf83",
+          "duration": 24985,
+          "providerPrice": {
+            "credits": 288,
+            "price_cents": 2.88,
+            "cost_fiat_currency": "usd"
+          },
+          "transcriptVerification": {
+            "engine": "faster-whisper",
+            "engineVersion": "1.2.1",
+            "model": "Systran/faster-whisper-large-v3",
+            "modelSha256": "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1",
+            "sourceAudioSha256": "4ee76420aa24e46751e5cf12dc38e8c2c9f03827e4a4d3c56ae3adbdbfeaad97",
+            "language": "ru",
+            "transcript": "на рассвете и не свернулась домой. Дедушка ждал ее у окна. Она поставила лампу на стол и рассказала ему, что случилось. Он молча взял ее за руку. За окном облака уплывали прочь от гавани. И Нес поняла, что заботиться об огне маяка значит заботиться и о тех, кто пока не может его увидеть.",
+            "promptSupplied": false,
+            "normalizationReview": {
+              "verified": true,
+              "exactNormalizedMatch": false,
+              "primaryExactNormalizedMatch": false,
+              "rawTranscript": "на рассвете и не свернулась домой. Дедушка ждал ее у окна. Она поставила лампу на стол и рассказала ему, что случилось. Он молча взял ее за руку. За окном облака уплывали прочь от гавани. Инес поняла, что заботиться об огне маяка значит заботиться и о тех, кто пока не может его увидеть.",
+              "primaryTranscript": "на рассвете и не свернулась домой. Дедушка ждал ее у окна. Она поставила лампу на стол и рассказала ему, что случилось. Он молча взял ее за руку. За окном облака уплывали прочь от гавани. И Нес поняла, что заботиться об огне маяка значит заботиться и о тех, кто пока не может его увидеть.",
+              "primaryEngine": "faster-whisper",
+              "equivalences": [
+                "Russian е/ё orthography",
+                "40/сорок numeral spelling",
+                "Иннес/Инесс/Инес proper-name spelling",
+                "Инес/и нес proper-name boundary; exact concatenated letters",
+                "Инес вернулась/и не свернулась proper-name boundary; exact concatenated letters",
+                "заботится/заботиться homophones, dictated spelling determined by grammar"
+              ],
+              "differences": [
+                "- инес",
+                "+ и",
+                "+ не",
+                "- вернулась",
+                "+ свернулась",
+                "? +\n",
+                "- её",
+                "+ ее",
+                "- её",
+                "+ ее"
+              ]
+            }
+          },
+          "signalChecks": {
+            "peak": 0.12176513671875,
+            "rms": 0.013166221912016354,
+            "clippedSamples": 0,
+            "nearSilenceFraction": 0.22828334711956666
+          }
+        }
+      ]
     }
   },
   "models": [
@@ -89,5 +1329,16 @@
       "url": "https://github.com/MontrealCorpusTools/mfa-models/releases/download/g2p-russian_mfa-v3.1.0/russian_mfa.zip",
       "sha256": "08be0820a9c1e775e21edded8bce5b02ea8cc3a0d830f5b829ed48e962a0d317"
     }
-  ]
+  ],
+  "provider": "ElevenLabs",
+  "speechModel": "eleven_multilingual_v2",
+  "generationPolicy": "Existing verified recordings reused. Klara is the sole Russian narrator. The English s3 extra-word PCM edit remains documented.",
+  "implementationRevision": "klara-only-v4",
+  "verificationScriptSha256": "74f2f385d3bb5dfb7a5386c44818506be51ef594d50d9735064f59f6c1b42981",
+  "audioReview": {
+    "method": "Blind audio-only ASR, explicit narrow spelling/homophone review, local MFA alignment and PCM signal checks. Generation-linked source transcripts are not independent verification. No subjective human listening claim.",
+    "sourceTextChanged": false,
+    "recordings": 18,
+    "allTranscriptsVerified": true
+  }
 }

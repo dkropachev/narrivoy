@@ -9,7 +9,16 @@ data class Passage(val id:String,val sceneId:String,val title:String,val text:St
 data class Cue(val id:String,val sceneId:String,val layerId:String,val wordId:String,val action:String,val duration:Long,val repeat:Boolean)
 data class Layer(val id:String,val asset:String,val x:Float,val y:Float,val width:Float)
 data class Scene(val id:String,val title:String,val background:String,val layers:List<Layer>)
-data class Edition(val language:String,val title:String,val audio:String,val duration:Long,val passages:List<Passage>,val cues:List<Cue>){val words get()=passages.flatMap{it.words}}
+data class NarrationWord(val id:String,val start:Long,val end:Long)
+data class Narration(val id:String,val title:String,val description:String,val audio:String,val duration:Long,val words:List<NarrationWord>)
+data class Edition(val language:String,val title:String,val audio:String,val duration:Long,val passages:List<Passage>,val cues:List<Cue>,val narrator:String?=null,val narrations:List<Narration> = emptyList()){
+ val words get()=passages.flatMap{it.words}
+ fun narration(id:String):Edition {
+  val selected=narrations.find{it.id==id}?:return this
+  val timings=selected.words.associateBy{it.id}
+  return copy(audio=selected.audio,duration=selected.duration,passages=passages.map{p->p.copy(words=p.words.map{w->val t=timings.getValue(w.id);w.copy(start=t.start,end=t.end)})})
+ }
+}
 data class Book(val id:String,val version:Int,val author:String,val cover:String,val scenes:List<Scene>,val editions:Map<String,Edition>){
  companion object {
   fun parse(json:JSONObject):Book {
@@ -21,7 +30,18 @@ data class Book(val id:String,val version:Int,val author:String,val cover:String
     require(e.getString("language")==lang&&e.getString("alignment")=="mfa"&&e.getBoolean("transcriptVerified"))
     val passages=e.getJSONArray("passages").objects().map{p->Passage(p.getString("id"),p.getString("sceneId"),p.getString("title").also{require(it.isNotBlank())},p.getString("text"),p.getJSONArray("words").objects().map{w->Word(w.getString("id"),w.getString("text"),w.getLong("start"),w.getLong("end"),listOf("es","en","ru").associateWith{w.getJSONObject("meanings").getString(it).also{v->require(v.isNotBlank())}})})}
     val cues=e.getJSONArray("cues").objects().map{c->Cue(c.getString("id"),c.getString("sceneId"),c.getString("layerId"),c.getString("wordId"),c.getString("action"),c.getLong("duration"),c.getBoolean("repeat"))}
-    val edition=Edition(lang,e.getString("title"),e.getString("audio"),e.getLong("duration"),passages,cues)
+    val narrations=e.optJSONArray("narrations")?.objects()?.map{n->
+     require(n.getString("alignment")=="mfa"&&n.getBoolean("transcriptVerified"))
+     Narration(n.getString("id").also{require(it!="default"&&it.matches(Regex("[a-z0-9][a-z0-9_-]{0,95}")))},n.getString("title").also{require(it.isNotBlank())},n.optString("description"),n.getString("audio"),n.getLong("duration"),n.getJSONArray("words").objects().map{w->NarrationWord(w.getString("id"),w.getLong("start"),w.getLong("end"))})
+    }?:emptyList()
+    val edition=Edition(lang,e.getString("title"),e.getString("audio"),e.getLong("duration"),passages,cues,e.optString("narrator").takeIf{it.isNotBlank()},narrations)
+    require(narrations.map{it.id}.distinct().size==narrations.size)
+    require((listOf(edition.audio)+narrations.map{it.audio}).distinct().size==narrations.size+1)
+    for(n in narrations){
+     require(n.duration>0&&n.words.map{it.id}==edition.words.map{it.id})
+     var previous=0L
+     n.words.forEach{w->require(w.start>=previous&&w.end>w.start&&w.end<=n.duration);previous=w.end}
+    }
     require(edition.duration>0&&passages.map{it.id}.distinct().size==passages.size&&passages.map{it.sceneId}.toSet()==scenes.map{it.id}.toSet())
     require(edition.words.map{it.id}.distinct().size==edition.words.size)
     var previous=0L
@@ -35,7 +55,7 @@ data class Book(val id:String,val version:Int,val author:String,val cover:String
    return Book(json.getString("id").also{require(it.matches(Regex("[a-z0-9][a-z0-9_-]{0,95}")))},json.getInt("version").also{require(it>0)},json.getString("author"),json.getString("cover"),scenes,editions)
   }
  }
- fun assets():Set<String> = setOf(cover)+scenes.flatMap{listOf(it.background)+it.layers.map{l->l.asset}}+editions.values.map{it.audio}
+ fun assets():Set<String> = setOf(cover)+scenes.flatMap{listOf(it.background)+it.layers.map{l->l.asset}}+editions.values.flatMap{e->listOf(e.audio)+e.narrations.map{it.audio}}
 }
 data class VisualLayer(val layer:Layer,val action:String?,val active:Boolean,val progress:Float)
 data class VisualState(val scene:Scene,val passage:Passage,val activeWord:String?,val layers:List<VisualLayer>)
