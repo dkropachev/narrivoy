@@ -19,7 +19,8 @@
     "build": "rm -rf dist && tsc -p tsconfig.build.json && cp server/schema.sql dist/server/schema.sql",
     "start": "node dist/server/main.js",
     "studio:migrate": "tsx generation/migrate.ts",
-    "test:storage": "tsx --test tests/storage.integration.ts"
+    "test:storage": "tsx --test tests/storage.integration.ts",
+    "book:onboarding": "tsx generation/onboarding.ts"
   },
   "dependencies": {
     "@google-cloud/storage": "9.0.0",

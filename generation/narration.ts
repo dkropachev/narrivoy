@@ -6,7 +6,7 @@ import {hash} from '../shared/io.js';
 export function wav(pcm:Buffer,rate:number,channels:number){
  const h=Buffer.alloc(44);h.write('RIFF');h.writeUInt32LE(36+pcm.length,4);h.write('WAVE',8);h.write('fmt ',12);h.writeUInt32LE(16,16);h.writeUInt16LE(1,20);h.writeUInt16LE(channels,22);h.writeUInt32LE(rate,24);h.writeUInt32LE(rate*channels*2,28);h.writeUInt16LE(channels*2,32);h.writeUInt16LE(16,34);h.write('data',36);h.writeUInt32LE(pcm.length,40);return Buffer.concat([h,pcm]);
 }
-export async function narrate(text:string,lang:string,path:string,signal?:AbortSignal){
+export async function narrate(text:string,lang:string,path:string,signal?:AbortSignal,direction?:string){
  const rpc=new SpeechRpc();let threadId='';
  try{
   await rpc.start();
@@ -30,7 +30,7 @@ export async function narrate(text:string,lang:string,path:string,signal?:AbortS
    if(m.method==='thread/realtime/error')fail(new Error(p.message||p.error?.message||'Realtime speech error'));
   });
   try{
-   await rpc.request('thread/realtime/start',{threadId,outputModality:'audio',includeStartupContext:false,version:'v2',transport:{type:'websocket'},voice:process.env.NARRATION_VOICE||'cedar',prompt:`Narrate in ${lang}. Read the supplied passage verbatim, calmly and warmly for an adult language learner. Natural pauses at punctuation; no introductions, omissions or added words. Inés is pronounced ee-NESS. Do not translate.`,clientManagedHandoffs:true});
+   await rpc.request('thread/realtime/start',{threadId,outputModality:'audio',includeStartupContext:false,version:'v2',transport:{type:'websocket'},voice:process.env.NARRATION_VOICE||'cedar',prompt:`Narrate in ${lang}. Read the supplied passage verbatim, calmly and warmly for an adult language learner. Natural pauses at punctuation; no introductions, omissions or added words. Inés is pronounced ee-NESS. Do not translate.${direction ? ` Performance direction only: ${direction}.` : ''}`,clientManagedHandoffs:true});
    signal?.throwIfAborted();await rpc.request('thread/realtime/appendSpeech',{threadId,text});await done;
    // Stop acknowledges a finished session; partial streams must never become published audio.
    await rpc.request('thread/realtime/stop',{threadId});
