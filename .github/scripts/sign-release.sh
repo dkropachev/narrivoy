@@ -22,6 +22,6 @@ apk=android/app/build/outputs/apk/production/release/app-production-release.apk
 zipalign="$ANDROID_HOME/build-tools/36.0.0/zipalign"
 apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
 verification=$(jarsigner -verify "$bundle")
-printf '%s\n' "$verification" | grep -Fxq 'jar verified.'
+grep -Fxq 'jar verified.' <<< "$verification"
 "$apksigner" verify "$apk"
 "$zipalign" -c -P 16 4 "$apk"
