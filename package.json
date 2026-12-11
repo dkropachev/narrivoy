@@ -21,7 +21,8 @@
     "build": "cargo build --locked --release",
     "start": "cargo run --locked --release -- serve",
     "studio:migrate": "tsx generation/migrate.ts",
-    "test:storage": "cargo test --locked private_gcs_generations_and_ranges -- --ignored"
+    "test:storage": "cargo test --locked private_gcs_generations_and_ranges -- --ignored",
+    "book:onboarding": "tsx generation/onboarding.ts"
   },
   "dependencies": {
     "fastify": "5.12.9",

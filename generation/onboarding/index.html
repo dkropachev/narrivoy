@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <meta name="theme-color" content="#173f43">
+ <title>Book Review Studio · Narrivoy</title>
+ <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+ <header class="masthead">
+  <div class="masthead-inner">
+   <div class="brand"><img src="./icon.png" alt="" width="35" height="35"><span>Narrivoy</span><small>Book review studio</small></div>
+   <nav aria-label="Studio navigation"><button id="review-nav" aria-current="page">Review studio</button><button id="report-nav">Onboarding report</button></nav>
+  </div>
+ </header>
+ <div id="snapshot" class="snapshot" hidden>Preview snapshot. Use the live local studio to submit issues and accept versions.</div>
+ <div id="workspace" class="workspace">
+  <aside class="library" aria-labelledby="library-label">
+   <div class="library-header">
+    <h2 id="library-label">Review queue</h2>
+    <p id="queue-summary"></p>
+   </div>
+   <label class="search"><span class="visually-hidden">Search books</span><input type="search" id="search" placeholder="Search title or author"></label>
+   <div class="queue-tabs" aria-label="Queue filter">
+    <button type="button" id="active-queue" aria-pressed="true">In progress</button>
+    <button type="button" id="catalog-queue" aria-pressed="false">All books</button>
+   </div>
+   <div id="books" class="books" aria-label="Review queue titles"></div>
+  </aside>
+  <main id="studio" class="studio" aria-labelledby="book-title">
+   <div class="book-header">
+    <div>
+     <p id="book-meta" class="book-meta"></p>
+     <h1 id="book-title">Book review</h1>
+     <p id="book-context" class="book-context"></p>
+    </div>
+    <div class="release">
+     <div id="book-status" class="status" hidden></div>
+     <button id="accept" class="primary" type="button" hidden>Accept version</button>
+     <button id="another-review" type="button" hidden>Review another narration</button>
+    </div>
+   </div>
+   <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
+   <div id="review" class="review-grid" hidden>
+    <section class="preview-stack" aria-labelledby="preview-title">
+     <div class="section-heading">
+      <h2 id="preview-title">Review preview</h2>
+      <label class="control version-control">Version <select id="version"></select></label>
+     </div>
+     <div class="preview-pane">
+      <div id="image-wrap" class="image-wrap" hidden>
+       <div id="scene-image"></div>
+       <span id="scene-caption"></span>
+      </div>
+      <div class="preview-body">
+       <div class="clip-controls">
+        <label class="control"><span id="edition-label">Edition</span><select id="edition"></select></label>
+        <label class="control">Section <select id="section"></select></label>
+       </div>
+       <div class="player">
+        <div class="player-heading"><div id="tracks" class="tracks" aria-label="Audio tracks"></div><span id="voice-credit"></span></div>
+        <audio controls preload="metadata" id="audio"></audio>
+        <p class="subtle" id="audio-empty" hidden>No narration has been prepared for this section.</p>
+        <button id="record" class="small-button" type="button" hidden>Generate narration</button>
+       </div>
+       <details id="cues" class="cues" hidden>
+        <summary id="cue-summary">Sound cues</summary>
+        <div id="cue-list"></div>
+       </details>
+       <section class="transcript" aria-labelledby="transcript-title"><h3 id="transcript-title">Passage</h3><p id="passage"></p></section>
+       <details id="compare" class="compare" hidden>
+        <summary>Compare with previous version</summary>
+        <p id="change-note"></p>
+        <p id="previous-text" hidden></p>
+        <audio id="previous-audio" controls preload="none" hidden></audio>
+        <p id="previous-empty" class="subtle" hidden>The selected track is unchanged or was unavailable in the previous version.</p>
+       </details>
+      </div>
+     </div>
+     <details id="history" class="history"><summary>Version history</summary><ol id="versions"></ol></details>
+    </section>
+    <section class="feedback" aria-labelledby="feedback-title">
+     <div class="section-heading"><h2 id="feedback-title">Review issues</h2><span class="issue-count" id="issue-count"></span></div>
+     <div class="feedback-pane">
+      <form id="issue-form">
+       <label class="control">What should change? <textarea id="issue-note" aria-describedby="issue-context" required minlength="3" maxlength="1800" rows="4" placeholder="The room tone competes with the voice. Lower it by 6 dB."></textarea></label>
+       <div class="issue-tools"><span id="issue-context"></span><button class="primary" type="submit">Add issue</button></div>
+      </form>
+      <p id="issue-guidance" class="subtle"></p>
+      <ol id="issues" class="issues"></ol>
+     </div>
+    </section>
+   </div>
+   <section id="intake" class="intake" aria-labelledby="intake-title" hidden>
+    <h2 id="intake-title">Manuscript intake</h2>
+    <div id="source"></div>
+    <form id="import-form">
+     <div class="clip-controls">
+      <label class="control">Source edition <select id="import-language"></select></label>
+      <label class="control">Section name <input id="import-label" required maxlength="100" placeholder="Chapter 1"></label>
+     </div>
+     <label class="control">Section text <textarea id="import-text" rows="5" required maxlength="12000"></textarea></label>
+     <div class="intake-actions"><button class="primary" type="submit">Add section</button><button id="complete" type="button" hidden></button></div>
+    </form>
+   </section>
+  </main>
+ </div>
+ <main id="report" class="report" hidden aria-labelledby="report-title">
+  <div class="report-header">
+   <div><h1 id="report-title">Book onboarding report</h1><p id="report-context"></p></div>
+   <button id="print" type="button">Print report</button>
+  </div>
+  <dl id="totals" class="totals"></dl>
+  <section aria-labelledby="coverage-title">
+   <h2 id="coverage-title">Category coverage</h2>
+   <p class="subtle">Each count shows sourced titles out of ten. Science counts follow the original selection brief.</p>
+   <div class="table-scroll"><table><thead><tr><th scope="col">Age</th><th scope="col">Boys / men</th><th scope="col">Girls / women</th><th scope="col">Science · boys / men</th><th scope="col">Science · girls / women</th></tr></thead><tbody id="coverage"></tbody></table></div>
+  </section>
+  <section aria-labelledby="edition-review-title">
+   <div class="report-list-heading"><h2 id="edition-review-title">Title register</h2><label class="control">Status <select id="report-filter"><option>All statuses</option><option>Sourced</option><option>In review</option><option>Fixes requested</option><option>Accepted</option></select></label></div>
+   <p class="subtle">Source and license evidence is recorded by edition. Review acceptance is an editorial decision.</p>
+   <div class="table-scroll"><table><thead><tr><th scope="col">Book</th><th scope="col">Age / readers</th><th scope="col">Editions</th><th scope="col">Status</th><th scope="col">Open issues</th></tr></thead><tbody id="report-rows"></tbody></table></div>
+  </section>
+ </main>
+ <script type="module" src="./app.js"></script>
+</body>
+</html>

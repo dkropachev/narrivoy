@@ -1,0 +1,502 @@
+const byId = id => document.getElementById(id);
+const dom = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
+const langName = new Intl.DisplayNames(['en'], {type:'language'});
+const formatLang = code => langName.of(code);
+const date = new Intl.DateTimeFormat('en', {dateStyle:'medium', timeStyle:'short'});
+const formatTime = ms => {
+ const tenth = Math.floor(Math.max(0, ms) / 100);
+ return `${Math.floor(tenth / 600)}:${String(Math.floor(tenth / 10) % 60).padStart(2, '0')}.${tenth % 10}`;
+};
+const trackNames = {mix:'Mix', narration:'Narration', sound:'Sounds'};
+const trackAreas = {mix:'Mix', narration:'Narration', sound:'Sound'};
+let workspace, bookId = 'faro', detail, versionNo, language, clipId, track = 'mix';
+let showAll = false, page = 'review', snapshot, running = false, timer, selectionToken = 0;
+let pendingSeek = 0;
+
+function node(tag, text, className) {
+ const element = document.createElement(tag);
+ if (text !== undefined) element.textContent = text;
+ if (className) element.className = className;
+ return element;
+}
+function button(text, action, className) {
+ const element = node('button', text, className);
+ element.type = 'button';
+ element.addEventListener('click', action);
+ return element;
+}
+function options(element, values, value) {
+ element.replaceChildren(...values.map(([id, label]) => new Option(label, id)));
+ if (values.some(([id]) => id === value)) element.value = value;
+ return element.value;
+}
+function announce(message = '') {
+ dom.notice.hidden = !message;
+ dom.notice.textContent = message;
+}
+async function json(path, init) {
+ const response = await fetch(path, init);
+ if (!response.ok) {
+  const data = await response.json().catch(() => ({}));
+  throw new Error(data.error || `Studio request failed (${response.status}).`);
+ }
+ return response.json();
+}
+function current() {
+ const review = detail?.review;
+ const head = review?.versions.at(-1);
+ const version = review?.versions.find(item => item.number === versionNo &&
+  (!review.narration || reviewPassages(item, review.narration).length)) ?? head;
+ const clip = version?.clips.find(item => item.id === clipId);
+ return {review, head, version, clip};
+}
+function navigate(target) {
+ page = target;
+ dom.workspace.hidden = target !== 'review';
+ dom.report.hidden = target !== 'report';
+ if (target !== 'review') { dom.audio.pause(); dom['previous-audio'].pause(); }
+ [['review-nav','review'],['report-nav','report']].forEach(([id, value]) => {
+  if (page === value) byId(id).setAttribute('aria-current', 'page');
+  else byId(id).removeAttribute('aria-current');
+ });
+ if (target === 'report') renderReport();
+}
+function renderQueue() {
+ const query = dom.search.value.trim().toLocaleLowerCase();
+ const {catalog} = workspace;
+ const active = catalog.filter(book => ['In review', 'Fixes requested'].includes(book.status)).length;
+ const candidates = catalog.filter(book => book.age).length;
+ dom['queue-summary'].textContent = `${active} in review · ${candidates} sourced titles`;
+ dom['active-queue'].setAttribute('aria-pressed', String(!showAll));
+ dom['catalog-queue'].setAttribute('aria-pressed', String(showAll));
+ const filtered = catalog.filter(book => (showAll || query || book.status !== 'Sourced') &&
+  (!query || `${book.title} ${book.author} ${book.id}`.toLocaleLowerCase().includes(query)));
+ dom.books.replaceChildren(...filtered.map(book => {
+  const item = button('', () => void openBook(book.id).catch(error => announce(error.message)), 'book-item');
+  item.append(node('strong', book.title), node('span', [book.age, book.status].filter(Boolean).join(' · ')));
+  if (book.id === bookId) item.setAttribute('aria-current', 'true');
+  return item;
+ }));
+ if (!filtered.length) dom.books.append(node('p', query ? 'No matching books.' : 'No books in the review queue.', 'subtle'));
+}
+function renderReport() {
+ if (!workspace) return;
+ const books = workspace.catalog;
+ const groups = books.filter(book => book.age);
+ const ageGroups = [...new Set(groups.map(book => book.age))];
+ const translations = groups.filter(book => new Set(book.editions.map(edition => edition.lang)).size > 1).length;
+ const counts = [
+  ['Sourced candidates', groups.length], ['With translations', translations],
+  ['In review', books.filter(book => ['In review','Fixes requested'].includes(book.status)).length],
+  ['Open issues', books.reduce((total, book) => total + book.open, 0)], ['Accepted', books.filter(book => book.status === 'Accepted').length],
+ ];
+ dom['report-context'].textContent = `${groups.length} sourcing candidates and ${books.length - groups.length} original studio book.`;
+ dom.totals.replaceChildren(...counts.map(([label, total]) => {
+  const item = node('div'); item.append(node('dt', label), node('dd', total)); return item;
+ }));
+ dom.coverage.replaceChildren(...ageGroups.map(age => {
+  const row = node('tr');
+  const byReader = label => groups.filter(book => book.age === age && book.readers === label);
+  const boys = byReader('Boys / men');
+  const girls = byReader('Girls / women');
+  const science = list => list.filter(book => /science/iu.test(book.subject)).length;
+  [age, boys.length + ' / 10', girls.length + ' / 10', science(boys), science(girls)].forEach(value => row.append(node('td', value)));
+  return row;
+ }));
+ const filtered = books.filter(book => dom['report-filter'].value === 'All statuses' || book.status === dom['report-filter'].value);
+ dom['report-rows'].replaceChildren(...filtered.map(book => {
+  const row = node('tr');
+  const title = node('td');
+  title.append(button(book.title, () => void openBook(book.id).catch(error => announce(error.message)), 'title-link'));
+  row.append(title);
+  [[book.age, book.readers].filter(Boolean).join(' · ') || 'Studio original',
+   [...new Set(book.editions.map(edition => edition.lang.toUpperCase()))].join(' · ') || '—',
+   book.status, book.open].forEach(value => row.append(node('td', value)));
+  return row;
+ }));
+}
+function sourceRows(book) {
+ const list = node('ul');
+ for (const edition of book.editions) {
+  const li = node('li');
+  const label = [formatLang(edition.lang), edition.title, edition.translator, edition.rights].filter(Boolean).join(' · ');
+  if (edition.url) {
+   const anchor = node('a', label);
+   anchor.href = edition.url; anchor.target = '_blank'; anchor.rel = 'noreferrer';
+   li.append(anchor);
+  } else li.append(label);
+  list.append(li);
+ }
+ return list;
+}
+function renderIntake(book, head, review) {
+ dom.intake.hidden = book.id === 'faro';
+ if (dom.intake.hidden) return;
+ dom.source.replaceChildren(sourceRows(book));
+ if (book.note) dom.source.append(node('p', book.note, 'subtle'));
+ const currentLang = dom['import-language'].value;
+ const languages = review.narration ? [review.narration.lang] : [...new Set(book.editions.map(edition => edition.lang))];
+ options(dom['import-language'], languages.map(lang => [lang,formatLang(lang)]), currentLang);
+ dom['import-language'].disabled = !!review.narration;
+ dom['import-form'].hidden = !!snapshot || !!review.accepted;
+ dom.complete.hidden = !head;
+ dom.complete.textContent = head?.complete ? 'Reopen manuscript intake' : 'Mark manuscript complete';
+ dom.complete.disabled = running || !!detail.busy;
+ dom['import-form'].querySelector('button[type=submit]').disabled = running || !!detail.busy;
+}
+function updateAudio(element, path) {
+ if (!path) {
+  element.hidden = true;
+  if (element.hasAttribute('src')) { element.removeAttribute('src'); element.load(); }
+  return;
+ }
+ element.hidden = false;
+ const url = './media/' + path;
+ if (element.getAttribute('src') !== url) element.src = url;
+}
+function renderCues(clip) {
+ dom.cues.hidden = clip.cues.length === 0;
+ dom['cue-summary'].textContent = 'Sound cues · ' + clip.cues.length;
+ const table = node('table');
+ const tr = node('tr');
+ ['Cue','Time','Level'].forEach(label => { const th = node('th', label); th.scope='col'; tr.append(th); });
+ const thead = node('thead'); thead.append(tr);
+ const tbody = node('tbody');
+ for (const cue of clip.cues) {
+  const row = node('tr');
+  const time = node('td');
+  const seek = button(formatTime(cue.startMs), () => {
+   if (dom.audio.hidden) return;
+   if (dom.audio.readyState) dom.audio.currentTime = cue.startMs / 1000;
+   else { pendingSeek = cue.startMs / 1000; dom.audio.load(); }
+  }, 'small-button');
+  time.append(seek, ' – ' + formatTime(cue.endMs));
+  row.append(node('td', cue.id.replaceAll('-', ' ')), time, node('td', cue.gainDb + ' dB'));
+  tbody.append(row);
+ }
+ table.append(thead, tbody);
+ dom['cue-list'].replaceChildren(table);
+}
+function renderClip(review, version, clip) {
+ if (!clip) return;
+ dom['image-wrap'].hidden = !clip.image;
+ if (clip.image && dom['scene-image'].dataset.path !== clip.image) {
+  const image = node('img');
+  image.src = './media/' + clip.image;
+  image.alt = clip.imageAlt ?? '';
+  image.width = 1000; image.height = 563;
+  dom['scene-image'].dataset.path = clip.image;
+  dom['scene-image'].replaceChildren(image);
+ }
+ dom['scene-caption'].textContent = clip.label;
+ dom['voice-credit'].textContent = clip.voice ?? '';
+ if (!clip[track]) track = clip.mix ? 'mix' : 'narration';
+ const sameSection = dom.audio.dataset.clip === clip.id;
+ if (!sameSection) pendingSeek = 0;
+ dom.audio.dataset.clip = clip.id;
+ dom.tracks.replaceChildren(...Object.entries(trackNames).map(([name,label]) => {
+  const item = button(label, () => { pendingSeek = dom.audio.currentTime; track = name; render(); });
+  item.disabled = !clip[name];
+  if (item.disabled) item.title = 'This section has no ' + label.toLowerCase() + ' track.';
+  item.setAttribute('aria-pressed', String(name === track && !!clip[name]));
+  return item;
+ }));
+ updateAudio(dom.audio, clip[track]);
+ dom['audio-empty'].hidden = !!clip.narration;
+ const editable = !snapshot && !review.accepted && version.number === review.versions.at(-1).number;
+ dom.record.hidden = !editable || !!clip.narration;
+ const sameVoice = !review.narration || review.narration.voice.startsWith('Codex speech · ');
+ dom.record.disabled = !detail.speech || !sameVoice || running || !!detail.busy;
+ dom.record.title = !sameVoice ? 'A fresh take must use the narrator under review.'
+  : !detail.speech ? 'New narration requires NARRATION_API_KEY.' : '';
+ dom.passage.textContent = clip.text;
+ dom.passage.lang = clip.lang;
+ renderCues(clip);
+ const previous = review.versions.find(item => item.number === version.number - 1)?.clips.find(item => item.id === clip.id);
+ dom.compare.hidden = !previous;
+ dom['change-note'].textContent = version.summary;
+ dom['previous-text'].hidden = !previous || previous.text === clip.text;
+ dom['previous-text'].textContent = previous?.text ?? '';
+ dom['previous-text'].lang = clip.lang;
+ const previousPath = previous?.[track] !== clip[track] ? previous?.[track] : undefined;
+ updateAudio(dom['previous-audio'], previousPath);
+ dom['previous-empty'].hidden = !!previousPath;
+}
+function reviewPassages(version, narration) {
+ return version.clips.filter(item => !narration ||
+  (item.lang === narration.lang && (!item.voice || item.voice === narration.voice)));
+}
+function playbackPoint() {
+ if (dom.audio.hidden || dom.audio.dataset.clip !== clipId) return null;
+ return Math.round((pendingSeek || dom.audio.currentTime) * 1000);
+}
+function issueArea() {
+ return dom.audio.hidden ? 'Text' : trackAreas[track];
+}
+function renderIssueContext() {
+ const clip = current().clip;
+ if (!clip) return;
+ const atMs = playbackPoint();
+ dom['issue-context'].textContent = [issueArea(), clip.label, atMs === null ? '' : formatTime(atMs)].filter(Boolean).join(' · ');
+}
+function showFix(issue, scroll = false) {
+ const targetId = issue.resolvedClipId ?? issue.clipId;
+ const version = detail.review.versions.find(item => item.number === issue.resolvedIn);
+ const target = version?.clips.find(item => item.id === targetId);
+ if (!target) return;
+ versionNo = issue.resolvedIn; language = target.lang; clipId = target.id;
+ const kind = issue.resolvedKind ?? issue.kind;
+ track = kind === 'Sound' ? 'sound' : kind === 'Narration' ? 'narration' : 'mix';
+ render();
+ dom.compare.open = true;
+ if (scroll) dom['preview-title'].scrollIntoView({block:'start'});
+}
+function renderIssues(review, version, clip, canStart) {
+ const latest = version.number === review.versions.at(-1).number;
+ const editable = !snapshot && !review.accepted && latest;
+ const ready = editable && !running && !detail.busy;
+ dom['issue-form'].hidden = !clip;
+ for (const input of dom['issue-form'].elements) input.disabled = !ready || !(review.narration || canStart);
+ renderIssueContext();
+ const issues = review.issues.filter(issue => !review.narration || issue.lang === review.narration.lang);
+ const outstanding = issues.filter(issue => issue.status === 'open' || issue.status === 'proposed').length;
+ dom['issue-count'].textContent = outstanding + ' to review';
+ let guidance = !issues.length ? 'Codex uses the feedback to decide which passage and playback point matter.' : '';
+ if (!snapshot) {
+  if (review.accepted) guidance = 'Reopen the review to add issues.';
+  else if (!latest) guidance = 'Open the latest version to add issues.';
+  else if (!review.narration) guidance = canStart ? 'Your first issue locks the narration for this review.'
+   : 'Choose an edition with prepared narration to add issues.';
+ }
+ dom['issue-guidance'].textContent = guidance;
+ dom['issue-guidance'].hidden = !dom['issue-guidance'].textContent;
+ dom.issues.replaceChildren(...[...issues].reverse().map(issue => {
+  const item = node('li', undefined, 'issue');
+  const statusName = {open:'Open',proposed:'Ready to check', verified:'Verified',dismissed:'Withdrawn'}[issue.status];
+  item.append(node('span', statusName, 'status'));
+  const kind = issue.status === 'open' ? issue.kind : issue.resolvedKind ?? issue.kind;
+  item.append(node('p', [kind, formatLang(issue.lang), issue.section, issue.atMs === null ? '' : formatTime(issue.atMs), 'v' + issue.version].filter(Boolean).join(' · '), 'issue-meta'));
+  item.append(node('p', issue.note, 'issue-note'));
+  for (const note of issue.followUps ?? []) item.append(node('p', 'Follow-up · ' + note, 'issue-note'));
+  if (issue.error && issue.status === 'open') item.append(node('p', issue.error, 'issue-error'));
+  if (issue.scope && issue.status !== 'open') item.append(node('p', issue.scope, 'issue-meta'));
+  const actions = node('div', undefined, 'issue-buttons');
+  if (issue.resolvedIn) actions.append(button('Preview v' + issue.resolvedIn, () => showFix(issue, true)));
+  if (editable && review.narration && issue.status === 'open') {
+   const generate = button(issue.error ? 'Retry fix with Codex' : 'Fix with Codex',
+    () => void mutate({action:'revise', issueId:issue.id}), 'primary');
+   const dismiss = button('Withdraw', () => void mutate({action:'dismiss', issueId:issue.id}));
+   generate.disabled = dismiss.disabled = !ready; actions.append(generate, dismiss);
+  }
+  if (editable && review.narration && ['proposed','verified'].includes(issue.status)) {
+   if (issue.status === 'proposed') {
+    const verify = button('Mark verified', () => void mutate({action:'verify', issueId:issue.id}), 'primary');
+    verify.disabled = !ready; actions.append(verify);
+   }
+   const followUp = node('form', undefined, 'follow-up');
+   followUp.hidden = true;
+   const note = node('textarea');
+   note.rows = 2; note.maxLength = 1800;
+   const label = node('label', 'What still needs to change?', 'control');
+   label.append(note);
+   const send = node('button', 'Reopen issue', 'primary small-button');
+   send.type = 'submit';
+   followUp.append(label, send);
+   followUp.onsubmit = event => {
+    event.preventDefault();
+    void mutate({action:'reopen-issue', issueId:issue.id, note:note.value});
+   };
+   const reopen = button('Request another fix', () => {
+    followUp.hidden = !followUp.hidden;
+    reopen.setAttribute('aria-expanded', String(!followUp.hidden));
+    if (!followUp.hidden) note.focus();
+   });
+   reopen.setAttribute('aria-expanded', 'false');
+   reopen.disabled = !ready; actions.append(reopen);
+   item.append(actions, followUp);
+  }
+  if (!actions.parentElement) item.append(actions);
+  return item;
+ }));
+}
+function render() {
+ if (!workspace) return;
+ renderQueue();
+ if (page === 'report') renderReport();
+ if (!detail) return;
+ const {book, busy} = detail;
+ const {review, head, version} = current();
+ const narration = review.narration;
+ const previewLang = narration?.lang ?? (version?.clips.some(item => item.lang === language) ? language : version?.clips[0]?.lang);
+ const previewVoices = new Set(head?.clips.filter(item => item.lang === previewLang && item.narration && item.voice)
+  .map(item => item.voice));
+ const summary = workspace.catalog.find(item => item.id === book.id);
+ dom['book-meta'].textContent = [book.age, book.readers, book.subject].filter(Boolean).join(' · ');
+ dom['book-title'].textContent = book.title;
+ dom['book-context'].textContent = [book.author, head ? head.clips.length + ' edition sections' : book.editions.length + ' sourced editions'].filter(Boolean).join(' · ');
+ dom['book-status'].hidden = false;
+ dom['book-status'].textContent = review.accepted
+  ? ['Accepted', review.accepted.narration && formatLang(review.accepted.narration.lang), 'v' + review.accepted.version].filter(Boolean).join(' · ')
+  : summary.status;
+ dom['book-status'].dataset.state = summary.status;
+ dom.accept.hidden = !!snapshot || !head;
+ dom.accept.textContent = review.accepted ? 'Reopen review' : narration ? 'Accept v' + (head?.number ?? 1) : 'Start review';
+ const canAccept = !!head && !!narration && version === head && head.complete &&
+  head.clips.filter(item => item.lang === narration.lang).every(item => item.narration && item.voice === narration.voice) &&
+  !review.issues.some(issue => issue.lang === narration.lang && ['open','proposed'].includes(issue.status));
+ const canStart = previewVoices.size === 1;
+ dom.accept.disabled = running || !!busy || (!review.accepted && !(narration ? canAccept : canStart));
+ dom.accept.title = review.accepted ? '' : narration && !canAccept
+  ? 'Review the latest complete version and verify its fixes.' : !narration && !canStart ? 'Choose an edition with prepared narration.' : '';
+ dom['another-review'].hidden = !!snapshot || !review.accepted;
+ dom['another-review'].disabled = running || !!busy;
+ dom.review.hidden = !head;
+ renderIntake(book, head, review);
+ if (!version) { updateAudio(dom.audio); updateAudio(dom['previous-audio']); return; }
+ versionNo = version.number;
+ const passages = reviewPassages(version, narration);
+ const selections = [...new Set(passages.map(clip => clip.lang))].map(lang => [lang, formatLang(lang)]);
+ language = options(dom.edition, selections, previewLang);
+ dom.edition.disabled = !!narration;
+ dom['edition-label'].textContent = narration ? 'Edition (locked for review)' : 'Edition';
+ const sections = passages.filter(clip => clip.lang === language);
+ clipId = options(dom.section, sections.map(clip => [clip.id,clip.label]), clipId);
+ const clip = sections.find(clip => clip.id === clipId);
+ const availableVersions = [...review.versions].reverse().filter(item => reviewPassages(item, narration).length);
+ options(dom.version, availableVersions.map(item => [String(item.number), 'v' + item.number]), String(version.number));
+ dom.versions.replaceChildren(...availableVersions.map(item => {
+  const li = node('li');
+  li.append(button('v' + item.number, () => {versionNo = item.number; render();}, 'small-button'),
+   ' ' + item.summary + ' · ' + item.generator + ' · ' + date.format(new Date(item.created)));
+  return li;
+ }));
+ for (const accepted of [...(review.priorAcceptances ?? [])].reverse()) {
+  const name = accepted.narration ? formatLang(accepted.narration.lang) + ' narration' : 'Review';
+  dom.versions.append(node('li', name + ' accepted at v' + accepted.version + ' · ' + date.format(new Date(accepted.at))));
+ }
+ renderClip(review, version, clip);
+ renderIssues(review, version, clip, canStart);
+}
+async function loadBook(id) {
+ if (!snapshot) return json('./api/books/' + encodeURIComponent(id));
+ return snapshot.books[id] ?? {book:workspace.catalog.find(book => book.id === id), review:{versions:[],issues:[]}};
+}
+async function openBook(id) {
+ const token = ++selectionToken;
+ navigate('review');
+ const next = await loadBook(id);
+ if (token !== selectionToken) return;
+ if (bookId !== id) {
+  versionNo = clipId = language = undefined;
+  dom['issue-form'].reset();
+  dom['import-form'].reset();
+  dom.compare.open = dom.history.open = false;
+  track = 'mix';
+ }
+ bookId = id;
+ detail = next;
+ announce(detail.busy?.label ?? '');
+ render();
+ watch();
+}
+async function refresh(id = bookId, followHead = false) {
+ const token = selectionToken;
+ const [newWorkspace, newDetail] = await Promise.all([json('./api/workspace'), loadBook(id)]);
+ workspace = newWorkspace;
+ if (token !== selectionToken || id !== bookId) return;
+ const previous = current().head?.number;
+ detail = newDetail;
+ const head = current().head?.number;
+ if (followHead && head !== previous) versionNo = head;
+ render();
+}
+function watch() {
+ clearTimeout(timer);
+ if (!detail?.busy || snapshot) return;
+ timer = setTimeout(async () => {
+  try {
+   const old = current().head?.number;
+   await refresh(bookId, true);
+   const added = current().head?.number !== old;
+   if (detail.busy) announce(detail.busy.label + '…');
+   else if (added) {
+    announce('Revision ready to review. Compare it with the previous version.');
+    const fixed = detail.review.issues.find(issue => issue.resolvedIn === current().head.number);
+    if (fixed) showFix(fixed);
+   }
+   else announce('The operation finished. Check the issue for details.');
+   watch();
+  } catch (error) { announce(error.message); watch(); }
+ }, 1300);
+}
+async function mutate(body) {
+ if (running || snapshot || detail.busy) return false;
+ const id = bookId;
+ const token = selectionToken;
+ running = true;
+ announce(body.action === 'record' ? 'Recording narration…' : 'Saving review…');
+ render();
+ try {
+  const result = await json('./api/books/' + encodeURIComponent(id), {
+   method:'POST', headers:{'Content-Type':'application/json','X-Narrivoy-Review':'1'}, body:JSON.stringify(body)
+  });
+  if (token !== selectionToken) return true;
+  if (result.busy) {
+   detail = result;
+   announce(result.busy.label + '…');
+  } else {
+   await refresh(id, true);
+   if (token !== selectionToken) return true;
+   announce({issue:'Issue added. Select Fix with Codex when it is ready.',accept:'Version accepted locally.',
+    'reopen-book':'Review reopened.', 'start-review':'Narration locked for this review.',
+    'another-review':'Choose the next narration to review.', verify:'Fix marked verified.'}[body.action] ?? 'Review saved.');
+  }
+  return true;
+ } catch (error) { if (token === selectionToken) announce(error.message); return false; }
+ finally { running = false; render(); watch(); }
+}
+
+dom.audio.addEventListener('loadedmetadata', () => {
+ if (pendingSeek) dom.audio.currentTime = Math.min(dom.audio.duration, pendingSeek);
+ pendingSeek = 0;
+ renderIssueContext();
+});
+dom.audio.addEventListener('timeupdate', renderIssueContext);
+dom['report-nav'].onclick = () => navigate('report');
+dom['review-nav'].onclick = () => navigate('review');
+dom.print.onclick = () => window.print();
+dom['report-filter'].onchange = renderReport;
+dom.search.oninput = renderQueue;
+dom['active-queue'].onclick = () => {showAll = false; dom.search.value = ''; renderQueue();};
+dom['catalog-queue'].onclick = () => {showAll = true; renderQueue();};
+dom.version.onchange = () => {versionNo = Number(dom.version.value); render();};
+dom.edition.onchange = () => {if (!detail.review.narration) {language = dom.edition.value; render();}};
+dom.section.onchange = () => {clipId = dom.section.value; render();};
+dom.accept.onclick = () => {
+ const {review, head} = current();
+ if (review.accepted) void mutate({action:'reopen-book'});
+ else if (review.narration) void mutate({action:'accept',version:head.number});
+ else void mutate({action:'start-review',lang:language});
+};
+dom['another-review'].onclick = () => void mutate({action:'another-review'});
+dom.record.onclick = () => void mutate({action:'record',clipId});
+dom.complete.onclick = () => void mutate({action:'complete',complete:!current().head.complete});
+dom['issue-form'].onsubmit = async event => {
+ event.preventDefault();
+ const body = {action:'issue',version:versionNo,clipId,kind:issueArea(),areaSelection:'automatic',
+  note:dom['issue-note'].value,atMs:playbackPoint()};
+ if (await mutate(body)) dom['issue-note'].value = '';
+};
+dom['import-form'].onsubmit = async event => {
+ event.preventDefault();
+ if (await mutate({action:'import',lang:dom['import-language'].value,label:dom['import-label'].value,text:dom['import-text'].value})) {
+  dom['import-label'].value = dom['import-text'].value = '';
+ }
+};
+try {
+ try { workspace = await json('./api/workspace'); }
+ catch {
+  snapshot = await json('./snapshot.json'); workspace = snapshot.workspace; dom.snapshot.hidden = false;
+ }
+ await openBook(bookId);
+} catch (error) { announce(error.message); }
