@@ -1,0 +1,67 @@
+import java.security.MessageDigest
+
+plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
+fun setting(name:String)=providers.gradleProperty(name).orElse(providers.environmentVariable(name)).getOrElse("")
+fun quoted(s:String)="\""+s.replace("\\","\\\\").replace("\"","\\\"")+"\""
+android {
+ namespace="com.bluegrain.books";compileSdk=36
+ defaultConfig {
+  applicationId="com.bluegrain.books";minSdk=26;targetSdk=36;versionCode=1;versionName="0.1.0"
+  testInstrumentationRunner="androidx.test.runner.AndroidJUnitRunner"
+  buildConfigField("String","BACKEND_URL",quoted(setting("BACKEND_URL")))
+  buildConfigField("String","GOOGLE_WEB_CLIENT_ID",quoted(setting("GOOGLE_WEB_CLIENT_ID")))
+  buildConfigField("String","BUNDLED_BOOK_HASH",quoted(""))
+ }
+ flavorDimensions+="delivery"
+ productFlavors {
+  create("demo") {
+   dimension="delivery";applicationIdSuffix=".demo";buildConfigField("boolean","DEMO","true")
+   val pack=rootProject.file("../artifacts/la-luz-del-faro-v1.bookpack")
+   val digest=MessageDigest.getInstance("SHA-256")
+   if(pack.exists())pack.inputStream().use{input->val buffer=ByteArray(65536);while(true){val count=input.read(buffer);if(count<0)break;digest.update(buffer,0,count)}}
+   buildConfigField("String","BUNDLED_BOOK_HASH",quoted(if(pack.exists())digest.digest().joinToString(""){"%02x".format(it)} else ""))
+  }
+  create("production") {dimension="delivery";buildConfigField("boolean","DEMO","false")}
+ }
+ buildTypes {release{isMinifyEnabled=false}}
+ buildFeatures {compose=true;buildConfig=true}
+ compileOptions {sourceCompatibility=JavaVersion.VERSION_17;targetCompatibility=JavaVersion.VERSION_17}
+ kotlinOptions{jvmTarget="17"}
+ sourceSets.getByName("demo").assets.srcDir(layout.buildDirectory.dir("generated/demoAssets"))
+ testOptions {unitTests.isReturnDefaultValues=true}
+}
+val prepareDemoAssets by tasks.registering(Sync::class){
+ val pack=rootProject.file("../artifacts/la-luz-del-faro-v1.bookpack")
+ from(pack);into(layout.buildDirectory.dir("generated/demoAssets/bookpacks"))
+ doFirst {require(pack.exists()){"Generate and validate the finished bookpack before building the demo"}}
+}
+tasks.configureEach {
+ if(name=="preDemoDebugBuild"||name=="preDemoReleaseBuild")dependsOn(prepareDemoAssets)
+ if(name=="preProductionReleaseBuild")doFirst{
+  require(setting("BACKEND_URL").startsWith("https://")){"Production requires HTTPS BACKEND_URL"}
+  require(setting("GOOGLE_WEB_CLIENT_ID").isNotBlank()){"Set GOOGLE_WEB_CLIENT_ID"}
+ }
+}
+dependencies {
+ implementation(platform("androidx.compose:compose-bom:2025.11.00"))
+ implementation("androidx.activity:activity-compose:1.11.0")
+ implementation("androidx.compose.material3:material3")
+ implementation("androidx.compose.ui:ui-tooling-preview")
+ debugImplementation("androidx.compose.ui:ui-tooling")
+ implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
+ implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
+ implementation("androidx.media3:media3-exoplayer:1.8.0")
+ implementation("androidx.media3:media3-session:1.8.0")
+ implementation("androidx.credentials:credentials:1.5.0")
+ implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+ implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+ implementation("com.android.billingclient:billing-ktx:8.1.0")
+ implementation("com.squareup.okhttp3:okhttp:4.12.0")
+ testImplementation("junit:junit:4.13.2")
+ testImplementation("org.json:json:20250517")
+ androidTestImplementation("androidx.test.ext:junit:1.3.0")
+ androidTestImplementation("androidx.test:runner:1.7.0")
+ androidTestImplementation(platform("androidx.compose:compose-bom:2025.11.00"))
+ androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+ debugImplementation("androidx.compose.ui:ui-test-manifest")
+}

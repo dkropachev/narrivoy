@@ -1,0 +1,77 @@
+{
+  "tool": "built-in image_gen",
+  "generated": "2026-12-11",
+  "cover": "Copy of assets/s1.png",
+  "assets": [
+    {
+      "path": "assets/s1.png",
+      "prompt": "Use case: illustration-story. Asset type: landscape background for a Spanish lighthouse story reader, also cover art. Original gouache and cut-paper illustration, atmospheric editorial storybook, wide landscape 3:2. A small white stone lighthouse with dark slate cap stands on the right side above a rocky Atlantic village coast at blue hour. Lighthouse lantern center at approximately 73% width 30% height, door at 73% width 77% height. An empty winding path enters lower left from fishing village, dark calm sea on left, fine distant fishing boat. Quiet reassuring slightly mysterious mood, deep ocean teal, desaturated indigo, sandstone cream, restrained amber. Large clear sky area for independently overlaid drifting clouds. No clouds, no lighthouse beam, no illuminated lamp, no people, no lettering or border. Rich textured flat shapes, cinematic book illustration, crisp silhouettes, reusable static background.",
+      "reference": null,
+      "transparent_background": false,
+      "sha256": "a4d0876d15ea9986df1a7356466ade0da1c7ffedb5605ade839273337fe1e378"
+    },
+    {
+      "path": "assets/s2.png",
+      "prompt": "Use case: illustration-story. Reference role: visual continuity reference. Change this lighthouse coast illustration to a foggy dark night. Same white tower, rocks, winding path and village, same coordinates. Small adult young woman Inés in a rust red coat carries an unlit glass hand lantern on the path in lower left, moving toward tower. Lighthouse lamp remains dark, no beam, no clouds. Maintain gouache paper texture and teal palette. No words.",
+      "reference": "assets/s1.png",
+      "transparent_background": false,
+      "sha256": "458251f4b8cbdd67b9c516684bd2d12bbd84b5437f34808109eac2663687f3e8"
+    },
+    {
+      "path": "assets/s3.png",
+      "prompt": "Use case: illustration-story. Reference role: visual continuity reference. Same gouache lighthouse scene, stormy night, dark sea, lighthouse same exact size and position. Inés, young woman in rust red coat, stands just left of tower entrance, shoulder against wall. Change the door to a dark OPEN EMPTY doorway, as door itself will be separate transparent animated layer. No door leaf, no lamp glow, no beam, no clouds, no text. Keep door x .75 y .68 and all landscape composition unchanged.",
+      "reference": "assets/s1.png",
+      "transparent_background": false,
+      "sha256": "3d20875440d679154267de558d1452cb37b19bb8655072fc683e194b3f781977"
+    },
+    {
+      "path": "assets/s4.png",
+      "prompt": "Use case: illustration-story. Reference role: visual continuity reference. Create matching gouache cut-paper storybook illustration of INSIDE the lighthouse lantern room at night. Inés young adult woman with dark hair and rust red coat is on left holding a loose rope beside a large iron gear. Large UNLIT lighthouse lamp and brass lens centered at x .73 y .30. Floor below, curving stair opening in lower left, tall glass windows show dark teal sea. Empty space around lamp for separate amber light overlay. Matching reference white stone, teal indigo sandstone cream palette, paper texture. No text, no glow.",
+      "reference": "assets/s1.png",
+      "transparent_background": false,
+      "sha256": "7ceec7d046876fed73bbf3cf70b9526ad6d5d5cd0aa4a328ec3b9e8b5e94147f"
+    },
+    {
+      "path": "assets/s5.png",
+      "prompt": "Use case: illustration-story. Reference role: visual continuity reference. Return same lighthouse coast illustration at foggy midnight. White tower same position and proportions and coordinates, harbor boat distant left. Inés young woman rust red coat stands in upper lighthouse window. Lantern remains UNLIT because light and beam will be separate animation overlay. Low soft fog on sea, clear dark upper sky, no drifting clouds, no light beam, no text. Preserve style.",
+      "reference": "assets/s1.png",
+      "transparent_background": false,
+      "sha256": "0becad43c0a8147f1c788249d63130a60403fc139cbc2c31099c223c75a1f9bf"
+    },
+    {
+      "path": "assets/s6.png",
+      "prompt": "Use case: illustration-story. Reference role: visual continuity reference. Same gouache storybook world, dawn. View from inside modest coastal cottage: on LEFT Inés, young adult woman dark hair rust red coat, seated next to elderly grandfather with a bandaged leg, holding his hand. Hand lantern on table between them. On RIGHT large window looking out over reference fishing harbor and white lighthouse in the distance. Pale cream dawn sky clear for separate cloud layer, muted teal sea, amber daylight and sandstone walls. Calm warmth, no text, same paper texture.",
+      "reference": "assets/s1.png",
+      "transparent_background": false,
+      "sha256": "ca37826f2c2868fb1c3e924f2eebd3c0050bf25534a7725f3b476552619dbc60"
+    },
+    {
+      "path": "assets/cloud.png",
+      "prompt": "Use case: illustration-story. Asset type: transparent independently animated scene layer. Transparent sprite, a single small horizontally elongated pale blue-gray cloud, softly textured cut-paper gouache storybook. Shape loosely low overcast cloud, flat simple readable silhouette, matching teal night coastal illustration. Tight crop, width three times height. True transparent alpha around entire cloud. No sky, no ground, no lettering.",
+      "reference": null,
+      "transparent_background": true,
+      "sha256": "706fd5c983493e7f8ff1764e4336bed840e1d7860af7e8c61df3f298166b3745"
+    },
+    {
+      "path": "assets/lamp.png",
+      "prompt": "Use case: illustration-story. Asset type: transparent independently animated scene layer. Transparent storybook sprite: soft warm amber golden circle of lighthouse lamp light, a small bright cream center with feathered translucent amber rays and halo around it. Perfectly centered circular glow, no housing, no lamp object, no background, true transparent alpha fading out. Matching textured gouache illustration. No words.",
+      "reference": null,
+      "transparent_background": true,
+      "sha256": "798eb38f508cab5bec78f82c237d3f8ef183c39098f465a0c5446865c8e12297"
+    },
+    {
+      "path": "assets/door.png",
+      "prompt": "Use case: illustration-story. Asset type: transparent independently animated scene layer. Transparent storybook cut-paper gouache sprite of one CLOSED weathered dark teal wood lighthouse door leaf, straight-on front view, tall narrow shape with semicircular arched top, simple iron handle on left, vertically planked. No frame, no stonework, no threshold, no surroundings. Entire sprite tight crop, height twice width. True alpha around curved top and silhouette. Matching illustrated lighthouse. No text.",
+      "reference": null,
+      "transparent_background": true,
+      "sha256": "7016cd1bd8c5220837c259e8f76ac012a65040f89a6ac9c8c05789f43fc66867"
+    },
+    {
+      "path": "assets/beam.png",
+      "prompt": "Use case: illustration-story. Asset type: transparent independently animated scene layer. Transparent animated lighthouse beam sprite, horizontally oriented cone of pale warm ivory-gold translucent light. Sharp narrow POINT at far LEFT center, widening toward RIGHT into a broad softly feathered arc, gradual luminous taper with transparent edge. Light cone only, no lamp, no objects, no background. Three times wider than tall, point origin at left edge middle. True transparent alpha outside cone and semi-transparent light inside. Gouache storybook style, no text.",
+      "reference": null,
+      "transparent_background": true,
+      "sha256": "9087a0e567794d64c97bf289c52af28b9aceb8dee625c941bc377df79d349bca"
+    }
+  ]
+}

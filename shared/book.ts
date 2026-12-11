@@ -1,0 +1,81 @@
+import { z } from 'zod';
+
+export const languages = ['es', 'en', 'ru'] as const;
+export const language = z.enum(languages);
+const id = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,95}$/);
+export const assetPath = z.string().regex(/^[a-zA-Z0-9_/-]+\.(png|jpg|webp|wav|m4a|mp3|json)$/)
+  .refine(p => !p.startsWith('/') && !p.split('/').some(s => !s || s === '..' || s === '.'));
+export const wordSchema = z.object({ id, text: z.string().min(1), start: z.number().int().nonnegative(), end: z.number().int().positive(),
+  meanings: z.object({es: z.string().min(1), en: z.string().min(1), ru: z.string().min(1)}) });
+export const passageSchema = z.object({ id, sceneId: id, title: z.string().min(1), text: z.string().min(1), words: z.array(wordSchema).min(1) });
+export const cueSchema = z.object({ id, sceneId: id, layerId: id, wordId: id,
+  action: z.enum(['drift','flicker','sweep','open']), duration: z.number().int().min(100).max(120000), repeat: z.boolean() });
+export const editionSchema = z.object({ language, title: z.string().min(1), audio: assetPath,
+  duration: z.number().int().positive(), alignment: z.literal('mfa'), transcriptVerified: z.literal(true),
+  passages: z.array(passageSchema).min(6), cues: z.array(cueSchema) });
+export const bookSchema = z.object({ formatVersion: z.literal(1), id, version: z.number().int().positive(),
+  author: z.string().min(1), sourceLanguage: z.literal('es'), cover: assetPath,
+  scenes: z.array(z.object({id, title:z.string().min(1), background:assetPath,
+    layers:z.array(z.object({id, asset:assetPath, x:z.number().min(0).max(1), y:z.number().min(0).max(1), width:z.number().positive().max(2)}))})).length(6),
+  beats: z.array(z.object({ id, sceneId:id, action:cueSchema.shape.action, layerId:id,
+    words: z.object({es:id,en:id,ru:id}) })),
+  editions: z.object({es:editionSchema,en:editionSchema,ru:editionSchema}) });
+export type Book = z.infer<typeof bookSchema>;
+export type Edition = z.infer<typeof editionSchema>;
+export type Word = z.infer<typeof wordSchema>;
+export function tokenize(text: string): string[] { return text.trim().split(/\s+/u); }
+export function normalized(text:string):string[] { return text.toLocaleLowerCase().normalize('NFC').replaceAll('’',"'").match(/[\p{L}\p{N}]+(?:'[\p{L}]+)*/gu) || []; }
+export function validateBook(input:unknown):Book {
+  const b=bookSchema.parse(input);
+  const unique=(values:string[],what:string)=>{if(new Set(values).size!==values.length) throw new Error(`Duplicate ${what}`);};
+  unique(b.scenes.map(s=>s.id),'scene'); unique(b.beats.map(s=>s.id),'beat');
+  const scenes=new Map(b.scenes.map(s=>[s.id,s]));
+  for(const scene of b.scenes) unique(scene.layers.map(l=>l.id),'layer');
+  for(const lang of languages){
+    const e=b.editions[lang]; if(e.language!==lang) throw new Error('Edition language mismatch');
+    unique(e.passages.map(p=>p.id),'passage'); unique(e.passages.flatMap(p=>p.words.map(w=>w.id)),'word'); unique(e.cues.map(c=>c.id),'cue');
+    if(new Set(e.passages.map(p=>p.sceneId)).size!==6) throw new Error('All six scenes must be covered');
+    const words=new Map(e.passages.flatMap(p=>p.words.map(w=>[w.id,{...w,sceneId:p.sceneId}] as const)));
+    let lastEnd=0;
+    for(const p of e.passages){
+      if(!scenes.has(p.sceneId)) throw new Error('Unknown passage scene');
+      if(tokenize(p.text).join(' ')!==p.words.map(w=>w.text).join(' ')) throw new Error('Incomplete word coverage');
+      for(const w of p.words){ if(w.start<lastEnd || w.end<=w.start || w.end>e.duration) throw new Error('Invalid word timing'); lastEnd=w.end; }
+    }
+    for(const cue of e.cues){
+      const w=words.get(cue.wordId), scene=scenes.get(cue.sceneId);
+      if(!w || w.sceneId!==cue.sceneId || !scene?.layers.some(l=>l.id===cue.layerId)) throw new Error('Broken cue reference');
+    }
+    for(const beat of b.beats){
+      const w=words.get(beat.words[lang]);
+      if(!w || w.sceneId!==beat.sceneId || !e.cues.some(c=>c.id===beat.id && c.wordId===w.id && c.action===beat.action && c.layerId===beat.layerId && c.sceneId===beat.sceneId)) throw new Error('Beat mapping mismatch');
+    }
+    if(e.cues.length!==b.beats.length) throw new Error('Unmapped cue');
+  }
+  return b;
+}
+
+/** Entire visual state is a pure function of media time; no animation callbacks. */
+export function sceneState(book:Book, lang:typeof languages[number], position:number, reducedMotion=false, visiblePassage?:string){
+  const e=book.editions[lang];
+  const t=Math.max(0,Math.min(Number.isFinite(position)?position:0,e.duration));
+  const passage=visiblePassage ? e.passages.find(p=>p.id===visiblePassage) : e.passages.findLast(p=>p.words[0].start<=t);
+  const p=passage||e.passages[0], clock=visiblePassage?p.words.at(-1)!.end:t;
+  const scene=book.scenes.find(s=>s.id===p.sceneId)!;
+  const all=e.passages.flatMap(p=>p.words), active=visiblePassage?undefined:all.find(w=>w.start<=t&&t<w.end)?.id;
+  const layers=scene.layers.map(l=>{
+    const cue=e.cues.find(c=>c.sceneId===scene.id&&c.layerId===l.id);
+    const start=cue?all.find(w=>w.id===cue.wordId)!.start:0;
+    const elapsed=Math.max(0,clock-start);
+    const progress=!cue || clock<start?0:reducedMotion?1:cue.repeat?(elapsed%cue.duration)/cue.duration:Math.min(1,elapsed/cue.duration);
+    return {...l,action:cue?.action,active:!cue||clock>=start,progress};
+  });
+  return {sceneId:scene.id,passageId:p.id,activeWord:active,layers};
+}
+
+export class LookupSession {
+  private wasPlaying=false;
+  private selected?:Word;
+  open(word:Word,playing:boolean){ if(!this.selected) this.wasPlaying=playing; this.selected=word; return {playing:false}; }
+  close(){ const result={playing:this.wasPlaying,position:this.wasPlaying&&this.selected?Math.max(0,this.selected.start-2000):undefined}; this.selected=undefined;this.wasPlaying=false;return result; }
+}

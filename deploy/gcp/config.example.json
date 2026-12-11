@@ -1,0 +1,12 @@
+{
+  "account": "you@example.com",
+  "project": "your-google-cloud-project",
+  "project_number": "YOUR_PROJECT_NUMBER",
+  "billing_account": "YOUR_BILLING_ACCOUNT_ID",
+  "region": "us-east1",
+  "service": "faro-api",
+  "sql_instance": "faro-postgres",
+  "bucket": "your-google-cloud-project-packages",
+  "repository": "backend",
+  "android_package": "com.bluegrain.books"
+}

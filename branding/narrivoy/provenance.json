@@ -1,0 +1,25 @@
+{
+  "brand": "Narrivoy",
+  "tool": "Built-in image_gen",
+  "concept": "An open book becomes a sail; an amber bookmark suggests forward motion and an N.",
+  "master": {
+    "file": "icon-master.png",
+    "prompt": "Use case: logo-brand. Asset type: final square mobile app icon for Narrivoy, a language-learning app built around illustrated stories, narration, and reading. Create one distinctive premium icon, no presentation board and no phone mockup. Subject: a clever folded open book whose two broad ivory pages become a forward-moving sail, with one warm amber bookmark forming an upward diagonal at the center. The negative space and folds subtly suggest an N. The whole mark should read first as an inviting book, then as a voyage. Strong memorable silhouette, simple confident curves, editorial warmth for adult readers, sophisticated and playful, no childish mascot. Existing app palette: deep sea teal background close to #164C59, warm ivory #FFF4DF, amber #E8AA48. Flat crisp graphic with only a restrained paper-fold shade, no photorealism, no texture, no complex illustration. Full-bleed perfectly square teal background extending to every edge, not a rounded tile and no outer border. Center the entire emblem inside the middle 58 percent of the canvas so it survives circular/adaptive Android launcher masks. Keep generous negative space. Make it beautiful and recognizable at 48px. No written text, no typography, no extra letters, no stars, sparkles, gradients, compass needles, maps, globes, waves, cast shadow outside the mark, or watermark. One finished icon only, approximately 1024x1024."
+  },
+  "adaptive": {
+    "file": "icon-adaptive-master.png",
+    "prompt": "Use case: precise-object-edit. Edit target: the attached final Narrivoy app icon. Make one production variant for Android adaptive launcher masking. Change ONLY the emblem's scale: reduce the entire ivory book/sail and amber bookmark together to 75 percent of their current dimensions, maintaining their exact proportions and center position. The final emblem must fit wholly inside the central 45 percent of the square canvas. Preserve the original emblem's precise shape, page shading, colors and composition. Extend the same deep teal background seamlessly across every pixel to the canvas edges. Full bleed opaque square PNG, no rounded tile, no border. No other changes, no text, no detached particles or extra marks."
+  },
+  "exports": {
+    "icon-1024.png": "Opaque square artwork; future App Store asset.",
+    "icon-512.png": "Opaque square Play Store artwork.",
+    "android": "Density-specific legacy icons and an adaptive background with mask-safe composition.",
+    "icon-120.png": "Google OAuth consent branding artwork for setup in the console."
+  },
+  "usage": {
+    "android": "Launcher and round launcher, system splash, task switcher, app library header.",
+    "studio": "Header, favicon, Apple touch icon and browser shortcut metadata.",
+    "stores": "512 px Play Store artwork and 1024 px App Store artwork for later submission.",
+    "refresh": "python3 branding/narrivoy/export-assets.py"
+  }
+}

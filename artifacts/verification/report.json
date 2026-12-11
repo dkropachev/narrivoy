@@ -1,0 +1,93 @@
+{
+  "book": "la-luz-del-faro",
+  "version": 1,
+  "editions": {
+    "es": {
+      "words": 296,
+      "cues": 6,
+      "duration": 125850,
+      "transcriptVerified": true,
+      "alignment": "mfa"
+    },
+    "en": {
+      "words": 336,
+      "cues": 6,
+      "duration": 128150,
+      "transcriptVerified": true,
+      "alignment": "mfa"
+    },
+    "ru": {
+      "words": 251,
+      "cues": 6,
+      "duration": 128750,
+      "transcriptVerified": true,
+      "alignment": "mfa"
+    }
+  },
+  "checks": {
+    "typescript": "passed",
+    "nodeUnitTests": {
+      "passed": 16,
+      "failed": 0
+    },
+    "postgresIntegration": {
+      "passed": 9,
+      "failed": 0
+    },
+    "kotlinUnitTests": {
+      "passed": 4,
+      "failed": 0
+    },
+    "androidOfflineInstrumentation": {
+      "passed": 4,
+      "failed": 0,
+      "durationSeconds": 133.565,
+      "device": "Android API 36 emulator; Wi-Fi and mobile data disabled"
+    },
+    "wholeEnglishAndRussianPlayback": "passed at 2x speed through Media3 STATE_ENDED",
+    "lookupPauseAndConditionalResume": "passed",
+    "arbitrarySeekAndEditionProgress": "passed",
+    "silentReadingAndReducedMotion": "passed",
+    "truncatedInstallRecovery": "passed",
+    "coldRelaunch": {
+      "passed": true,
+      "readingLanguage": "ru",
+      "englishProgressMs": 128151,
+      "russianProgressMs": 128760,
+      "restoredScene": "s6",
+      "wifiEnabled": "0",
+      "mobileDataEnabled": "0"
+    },
+    "authenticatedDownloadResumption": {
+      "book": "la-luz-del-faro",
+      "size": 39496135,
+      "sha256": "c3f6c7e1d66a2ab171642194c503f92c6a2ad86316a50076c89004f084872af8",
+      "firstResponse": 206,
+      "resumedResponse": 206,
+      "interruptedAfter": 4096,
+      "passed": true
+    },
+    "packageEveryWordAndCue": "passed",
+    "adminDesktopAndMobile": "passed; English/Russian captions, no browser errors or mobile overflow",
+    "bundledPackageMatchesDelivery": "passed",
+    "distributableCredentialScan": "passed",
+    "narrationSkillValidation": "passed"
+  },
+  "limitations": [
+    "Demo uses a development signing certificate.",
+    "Production Google OAuth, Play Console products and service account, authenticated PubSub, HTTPS hosting and release signing must be configured.",
+    "Live Google sign-in, purchases, pending payments and refunds have not been tested; provider-state behavior is covered by backend tests.",
+    "Automated transcript, alignment, playback and scene checks do not replace a human editorial listening review."
+  ],
+  "reproduce": [
+    "npm ci",
+    "npm run typecheck",
+    "npm test",
+    "npm run test:db",
+    "npm run book:pack",
+    "npm run book:validate",
+    "node --import tsx tests/acceptance.ts",
+    "JAVA_HOME=/path/to/jdk17 android/gradlew -p android :app:testProductionDebugUnitTest :app:assembleDemoDebug :app:connectedDemoDebugAndroidTest"
+  ],
+  "verifiedAt": "2026-12-11T06:26:08.779002+00:00"
+}

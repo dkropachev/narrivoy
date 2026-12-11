@@ -1,0 +1,137 @@
+# Narrivoy · Language from Books
+
+<img src="branding/narrivoy/icon-512.png" alt="Narrivoy book-and-sail icon" width="80" height="80">
+
+[![Checks](https://github.com/dkropachev/narrivoy/actions/workflows/ci.yml/badge.svg)](https://github.com/dkropachev/narrivoy/actions/workflows/ci.yml)
+
+The Narrivoy icon is an open book shaped like a sail, with an amber bookmark suggesting an N. [Icon preview and downloads](branding/narrivoy/index.html) include store artwork and launcher mask checks. Android launcher resources and the local studio use this artwork.
+
+The approved masters live in `branding/narrivoy/`. Run `python3 branding/narrivoy/export-assets.py` (requires ffmpeg) to refresh Android launcher/library resources, studio favicon/touch/shortcut icons, store and OAuth artwork, and the downloadable icon kit. Android's launch screen and task switcher use the launcher identity; the library header uses the same mark. The reading surface keeps its focus on the book.
+
+Native Android story reader, Fastify/PostgreSQL book studio, and a reusable Codex generation pipeline. The first original story is **La luz del faro**, in Spanish, English and Russian, across six illustrated scenes. Reading language and explanation language are independent. A single ownership record unlocks every edition.
+
+## Code and skill boundaries
+
+- `server/` owns the reader API, identity, families, purchases, storage and publication jobs. Its deployment skill is `server/.agents/skills/backend-deploy/`.
+- `generation/` owns the local studio UI/API, generation worker, text/speech adapters and alignment. Its narration skill is `generation/.agents/skills/book-narration/`.
+- `shared/` owns book schemas, package validation and common file helpers. It imports neither application.
+- `books/`, `artifacts/` and `.runtime/` remain local content, outputs and tool state. They are excluded from the API image along with all skills and generation code.
+
+`npm run dev` starts only the reader API. `npm run studio` starts the local studio with reader routes. Use a separate local database and `generation/.env` for the studio and worker; only validated finished `.bookpack` files cross into the hosted backend through the publication job.
+
+Google Cloud preparation and deployment commands are in [deploy/gcp/README.md](deploy/gcp/README.md). The target is a dedicated personal-account project using Cloud Run, Cloud SQL and private Cloud Storage. Account, project and billing settings stay in ignored local configuration.
+
+## CI and production deployment
+
+GitHub Actions runs type checks, unit/database tests, deployment recovery tests, book validation and an isolated API image build. Pushes to `prod` run those checks, authenticate to Google Cloud through OIDC, build/push an immutable image, migrate, update Cloud Run, and verify the deployed endpoints. Initial infrastructure and Google OAuth setup must be completed first. See [CI/CD setup](deploy/gcp/CI-CD.md). Generation and its credentials remain on the local PC.
+
+## First delivery
+
+- [Installable Narrivoy demo APK](https://github.com/dkropachev/narrivoy/releases/download/v0.1.0/narrivoy-demo.apk): current name and icon, complete book bundled, with no account or API credential needed for offline reading.
+- [Finished book package](https://github.com/dkropachev/narrivoy/releases/download/v0.1.0/la-luz-del-faro-v1.bookpack): Spanish original, English and Russian editions, narrated audio, contextual explanations, aligned words and six animated scenes.
+- [Original verification report](artifacts/verification/report.json), [current Android preview](artifacts/verification/narrivoy/android-library.png), and [current studio preview](artifacts/verification/narrivoy/studio-desktop.png).
+- [Narrivoy source archive](https://github.com/dkropachev/narrivoy/releases/download/v0.1.0/narrivoy-source.zip): current Android, backend API, separate local generation code/skills, approved branding, finished content and deployment preparation; excludes credentials and build caches.
+
+Install with `adb install -r artifacts/narrivoy-demo.apk`, or transfer the APK to an Android 8+ device. The demo is signed with a development certificate. Production Google identity, Play products/service-account/PubSub configuration, public HTTPS hosting and release signing remain deployment prerequisites; live billing has not been verified.
+
+To rebuild the bundled demo from the source archive without generating content again, run `npm ci`, `npm run book:pack`, then the Android build below. To publish the supplied finished book in a fresh local studio, seed it, start the backend, open it in the studio and select **Publish**. Generation credentials are required only for generating or replacing content.
+
+## Run the studio
+
+Requires Node 24+, Docker, Java 17, Android SDK 36, and an authenticated Codex App Server runtime supporting the selected model and realtime speech.
+
+```sh
+npm ci
+docker compose up -d postgres
+cp generation/.env.example generation/.env
+chmod 600 generation/.env
+# Set ADMIN_TOKEN to a random secret of at least 24 characters.
+# Set generation API credentials locally; do not commit generation/.env.
+node --env-file=generation/.env --import tsx generation/migrate.ts
+node --env-file=generation/.env --import tsx generation/seed.ts
+node --env-file=generation/.env --import tsx generation/studio-main.ts
+# In another terminal:
+node --env-file=generation/.env --import tsx generation/worker.ts
+```
+
+Open <http://localhost:3000/admin/>. Enter `ADMIN_TOKEN`, select the book, preview editions/scenes, inspect jobs, edit translated passages and scene-layer JSON, generate, retry/cancel, and publish. Source import accepts the shape in `books/la-luz-del-faro/source.json`. The API binds stable passage/word IDs to scene actions. Translation edits require text, narration and alignment regeneration; source edits should create a new book version. Publication uses a complete validated `book.json`, never the draft preview. Public catalog contains published metadata only; package downloads require ownership.
+
+The server binds loopback by default. For deployment, use TLS and a reverse proxy, set `HOST` deliberately, keep PostgreSQL private, provision secrets separately, and run both server and worker under a process supervisor. Back up PostgreSQL, `books/`, and the package directory together. No data is published to an external host by local build commands.
+
+## Generate the book
+
+Text generation uses **gpt-6.2-sol**, structured output, full-story context, bounded passage chunks and separate draft → validate calls. The transport is adapted from the adjacent translator's App Server adapter; provenance is recorded in `generation/codex-transport.ts`. Tools, network access and delegation are disabled in the inference runtime. API credentials use an isolated translation authentication directory. Speech has its own App Server process and credential; it does not add tools to the translator runtime.
+
+Set `TRANSLATION_API_KEY` and `NARRATION_API_KEY` in the private `generation/.env` environment file. They may use the same project credential; the workers receive separate environment variables. Speech requires API-key authentication in the tested runtime. `NARRATION_VOICE` defaults to `cedar`. `CODEX_BINARY` selects the text executable; `NARRATION_CODEX_BINARY` independently selects speech. This delivery used Codex 0.171 for text and 0.165 for experimental realtime speech. Pin compatible versions when reproducing it. Do not reuse a SQLite state directory across incompatible CLI versions; `CODEX_STATE_DIR` selects translation state.
+
+```sh
+node --env-file=generation/.env --import tsx generation/generate.ts books/la-luz-del-faro text
+# Install micromamba separately, then create a local MFA environment:
+micromamba create -y -p "$PWD/.runtime/mfa" -c conda-forge montreal-forced-aligner=3.3.9
+python3 generation/setup-mfa.py
+node --env-file=generation/.env --import tsx generation/generate.ts books/la-luz-del-faro speech
+node --env-file=generation/.env --import tsx generation/generate.ts books/la-luz-del-faro align
+npm run book:pack
+npm run book:validate
+```
+
+`all` runs text, speech and alignment in order. `generation/record.ts <book-dir> <es|en|ru>` can record already-approved passages independently. The project-local narration skill is [generation/.agents/skills/book-narration/SKILL.md](generation/.agents/skills/book-narration/SKILL.md).
+
+Speech captures completed PCM audio, checks the returned spoken transcript word for word, and retries a failed passage at most three times. Alignment uses local Montreal Forced Aligner with matching dictionary/acoustic models downloaded directly from pinned upstream GitHub releases. Model URLs and SHA-256 values are retained in narration provenance. No remote model-hosting service is used for alignment.
+
+Checkpoints bind input content, model settings and generation revision; completed matching work is reused. The worker uses database leases and heartbeats. An interrupted job becomes failed and can be retried. Generation uses a Linux kernel lock (`flock`), which releases automatically if its worker dies; the lock file itself can remain on disk. Independent `generation/record.ts` runs use a separate per-language lock: confirm the prior recorder is gone before removing an abandoned `work/record-<language>.lock`. Do not run an independent recorder concurrently with the pipeline speech stage. Changes to approved text invalidate explanations, speech and alignment.
+
+Illustrations live in `books/la-luz-del-faro/assets/`. Their generation prompts and provenance are in `books/la-luz-del-faro/illustrations.json`. Transparent clouds, lamp glow, door and lighthouse beam are stored separately from six backgrounds. Scene coordinates and cues travel inside the package; they can be adjusted in the studio without recompiling Android.
+
+## Book package
+
+`.bookpack` is a versioned ZIP with `book.json`, original `source.json`, `narration.json`, three complete WAV tracks, shared PNG layers, cover, and `checksums.json`. Text, contextual explanations in all three languages, stable word IDs, millisecond word timings, cross-edition story-beat references and animation instructions are embedded in `book.json`. Runtime scene state is a pure function of the edition and playback position. Silent reading uses the visible passage's final composition. Reduced motion uses static compositions. Animation never advances on a separate wall clock.
+
+Validation checks schemas, language/word coverage, unique IDs, timing order, beat and cue references, source preservation, audio hashes and duration, transcript evidence, archive paths, byte limits, and every file checksum. Publication creates an immutable content-addressed package and records its SHA-256 in the catalog. The Android installer verifies the catalog hash, all file checksums and references in staging, then switches an installation pointer. Interrupted downloads retain a `.partial` file and resume with HTTP Range and If-Range; incomplete packages never replace a working installation.
+
+## Android
+
+```sh
+cd android
+# Set ANDROID_HOME or create local.properties with sdk.dir=/path/to/sdk.
+JAVA_HOME=/path/to/jdk17 ./gradlew :app:assembleDemoDebug
+# APK: app/build/outputs/apk/demo/debug/app-demo-debug.apk
+```
+
+The demo build requires the finished `artifacts/la-luz-del-faro-v1.bookpack` and bundles it for offline use. Production contains no bundled book or entitlement bypass:
+
+```sh
+./gradlew :app:assembleProductionRelease \
+  -PBACKEND_URL=https://books.example.com \
+  -PGOOGLE_WEB_CLIENT_ID=your-web-client.apps.googleusercontent.com
+```
+
+Production release output is unsigned until signed with your Play app signing/upload configuration. Configure Google sign-in for the Android application ID `com.bluegrain.books` and the upload/app-signing certificates. Use the web OAuth client ID as the backend token audience and Android `GOOGLE_WEB_CLIENT_ID`.
+
+Pull inward from either side edge to open the full-screen bookshop, family, and preferences area. A compact 55 dp strip keeps Listen/Pause, seeking, and speed available while reading; pull up from the bottom edge for narration and follow-word options. The reader has no top app bar and stays in portrait on phones. UI language (English, Spanish, or Russian) is independent of reading and explanation languages. The installed book is shown from local storage immediately; the bundled package is installed again only when its content hash changes.
+
+Family owners can create a group of up to six accounts and issue single-use invitation codes that expire after seven days. Members share access to all permanently claimed and currently purchased books, while each device retains its own reading progress. Leaving or deleting a family removes shared access at the next successful ownership reconciliation; independently owned books remain available. Pending or revoked purchases are never shared. Apply `server/schema.sql` before running the updated backend. The offline demo exposes the new screens and local preferences/narration controls; purchases and cross-device family sharing require the configured HTTPS backend, Google identity, and Google Play setup described below.
+
+Media3 provides narration playback and audio focus. Tapping a word pauses playback and its scene, and opens the contextual explanation sheet. Dismissal resumes only previously active playback, two seconds before the selected word. Backgrounding always pauses. Position and silent-reading passage are persisted per book and edition; language, speed, narration, auto-scroll and motion settings survive relaunch. Installed books remain available offline using the last reconciled ownership; signing into a different account clears the previous account's cached grants before reconciliation.
+
+## Ownership and Google Play
+
+Set `GOOGLE_CLIENT_ID`, `ANDROID_PACKAGE`, and `GOOGLE_APPLICATION_CREDENTIALS` for a service account authorized for the app in Play Console. Create non-consumable one-time products matching each book's `product_id` (first book: `book_la_luz_del_faro`). Upload a signed build to a Play testing track and configure license testers before testing real billing.
+
+Reader identity is the verified Google ID-token subject. The first three distinct chosen books receive permanent claims, serialized by a PostgreSQL reader-row lock with unique slots. Claims are independent of editions. Subsequent purchases are verified server-side against Google Play and bound to the app's obfuscated reader ID. Pending purchases grant nothing. Purchased rows are committed before acknowledgement; unacknowledged rows are retried by reconciliation. Restoration reuses the purchase token. Refund/cancellation revokes purchased ownership while retaining any permanent free claim.
+
+Configure authenticated Pub/Sub push to `/play/notifications`, with `PUBSUB_AUDIENCE` and `PUBSUB_SERVICE_EMAIL`. The handler verifies Google OIDC identity and package name, deduplicates message IDs, then reconciles authoritative Play state. Voided-purchase notifications revoke a known token immediately. Reconciliation also runs every ten minutes and on `/me/ownership`. Google service outages fail closed for verification and preserve the last offline cache until a successful reconciliation. A refunded book already installed offline is withdrawn when the app next successfully reconciles.
+
+## Verify
+
+```sh
+npm run typecheck
+npm test
+npm run test:db
+node --env-file=generation/.env --import tsx generation/probe.ts --speech
+node --import tsx tests/acceptance.ts
+cd android
+JAVA_HOME=/path/to/jdk17 ./gradlew :app:testProductionDebugUnitTest
+```
+
+Unit and PostgreSQL integration tests cover scene seeking/rewind, lookup resume, reduced motion, package integrity and truncation, checkpoint invalidation, concurrent free claims, pending/purchased/refunded states, restoration, acknowledgement recovery, ownership gates and range downloads. Acceptance validates the actual complete package and checks every word and cue in every edition. Emulator screenshots and runtime logs are kept in `artifacts/verification/` when produced. Google OAuth and purchase integration require external project/Play configuration; mocked provider tests do not establish live billing readiness.

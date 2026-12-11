@@ -1,0 +1,12 @@
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!tsconfig.json
+!tsconfig.build.json
+!server/
+!server/**
+!shared/
+!shared/**
+server/.agents/
+server/AGENTS.md

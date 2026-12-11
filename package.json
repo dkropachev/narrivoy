@@ -1,0 +1,41 @@
+{
+  "name": "narrivoy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx server/main.ts",
+    "worker": "tsx generation/worker.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "book:generate": "tsx generation/generate.ts",
+    "book:pack": "tsx generation/pack.ts",
+    "book:validate": "tsx generation/pack.ts --validate",
+    "db:migrate": "tsx server/migrate.ts",
+    "test:db": "tsx --test tests/db.integration.ts",
+    "studio": "tsx generation/studio-main.ts",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp server/schema.sql dist/server/schema.sql",
+    "start": "node dist/server/main.js",
+    "studio:migrate": "tsx generation/migrate.ts",
+    "test:storage": "tsx --test tests/storage.integration.ts"
+  },
+  "dependencies": {
+    "@google-cloud/storage": "9.0.0",
+    "fastify": "5.12.9",
+    "google-auth-library": "11.4.0",
+    "pg": "8.16.3",
+    "yauzl": "3.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@fastify/static": "11.0.0",
+    "@playwright/test": "^1.57.0",
+    "@types/node": "24.10.1",
+    "@types/pg": "8.15.6",
+    "@types/yauzl": "2.10.3",
+    "@types/yazl": "3.3.0",
+    "tsx": "4.20.6",
+    "typescript": "5.9.3",
+    "yazl": "3.3.1"
+  }
+}

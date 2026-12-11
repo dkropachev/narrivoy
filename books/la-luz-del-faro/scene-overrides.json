@@ -1,0 +1,93 @@
+[
+  {
+    "id": "s1",
+    "title": "La promesa",
+    "background": "assets/s1.png",
+    "layers": [
+      {
+        "id": "cloud",
+        "asset": "assets/cloud.png",
+        "x": 0.12,
+        "y": 0.13,
+        "width": 0.3
+      }
+    ]
+  },
+  {
+    "id": "s2",
+    "title": "Una luz apagada",
+    "background": "assets/s2.png",
+    "layers": [
+      {
+        "id": "lamp",
+        "asset": "assets/lamp.png",
+        "x": 0.31,
+        "y": 0.9,
+        "width": 0.065
+      }
+    ]
+  },
+  {
+    "id": "s3",
+    "title": "La puerta",
+    "background": "assets/s3.png",
+    "layers": [
+      {
+        "id": "door",
+        "asset": "assets/door.png",
+        "x": 0.756,
+        "y": 0.675,
+        "width": 0.056
+      }
+    ]
+  },
+  {
+    "id": "s4",
+    "title": "El engranaje",
+    "background": "assets/s4.png",
+    "layers": [
+      {
+        "id": "lamp",
+        "asset": "assets/lamp.png",
+        "x": 0.669,
+        "y": 0.3,
+        "width": 0.26
+      }
+    ]
+  },
+  {
+    "id": "s5",
+    "title": "La respuesta",
+    "background": "assets/s5.png",
+    "layers": [
+      {
+        "id": "lamp",
+        "asset": "assets/lamp.png",
+        "x": 0.769,
+        "y": 0.279,
+        "width": 0.13
+      },
+      {
+        "id": "beam",
+        "asset": "assets/beam.png",
+        "x": 0.769,
+        "y": 0.279,
+        "width": 0.7
+      }
+    ]
+  },
+  {
+    "id": "s6",
+    "title": "El regreso",
+    "background": "assets/s6.png",
+    "layers": [
+      {
+        "id": "cloud",
+        "asset": "assets/cloud.png",
+        "x": 0.79,
+        "y": 0.17,
+        "width": 0.25
+      }
+    ]
+  }
+]

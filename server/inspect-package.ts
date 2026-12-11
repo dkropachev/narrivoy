@@ -1,0 +1,10 @@
+import {stat,readFile} from 'node:fs/promises';
+import {hash} from '../shared/io.js';
+import {readPackage,validateContents} from '../shared/package.js';
+const path=process.argv[2];
+if(!path)throw new Error('Supply a completed .bookpack');
+const size=(await stat(path)).size;
+if(size>200*1024*1024)throw new Error('Package is too large');
+const book=validateContents(await readPackage(path));
+const sha256=hash(await readFile(path));
+console.log(JSON.stringify({object:`packages/${book.id}/v${book.version}/${sha256}.bookpack`,sha256,size}));

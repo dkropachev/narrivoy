@@ -1,0 +1,87 @@
+"""Exercise production failure boundaries without Google credentials or writes."""
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location('deploy_manage', Path(__file__).resolve().parents[1] / 'deploy/gcp/manage.py')
+deploy = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(deploy)
+
+
+class ReleaseTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.image = Path(self.directory.name) / 'image.json'
+        self.config = {'account': 'ci@example.iam.gserviceaccount.com', 'project': 'example-project',
+                       'region': 'us-east1', 'service': 'faro-api', 'sql_instance': 'faro-postgres',
+                       'bucket': 'example-packages', 'repository': 'backend', 'android_package': 'com.bluegrain.books'}
+        self.image.write_text(json.dumps({'source_sha256': 'matching-source', 'image':
+            'us-east1-docker.pkg.dev/example-project/backend/api@sha256:' + 'a' * 64}))
+        for name, value in [('CONFIG', self.config), ('REGION', 'us-east1'), ('PROJECT', 'example-project'), ('IMAGE_FILE', self.image)]:
+            p = patch.object(deploy, name, value); p.start(); self.addCleanup(p.stop)
+        p = patch.object(deploy, 'source_hash', return_value='matching-source'); p.start(); self.addCleanup(p.stop)
+        self.old = {'spec': {'template': {'spec': {'containers': [{'env': [
+            {'name': 'GOOGLE_CLIENT_ID', 'value': 'test.apps.googleusercontent.com'}]}]}}},
+            'status': {'latestReadyRevisionName': 'previous', 'url': 'https://example.run.app'}}
+        self.new = {'status': {'latestReadyRevisionName': 'candidate', 'url': 'https://example.run.app'}}
+
+    def test_missing_bootstrap_fails_before_mutation(self):
+        with patch.object(deploy, 'query', side_effect=subprocess.CalledProcessError(1, ['gcloud'])), patch.object(deploy, 'gc') as gc:
+            with self.assertRaisesRegex(RuntimeError, 'initial manage.py deploy'):
+                deploy.release()
+            gc.assert_not_called()
+
+    def test_missing_oauth_fails_before_mutation(self):
+        self.old['spec']['template']['spec']['containers'][0]['env'] = []
+        with patch.object(deploy, 'query', return_value=self.old), patch.object(deploy, 'gc') as gc:
+            with self.assertRaisesRegex(RuntimeError, 'OAuth'):
+                deploy.release()
+            gc.assert_not_called()
+
+    def test_changed_source_rejected_before_migration(self):
+        with patch.object(deploy, 'release_preflight', return_value=self.old), patch.object(deploy, 'source_hash', return_value='changed'), patch.object(deploy, 'gc') as gc:
+            with self.assertRaisesRegex(RuntimeError, 'inputs changed'):
+                deploy.release()
+            gc.assert_not_called()
+
+    def test_untrusted_registry_rejected_before_migration(self):
+        data = json.loads(self.image.read_text()); data['image'] = data['image'].replace('example-project', 'other-project')
+        self.image.write_text(json.dumps(data))
+        with patch.object(deploy, 'release_preflight', return_value=self.old), patch.object(deploy, 'gc') as gc:
+            with self.assertRaisesRegex(RuntimeError, 'configured registry'):
+                deploy.release()
+            gc.assert_not_called()
+
+    def test_migration_failure_keeps_service_and_background_jobs_unchanged(self):
+        def fail_migration(*args, **kwargs):
+            if args[:3] == ('run', 'jobs', 'execute'):
+                raise subprocess.CalledProcessError(1, ['gcloud'])
+        with patch.object(deploy, 'release_preflight', return_value=self.old), patch.object(deploy, 'gc', side_effect=fail_migration) as gc:
+            with self.assertRaises(subprocess.CalledProcessError): deploy.release()
+            self.assertTrue(all(c.args[:2] == ('run', 'jobs') for c in gc.call_args_list))
+            self.assertEqual(len(gc.call_args_list), 2)
+
+    def test_failed_smoke_restores_previous_traffic_and_keeps_old_job_images(self):
+        with patch.object(deploy, 'release_preflight', return_value=self.old), patch.object(deploy, 'query', return_value=self.new), patch.object(deploy, 'gc') as gc, patch.object(deploy, 'smoke', side_effect=RuntimeError('unhealthy')):
+            with self.assertRaisesRegex(RuntimeError, 'unhealthy'): deploy.release()
+            self.assertIn('--to-revisions=previous=100', gc.call_args_list[-1].args)
+            jobs = [c.args[3] for c in gc.call_args_list if c.args[:3] == ('run', 'jobs', 'update')]
+            self.assertEqual(jobs, ['faro-migrate'])
+
+    def test_success_updates_jobs_only_after_smoke(self):
+        calls = []
+        with patch.object(deploy, 'release_preflight', return_value=self.old), patch.object(deploy, 'query', return_value=self.new), patch.object(deploy, 'gc', side_effect=lambda *a, **k: calls.append(a)), patch.object(deploy, 'smoke', side_effect=lambda url: calls.append(('smoke', url))):
+            deploy.release()
+        smoke_index = next(i for i, c in enumerate(calls) if c[0] == 'smoke')
+        for job in ['faro-publish', 'faro-reconcile']:
+            self.assertGreater(next(i for i, c in enumerate(calls) if c[:4] == ('run', 'jobs', 'update', job)), smoke_index)
+        self.assertTrue(any('--no-traffic' in c for c in calls))
+
+
+if __name__ == '__main__':
+    unittest.main()

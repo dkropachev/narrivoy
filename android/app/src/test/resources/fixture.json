@@ -1,0 +1,902 @@
+{
+  "formatVersion": 1,
+  "id": "test-book",
+  "version": 1,
+  "author": "Test",
+  "sourceLanguage": "es",
+  "cover": "assets/cover.png",
+  "scenes": [
+    {
+      "id": "s0",
+      "title": "Scene 0",
+      "background": "assets/s0.png",
+      "layers": [
+        {
+          "id": "layer",
+          "asset": "assets/layer.png",
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.1
+        }
+      ]
+    },
+    {
+      "id": "s1",
+      "title": "Scene 1",
+      "background": "assets/s1.png",
+      "layers": [
+        {
+          "id": "layer",
+          "asset": "assets/layer.png",
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.1
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "title": "Scene 2",
+      "background": "assets/s2.png",
+      "layers": [
+        {
+          "id": "layer",
+          "asset": "assets/layer.png",
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.1
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "title": "Scene 3",
+      "background": "assets/s3.png",
+      "layers": [
+        {
+          "id": "layer",
+          "asset": "assets/layer.png",
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.1
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "title": "Scene 4",
+      "background": "assets/s4.png",
+      "layers": [
+        {
+          "id": "layer",
+          "asset": "assets/layer.png",
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.1
+        }
+      ]
+    },
+    {
+      "id": "s5",
+      "title": "Scene 5",
+      "background": "assets/s5.png",
+      "layers": [
+        {
+          "id": "layer",
+          "asset": "assets/layer.png",
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.1
+        }
+      ]
+    }
+  ],
+  "editions": {
+    "es": {
+      "language": "es",
+      "title": "es",
+      "audio": "audio/es.wav",
+      "duration": 12000,
+      "alignment": "mfa",
+      "transcriptVerified": true,
+      "passages": [
+        {
+          "id": "s0",
+          "sceneId": "s0",
+          "text": "A light.",
+          "words": [
+            {
+              "id": "es-s0-0",
+              "text": "A",
+              "start": 0,
+              "end": 400,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            },
+            {
+              "id": "es-s0-1",
+              "text": "light.",
+              "start": 500,
+              "end": 900,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            }
+          ],
+          "title": "es scene 0"
+        },
+        {
+          "id": "s1",
+          "sceneId": "s1",
+          "text": "A light.",
+          "words": [
+            {
+              "id": "es-s1-0",
+              "text": "A",
+              "start": 2000,
+              "end": 2400,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            },
+            {
+              "id": "es-s1-1",
+              "text": "light.",
+              "start": 2500,
+              "end": 2900,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            }
+          ],
+          "title": "es scene 1"
+        },
+        {
+          "id": "s2",
+          "sceneId": "s2",
+          "text": "A light.",
+          "words": [
+            {
+              "id": "es-s2-0",
+              "text": "A",
+              "start": 4000,
+              "end": 4400,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            },
+            {
+              "id": "es-s2-1",
+              "text": "light.",
+              "start": 4500,
+              "end": 4900,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            }
+          ],
+          "title": "es scene 2"
+        },
+        {
+          "id": "s3",
+          "sceneId": "s3",
+          "text": "A light.",
+          "words": [
+            {
+              "id": "es-s3-0",
+              "text": "A",
+              "start": 6000,
+              "end": 6400,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            },
+            {
+              "id": "es-s3-1",
+              "text": "light.",
+              "start": 6500,
+              "end": 6900,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            }
+          ],
+          "title": "es scene 3"
+        },
+        {
+          "id": "s4",
+          "sceneId": "s4",
+          "text": "A light.",
+          "words": [
+            {
+              "id": "es-s4-0",
+              "text": "A",
+              "start": 8000,
+              "end": 8400,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            },
+            {
+              "id": "es-s4-1",
+              "text": "light.",
+              "start": 8500,
+              "end": 8900,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            }
+          ],
+          "title": "es scene 4"
+        },
+        {
+          "id": "s5",
+          "sceneId": "s5",
+          "text": "A light.",
+          "words": [
+            {
+              "id": "es-s5-0",
+              "text": "A",
+              "start": 10000,
+              "end": 10400,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            },
+            {
+              "id": "es-s5-1",
+              "text": "light.",
+              "start": 10500,
+              "end": 10900,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            }
+          ],
+          "title": "es scene 5"
+        }
+      ],
+      "cues": [
+        {
+          "id": "beat0",
+          "sceneId": "s0",
+          "layerId": "layer",
+          "wordId": "es-s0-1",
+          "action": "drift",
+          "duration": 1000,
+          "repeat": true
+        },
+        {
+          "id": "beat1",
+          "sceneId": "s1",
+          "layerId": "layer",
+          "wordId": "es-s1-1",
+          "action": "flicker",
+          "duration": 1000,
+          "repeat": true
+        },
+        {
+          "id": "beat2",
+          "sceneId": "s2",
+          "layerId": "layer",
+          "wordId": "es-s2-1",
+          "action": "open",
+          "duration": 1000,
+          "repeat": false
+        },
+        {
+          "id": "beat3",
+          "sceneId": "s3",
+          "layerId": "layer",
+          "wordId": "es-s3-1",
+          "action": "flicker",
+          "duration": 1000,
+          "repeat": true
+        },
+        {
+          "id": "beat4",
+          "sceneId": "s4",
+          "layerId": "layer",
+          "wordId": "es-s4-1",
+          "action": "sweep",
+          "duration": 1000,
+          "repeat": true
+        },
+        {
+          "id": "beat5",
+          "sceneId": "s5",
+          "layerId": "layer",
+          "wordId": "es-s5-1",
+          "action": "drift",
+          "duration": 1000,
+          "repeat": true
+        }
+      ]
+    },
+    "en": {
+      "language": "en",
+      "title": "en",
+      "audio": "audio/en.wav",
+      "duration": 12000,
+      "alignment": "mfa",
+      "transcriptVerified": true,
+      "passages": [
+        {
+          "id": "s0",
+          "sceneId": "s0",
+          "text": "A light.",
+          "words": [
+            {
+              "id": "en-s0-0",
+              "text": "A",
+              "start": 0,
+              "end": 400,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            },
+            {
+              "id": "en-s0-1",
+              "text": "light.",
+              "start": 500,
+              "end": 900,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            }
+          ],
+          "title": "en scene 0"
+        },
+        {
+          "id": "s1",
+          "sceneId": "s1",
+          "text": "A light.",
+          "words": [
+            {
+              "id": "en-s1-0",
+              "text": "A",
+              "start": 2000,
+              "end": 2400,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            },
+            {
+              "id": "en-s1-1",
+              "text": "light.",
+              "start": 2500,
+              "end": 2900,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            }
+          ],
+          "title": "en scene 1"
+        },
+        {
+          "id": "s2",
+          "sceneId": "s2",
+          "text": "A light.",
+          "words": [
+            {
+              "id": "en-s2-0",
+              "text": "A",
+              "start": 4000,
+              "end": 4400,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            },
+            {
+              "id": "en-s2-1",
+              "text": "light.",
+              "start": 4500,
+              "end": 4900,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            }
+          ],
+          "title": "en scene 2"
+        },
+        {
+          "id": "s3",
+          "sceneId": "s3",
+          "text": "A light.",
+          "words": [
+            {
+              "id": "en-s3-0",
+              "text": "A",
+              "start": 6000,
+              "end": 6400,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            },
+            {
+              "id": "en-s3-1",
+              "text": "light.",
+              "start": 6500,
+              "end": 6900,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            }
+          ],
+          "title": "en scene 3"
+        },
+        {
+          "id": "s4",
+          "sceneId": "s4",
+          "text": "A light.",
+          "words": [
+            {
+              "id": "en-s4-0",
+              "text": "A",
+              "start": 8000,
+              "end": 8400,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            },
+            {
+              "id": "en-s4-1",
+              "text": "light.",
+              "start": 8500,
+              "end": 8900,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            }
+          ],
+          "title": "en scene 4"
+        },
+        {
+          "id": "s5",
+          "sceneId": "s5",
+          "text": "A light.",
+          "words": [
+            {
+              "id": "en-s5-0",
+              "text": "A",
+              "start": 10000,
+              "end": 10400,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            },
+            {
+              "id": "en-s5-1",
+              "text": "light.",
+              "start": 10500,
+              "end": 10900,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            }
+          ],
+          "title": "en scene 5"
+        }
+      ],
+      "cues": [
+        {
+          "id": "beat0",
+          "sceneId": "s0",
+          "layerId": "layer",
+          "wordId": "en-s0-1",
+          "action": "drift",
+          "duration": 1000,
+          "repeat": true
+        },
+        {
+          "id": "beat1",
+          "sceneId": "s1",
+          "layerId": "layer",
+          "wordId": "en-s1-1",
+          "action": "flicker",
+          "duration": 1000,
+          "repeat": true
+        },
+        {
+          "id": "beat2",
+          "sceneId": "s2",
+          "layerId": "layer",
+          "wordId": "en-s2-1",
+          "action": "open",
+          "duration": 1000,
+          "repeat": false
+        },
+        {
+          "id": "beat3",
+          "sceneId": "s3",
+          "layerId": "layer",
+          "wordId": "en-s3-1",
+          "action": "flicker",
+          "duration": 1000,
+          "repeat": true
+        },
+        {
+          "id": "beat4",
+          "sceneId": "s4",
+          "layerId": "layer",
+          "wordId": "en-s4-1",
+          "action": "sweep",
+          "duration": 1000,
+          "repeat": true
+        },
+        {
+          "id": "beat5",
+          "sceneId": "s5",
+          "layerId": "layer",
+          "wordId": "en-s5-1",
+          "action": "drift",
+          "duration": 1000,
+          "repeat": true
+        }
+      ]
+    },
+    "ru": {
+      "language": "ru",
+      "title": "ru",
+      "audio": "audio/ru.wav",
+      "duration": 12000,
+      "alignment": "mfa",
+      "transcriptVerified": true,
+      "passages": [
+        {
+          "id": "s0",
+          "sceneId": "s0",
+          "text": "A light.",
+          "words": [
+            {
+              "id": "ru-s0-0",
+              "text": "A",
+              "start": 0,
+              "end": 400,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            },
+            {
+              "id": "ru-s0-1",
+              "text": "light.",
+              "start": 500,
+              "end": 900,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            }
+          ],
+          "title": "ru scene 0"
+        },
+        {
+          "id": "s1",
+          "sceneId": "s1",
+          "text": "A light.",
+          "words": [
+            {
+              "id": "ru-s1-0",
+              "text": "A",
+              "start": 2000,
+              "end": 2400,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            },
+            {
+              "id": "ru-s1-1",
+              "text": "light.",
+              "start": 2500,
+              "end": 2900,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            }
+          ],
+          "title": "ru scene 1"
+        },
+        {
+          "id": "s2",
+          "sceneId": "s2",
+          "text": "A light.",
+          "words": [
+            {
+              "id": "ru-s2-0",
+              "text": "A",
+              "start": 4000,
+              "end": 4400,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            },
+            {
+              "id": "ru-s2-1",
+              "text": "light.",
+              "start": 4500,
+              "end": 4900,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            }
+          ],
+          "title": "ru scene 2"
+        },
+        {
+          "id": "s3",
+          "sceneId": "s3",
+          "text": "A light.",
+          "words": [
+            {
+              "id": "ru-s3-0",
+              "text": "A",
+              "start": 6000,
+              "end": 6400,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            },
+            {
+              "id": "ru-s3-1",
+              "text": "light.",
+              "start": 6500,
+              "end": 6900,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            }
+          ],
+          "title": "ru scene 3"
+        },
+        {
+          "id": "s4",
+          "sceneId": "s4",
+          "text": "A light.",
+          "words": [
+            {
+              "id": "ru-s4-0",
+              "text": "A",
+              "start": 8000,
+              "end": 8400,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            },
+            {
+              "id": "ru-s4-1",
+              "text": "light.",
+              "start": 8500,
+              "end": 8900,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            }
+          ],
+          "title": "ru scene 4"
+        },
+        {
+          "id": "s5",
+          "sceneId": "s5",
+          "text": "A light.",
+          "words": [
+            {
+              "id": "ru-s5-0",
+              "text": "A",
+              "start": 10000,
+              "end": 10400,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            },
+            {
+              "id": "ru-s5-1",
+              "text": "light.",
+              "start": 10500,
+              "end": 10900,
+              "meanings": {
+                "es": "luz",
+                "en": "light",
+                "ru": "свет"
+              }
+            }
+          ],
+          "title": "ru scene 5"
+        }
+      ],
+      "cues": [
+        {
+          "id": "beat0",
+          "sceneId": "s0",
+          "layerId": "layer",
+          "wordId": "ru-s0-1",
+          "action": "drift",
+          "duration": 1000,
+          "repeat": true
+        },
+        {
+          "id": "beat1",
+          "sceneId": "s1",
+          "layerId": "layer",
+          "wordId": "ru-s1-1",
+          "action": "flicker",
+          "duration": 1000,
+          "repeat": true
+        },
+        {
+          "id": "beat2",
+          "sceneId": "s2",
+          "layerId": "layer",
+          "wordId": "ru-s2-1",
+          "action": "open",
+          "duration": 1000,
+          "repeat": false
+        },
+        {
+          "id": "beat3",
+          "sceneId": "s3",
+          "layerId": "layer",
+          "wordId": "ru-s3-1",
+          "action": "flicker",
+          "duration": 1000,
+          "repeat": true
+        },
+        {
+          "id": "beat4",
+          "sceneId": "s4",
+          "layerId": "layer",
+          "wordId": "ru-s4-1",
+          "action": "sweep",
+          "duration": 1000,
+          "repeat": true
+        },
+        {
+          "id": "beat5",
+          "sceneId": "s5",
+          "layerId": "layer",
+          "wordId": "ru-s5-1",
+          "action": "drift",
+          "duration": 1000,
+          "repeat": true
+        }
+      ]
+    }
+  },
+  "beats": [
+    {
+      "id": "beat0",
+      "sceneId": "s0",
+      "layerId": "layer",
+      "action": "drift",
+      "words": {
+        "es": "es-s0-1",
+        "en": "en-s0-1",
+        "ru": "ru-s0-1"
+      }
+    },
+    {
+      "id": "beat1",
+      "sceneId": "s1",
+      "layerId": "layer",
+      "action": "flicker",
+      "words": {
+        "es": "es-s1-1",
+        "en": "en-s1-1",
+        "ru": "ru-s1-1"
+      }
+    },
+    {
+      "id": "beat2",
+      "sceneId": "s2",
+      "layerId": "layer",
+      "action": "open",
+      "words": {
+        "es": "es-s2-1",
+        "en": "en-s2-1",
+        "ru": "ru-s2-1"
+      }
+    },
+    {
+      "id": "beat3",
+      "sceneId": "s3",
+      "layerId": "layer",
+      "action": "flicker",
+      "words": {
+        "es": "es-s3-1",
+        "en": "en-s3-1",
+        "ru": "ru-s3-1"
+      }
+    },
+    {
+      "id": "beat4",
+      "sceneId": "s4",
+      "layerId": "layer",
+      "action": "sweep",
+      "words": {
+        "es": "es-s4-1",
+        "en": "en-s4-1",
+        "ru": "ru-s4-1"
+      }
+    },
+    {
+      "id": "beat5",
+      "sceneId": "s5",
+      "layerId": "layer",
+      "action": "drift",
+      "words": {
+        "es": "es-s5-1",
+        "en": "en-s5-1",
+        "ru": "ru-s5-1"
+      }
+    }
+  ]
+}

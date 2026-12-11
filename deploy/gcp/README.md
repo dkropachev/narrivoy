@@ -1,0 +1,211 @@
+# Narrivoy backend deployment
+
+Deployment targets a dedicated personal-account Google Cloud project. Copy
+`config.example.json` to ignored `config.json` and fill in your own account,
+project, project number, billing account, bucket and region. Commands run from
+the repository root and always select that configured account and project;
+the global gcloud configuration remains unchanged. Keep this file private.
+`NARRIVOY_DEPLOY_CONFIG` can select a different private JSON file.
+
+Use **Narrivoy** as the project display name. Runtime service and job names retain
+the original `faro` prefix for compatibility; these are technical identifiers,
+independent of the app's public name.
+
+## Current state
+
+The project, personal billing link, required APIs, private versioned package
+bucket, Artifact Registry repository, and four service accounts are created.
+The backend image is built and pushed; `deploy/gcp/image.json` records its exact
+registry digest and source checksum.
+
+The paid Cloud SQL instance, Cloud Run service, scheduled reconciliation and
+Play notification subscription have **not been deployed**. No existing book has
+been published to the hosted catalog. Google OAuth and Play Console integration
+remain external setup tasks.
+
+## Code and skills
+
+| Location | Responsibility | Ships in API image |
+| --- | --- | --- |
+| `server/` | Reader API, identity, families, ownership, Play verification, storage, migrations, publication jobs | Compiled runtime code only |
+| `server/.agents/skills/backend-deploy/` | Backend preparation, deployment and completed-package publication instructions | No |
+| `generation/` | Local studio UI and API, generation worker, text and speech adapters, alignment, package creation | No |
+| `generation/.agents/skills/book-narration/` | Local narration instructions | No |
+| `shared/` | Book schemas, completed-package validation and file helpers | Yes |
+| `books/`, `artifacts/`, `.runtime/` | Local authoring inputs, generated books, tools, checkpoints and credentials | No |
+
+The backend has no imports from generation. Generation can use shared contracts
+and the backend database types for the local studio. The reader schema excludes
+generation job tables; `generation/migrate.ts` adds those only to the local studio
+database. Local studio and worker configuration lives in `generation/.env`.
+
+```text
+Local PC: generation + studio + narration skill
+                      |
+              validated .bookpack
+                      |
+               private Cloud Storage
+                      |
+           Cloud Run publication job
+                      |
+            Cloud SQL published catalog
+                      |
+Android --> Cloud Run reader API --> private package bytes
+```
+
+Cloud Run exposes reader and authenticated Play notification routes. `/admin/`,
+editing and generation routes are absent. Downloads pass through ownership checks
+and preserve range requests; Cloud Storage objects remain private. Object
+versions are pinned while streaming. Cloud Run's temporary filesystem is not
+used for durable books. This follows the [Cloud Run runtime contract](https://docs.cloud.google.com/run/docs/container-contract).
+
+## Finish Google sign-in setup
+
+Create a Narrivoy OAuth client before the initial deployment. While signed in
+with your configured personal account, select the configured project in
+[Google Auth Platform](https://console.cloud.google.com/auth/overview).
+
+1. Configure the app branding as Narrivoy, use `branding/narrivoy/icon-120.png` for the app logo, and use the personal account as support and developer contact.
+2. Choose an external audience. During testing, add the intended test accounts.
+3. In Clients, create an OAuth client of type **Web application** named `Narrivoy backend`. Retain its client ID ending in `.apps.googleusercontent.com`. The backend verifies ID tokens; it does not need the client secret.
+4. For Android sign-in, create the corresponding Android OAuth client in the same project for `com.bluegrain.books` and the signing certificate SHA-1. Use the web client ID as the Android `GOOGLE_WEB_CLIENT_ID` too. Release signing is separate from the supplied demo certificate.
+
+See [Google's Credential Manager integration guide](https://developer.android.com/identity/sign-in/credential-manager-siwg) for the web-client audience and Android client setup.
+
+## Preparation and image updates
+
+Requirements: Node 24+, Python 3, authenticated gcloud, and Podman or Docker for
+local image builds. The image targets Linux amd64, pins its Node base image,
+runs as a non-root user, and contains production dependencies and compiled API
+code. All skills, generation code, books and local credentials are excluded by
+the Docker build context and final image copy rules.
+
+```sh
+npm ci
+python3 deploy/gcp/manage.py prepare
+python3 deploy/gcp/manage.py image
+```
+
+`prepare` checks personal ownership, links the configured personal billing
+account, enables APIs, and prepares storage, repository and identities. It stops
+on failed reads instead of treating them as missing resources. `image` builds
+locally, pushes with an ephemeral registry login, and records the digest. It does
+not deploy the service. Registry storage and any stored book objects can incur
+small charges even before a live deployment.
+
+## Deploy when requested
+
+After creating the web client ID:
+
+```sh
+python3 deploy/gcp/manage.py deploy \
+  --google-client-id=YOUR_WEB_CLIENT_ID.apps.googleusercontent.com
+```
+
+This stage creates a paid PostgreSQL 17 Cloud SQL instance, a database password
+in Secret Manager, the application database/user, migration/publication/
+reconciliation jobs, and the Cloud Run service. It runs migrations before
+starting the service. Credentials travel through stdin and private temporary
+files, not logs or command arguments. The service and jobs use attached service
+accounts; no Google service-account key file is shipped. The SQL connection uses
+Cloud Run's authenticated Unix socket integration, with no authorized public
+client networks. See [Cloud Run to Cloud SQL connections](https://docs.cloud.google.com/sql/docs/postgres/connect-run).
+
+The initial database uses the small `db-f1-micro` Enterprise tier in one zone,
+10 GB of storage with automatic growth, daily backups retained for seven days,
+point-in-time recovery and deletion protection. This is an initial low-traffic
+configuration without multi-zone availability. Cloud SQL continues to cost money
+while idle. Increase the database tier and availability before relying on it for
+larger production traffic.
+
+The API uses at most three service instances, five database connections per
+instance, and a minimum of zero instances. Scheduled reconciliation runs in a
+separate Cloud Run job every ten minutes, so correctness does not depend on an
+idle API container's CPU. Database advisory locking prevents overlapping global
+reconciliation jobs. The script also configures an authenticated Pub/Sub push
+subscription for Google Play notifications.
+
+The command prints the HTTPS service URL. Re-running it reuses named resources;
+failed steps stop the release and can be retried. It refuses to deploy if backend
+source inputs differ from the image's recorded checksum. Keep the password
+secret and SQL user's password synchronized when rotating credentials outside
+this script. Changes to existing SQL tier or backup settings require an explicit
+instance update; rerunning the release does not reset them.
+
+## Publish a finished book
+
+Keep generation and studio databases local. After generating, reviewing and
+validating the desired book, explicitly publish its completed package:
+
+```sh
+python3 deploy/gcp/manage.py publish artifacts/la-luz-del-faro-v1.bookpack
+```
+
+The command snapshots the package, verifies its contents and narration evidence,
+uploads immutable private package/manifest objects, then executes a publication
+job. The job verifies package size, SHA-256 and internal contents again before
+updating the catalog transactionally. Retrying the same publication is safe.
+Changed content at an already published version, or a version downgrade, is
+rejected. Existing ownership remains bound to the book ID across versions.
+
+Use `--upload-only` to stage a private package without changing the catalog.
+Repeating the command after deployment reuses matching immutable objects.
+Aborted uploads leave no catalog entry; never replace or remove an object that
+is referenced by a published book.
+
+## Play Console and Android
+
+For paid books, grant the attached `faro-api` and `faro-jobs` service accounts
+appropriate access to this app's purchases in Play Console. Configure the app's
+real-time developer notifications topic as
+`projects/YOUR_PROJECT_ID/topics/play-purchases`. The deployment grants the
+Google Play notification publisher access to that topic. Product IDs, testing
+track, license testers, upload/app signing and live purchase verification remain
+Play Console tasks. The first book's product ID is `book_la_luz_del_faro`.
+
+Use **Narrivoy** as the public app name and `branding/narrivoy/icon-512.png` for the Play Store listing icon. The store artwork has no baked-in rounded mask. `icon-1024.png` is prepared for a future App Store listing; there is no iOS target in this workspace. These store listings and the Google OAuth consent screen have not been submitted or configured by this preparation.
+
+Build production Android with the deployed HTTPS URL and the same web client ID:
+
+```sh
+cd android
+./gradlew :app:assembleProductionRelease \
+  -PBACKEND_URL=https://YOUR_SERVICE_URL \
+  -PGOOGLE_WEB_CLIENT_ID=YOUR_WEB_CLIENT_ID.apps.googleusercontent.com
+```
+
+## Verification and recovery
+
+```sh
+npm run typecheck
+npm run build
+npm test
+# Start a disposable PostgreSQL instance, then use its explicit URL:
+TEST_DATABASE_URL=postgres://books:books@127.0.0.1:55433/books npm run test:db
+TEST_GCP_ACCOUNT=YOUR_PERSONAL_GOOGLE_ACCOUNT \
+  TEST_PACKAGE_BUCKET=YOUR_PRIVATE_PACKAGE_BUCKET npm run test:storage
+npm run book:validate
+node --import tsx tests/acceptance.ts
+python3 deploy/gcp/manage.py status
+```
+
+Unit tests cover API/studio separation and the local package adapter. PostgreSQL
+integration covers publication retries/versioning, concurrent free claims,
+purchase/refund handling, families, access gates and streaming ranges. The live
+GCS test writes a small unique temporary object, verifies range reads and reads
+of a pinned older object version, then deletes the test versions. Package
+acceptance validates the supplied Spanish, English and Russian book.
+
+After deployment, check `/health`, `/catalog?language=en`, anonymous download
+rejection, and `/admin/` returning 404. Exercise actual Google sign-in on a signed
+Android build, then complete a test purchase/refund with a Play license tester.
+Local provider tests and private bucket tests do not establish live OAuth or
+Play billing readiness. The Cloud SQL and Cloud Run deployment stage cannot be
+verified end to end until those resources are deployed.
+
+Cloud Run revisions retain image digests for application rollback. Keep the
+previous digest before a release. Restore Cloud SQL from its backups or
+point-in-time recovery when data rollback is needed. Private packages are
+immutable and the bucket has object versioning; keep them alongside the
+corresponding database catalog state. Local authoring inputs, checkpoints,
+pronunciation overrides and generation credentials need their own PC backups.
