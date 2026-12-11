@@ -22,7 +22,7 @@ def main():
               'repository': os.environ['GCP_ARTIFACT_REPOSITORY'], 'android_package': 'com.bluegrain.books'}
     path = Path(os.environ['NARRIVOY_DEPLOY_CONFIG'])
     # The file contains identifiers, never a key or a database credential.
-    with path.open('w', opener=lambda name, flags: os.open(name, flags, 0o600)) as stream:
+    with open(path, 'w', opener=lambda name, flags: os.open(name, flags, 0o600)) as stream:
         json.dump(config, stream)
 
 

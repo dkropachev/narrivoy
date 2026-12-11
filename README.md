@@ -30,7 +30,7 @@ GitHub Actions runs type checks, unit/database tests, deployment recovery tests,
 - [Installable Narrivoy demo APK](https://github.com/dkropachev/narrivoy/releases/download/v0.1.0/narrivoy-demo.apk): current name and icon, complete book bundled, with no account or API credential needed for offline reading.
 - [Finished book package](https://github.com/dkropachev/narrivoy/releases/download/v0.1.0/la-luz-del-faro-v1.bookpack): Spanish original, English and Russian editions, narrated audio, contextual explanations, aligned words and six animated scenes.
 - [Original verification report](artifacts/verification/report.json), [current Android preview](artifacts/verification/narrivoy/android-library.png), and [current studio preview](artifacts/verification/narrivoy/studio-desktop.png).
-- [Narrivoy source archive](https://github.com/dkropachev/narrivoy/releases/download/v0.1.0/narrivoy-source.zip): current Android, backend API, separate local generation code/skills, approved branding, finished content and deployment preparation; excludes credentials and build caches.
+- [Current source archive](https://github.com/dkropachev/narrivoy/archive/refs/heads/main.zip): Android, backend API, separate local generation code/skills, approved branding, finished content and deployment preparation; excludes credentials and build caches. The release also contains its matching source snapshot.
 
 Install with `adb install -r artifacts/narrivoy-demo.apk`, or transfer the APK to an Android 8+ device. The demo is signed with a development certificate. Production Google identity, Play products/service-account/PubSub configuration, public HTTPS hosting and release signing remain deployment prerequisites; live billing has not been verified.
 

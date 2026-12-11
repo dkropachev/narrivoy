@@ -1,6 +1,7 @@
 """Exercise production failure boundaries without Google credentials or writes."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -10,6 +11,43 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location('deploy_manage', Path(__file__).resolve().parents[1] / 'deploy/gcp/manage.py')
 deploy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(deploy)
+
+writer_spec = importlib.util.spec_from_file_location('production_config', Path(__file__).resolve().parents[1] / '.github/scripts/configure-production.py')
+writer = importlib.util.module_from_spec(writer_spec)
+writer_spec.loader.exec_module(writer)
+
+
+class ConfigurationTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.path = Path(self.directory.name) / 'production.json'
+        self.env = {'GCP_PROJECT_ID': 'example-project', 'GCP_REGION': 'us-east1',
+                    'GCP_API_SERVICE': 'faro-api', 'GCP_SQL_INSTANCE': 'faro-postgres',
+                    'GCP_PACKAGE_BUCKET': 'example-packages', 'GCP_ARTIFACT_REPOSITORY': 'backend',
+                    'GCP_SERVICE_ACCOUNT': 'ci@example-project.iam.gserviceaccount.com',
+                    'GCP_WORKLOAD_IDENTITY_PROVIDER': 'projects/123456/locations/global/workloadIdentityPools/github/providers/prod',
+                    'NARRIVOY_DEPLOY_CONFIG': str(self.path)}
+
+    def test_ci_config_can_be_loaded_without_personal_owner_or_billing_details(self):
+        with patch.dict(os.environ, self.env, clear=True):
+            writer.main()
+            deploy.configure()
+        self.assertEqual(deploy.CONFIG['account'], self.env['GCP_SERVICE_ACCOUNT'])
+        self.assertNotIn('billing_account', deploy.CONFIG)
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+
+    def test_missing_variable_does_not_write_partial_config(self):
+        self.env.pop('GCP_SERVICE_ACCOUNT')
+        with patch.dict(os.environ, self.env, clear=True), self.assertRaisesRegex(SystemExit, 'GCP_SERVICE_ACCOUNT'):
+            writer.main()
+        self.assertFalse(self.path.exists())
+
+    def test_invalid_provider_does_not_write_config(self):
+        self.env['GCP_WORKLOAD_IDENTITY_PROVIDER'] = 'invalid'
+        with patch.dict(os.environ, self.env, clear=True), self.assertRaisesRegex(SystemExit, 'Invalid workload'):
+            writer.main()
+        self.assertFalse(self.path.exists())
 
 
 class ReleaseTests(unittest.TestCase):
