@@ -56,7 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
    }
    if(state.opened==null)Text(stringResource(R.string.open_book_first),style=MaterialTheme.typography.bodyMedium)
    else{
-    NarratorPicker(model,state)
+    NarrationPicker(model,state)
     SettingSwitch(stringResource(R.string.narration_enabled),state.settings.narration){model.settings(state.settings.copy(narration=it))}
     SettingSwitch(stringResource(R.string.follow_words),state.settings.autoScroll){model.settings(state.settings.copy(autoScroll=it))}
    }
@@ -64,15 +64,15 @@ import androidx.compose.ui.text.style.TextOverflow
  }
 }
 
-@Composable private fun NarratorPicker(model:ReaderModel,state:ReaderUi){
+@Composable private fun NarrationPicker(model:ReaderModel,state:ReaderUi){
  val base=state.opened?.book?.editions?.get(state.settings.language)?:return
  if(base.narrations.isEmpty())return
  var expanded by remember{mutableStateOf(false)}
- val original=base.narrator?:stringResource(R.string.original_narrator)
+ val original=base.narrator?:stringResource(R.string.original_narration)
  val selected=base.narrations.find{it.id==state.narrationId}?.title?:original
  Box(Modifier.fillMaxWidth()){
   TextButton(onClick={expanded=true},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("narrator-picker"),contentPadding=PaddingValues(horizontal=0.dp)){
-   Text(stringResource(R.string.narrator),color=Ink,modifier=Modifier.padding(end=16.dp),style=MaterialTheme.typography.bodyMedium)
+   Text(stringResource(R.string.narration),color=Ink,modifier=Modifier.padding(end=16.dp),style=MaterialTheme.typography.bodyMedium)
    Text(selected,modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelLarge)
    Canvas(Modifier.padding(start=8.dp).size(16.dp)){
     drawLine(Sea,Offset(size.width*.2f,size.height*.4f),Offset(size.width*.5f,size.height*.7f),2.dp.toPx(),StrokeCap.Round)

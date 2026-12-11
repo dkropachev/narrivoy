@@ -102,6 +102,5 @@
   <item quantity="one">Usa %1$d crédito para quedarte con este libro en tu biblioteca.</item>
   <item quantity="other">Usa %1$d créditos para quedarte con este libro en tu biblioteca.</item>
  </plurals>
- <string name="narrator">Narrador</string>
- <string name="original_narrator">Narración original</string>
+ <string name="original_narration">Narración original</string>
 </resources>

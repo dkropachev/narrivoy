@@ -103,6 +103,5 @@
   <item quantity="one">Spend %1$d credit to keep this book in your library.</item>
   <item quantity="other">Spend %1$d credits to keep this book in your library.</item>
  </plurals>
- <string name="narrator">Narrator</string>
- <string name="original_narrator">Original narration</string>
+ <string name="original_narration">Original narration</string>
 </resources>

@@ -10,7 +10,7 @@
  <string name="explanation_language">Объяснения слов</string>
  <string name="language_help">Язык приложения меняет меню и элементы управления. Языки чтения и объяснений выбираются отдельно.</string>
  <string name="reduced_motion">Уменьшить движение</string>
- <string name="narration">Озвучивание</string>
+ <string name="narration">Озвучка</string>
  <string name="narration_enabled">Читать с озвучиванием</string>
  <string name="follow_words">Следить за произносимыми словами</string>
  <string name="narration_speed">Скорость озвучивания</string>
@@ -106,6 +106,5 @@
   <item quantity="many">Потратьте %1$d кредитов, чтобы оставить книгу в своей библиотеке.</item>
   <item quantity="other">Потратьте %1$d кредита, чтобы оставить книгу в своей библиотеке.</item>
  </plurals>
- <string name="narrator">Рассказчик</string>
- <string name="original_narrator">Исходная озвучка</string>
+ <string name="original_narration">Исходная озвучка</string>
 </resources>

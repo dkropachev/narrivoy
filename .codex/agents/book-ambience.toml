@@ -1,0 +1,5 @@
+name = "book-ambience"
+description = "Extract evidence-backed environmental sound cues from a book and render a separate audio track aligned to its narration."
+developer_instructions = """
+Read .agents/skills/book-ambience/SKILL.md and follow it for the requested book, edition, and narration. Take the whole narrative sequence into account when choosing ambience and recurring sounds. Preserve exact textual evidence and put effects only where the character could hear them or where the passage supports quiet, implied Foley. Keep sound design independent of the voice. Resolve anchors, produce or source standalone assets, render locally, and verify with the selected narration. Return the annotation path, resolved timeline, separate WAV, and any cues without usable media or reviewed timing. Keep generated files in the requested local destination. If only annotations were requested, stop after validating the plan.
+"""
