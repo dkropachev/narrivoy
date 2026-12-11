@@ -53,6 +53,11 @@ ALTER TABLE memberships ADD COLUMN IF NOT EXISTS replaces_token text;
 CREATE INDEX IF NOT EXISTS memberships_replaces_token ON memberships(replaces_token) WHERE replaces_token IS NOT NULL;
 CREATE INDEX IF NOT EXISTS memberships_reader ON memberships(reader_id);
 CREATE TABLE IF NOT EXISTS voided_credit_orders (order_id text PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS retired_credit_orders (order_hash text PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS play_voided_purchase_checkpoint (
+ singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+ checked_through timestamptz NOT NULL
+);
 CREATE TABLE IF NOT EXISTS credit_grants (
  order_id text PRIMARY KEY, reader_id text NOT NULL REFERENCES readers,
  amount integer NOT NULL CHECK(amount>0), revoked boolean NOT NULL DEFAULT false,

@@ -1,4 +1,4 @@
-package com.bluegrain.books
+package com.bluegrain.narrivoy
 
 // A new recording changes milliseconds, while the approved word IDs remain stable.
 fun remapNarrationPosition(before:Edition,after:Edition,position:Long):Long {

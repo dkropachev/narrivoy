@@ -40,8 +40,9 @@ export async function grantCredits(reader:string, order:string, amount:number) {
  await transaction(async db => {
   await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,1))', [order]);
   await lockWallet(db, reader);
-  const voided = await db.query('SELECT 1 FROM voided_credit_orders WHERE order_id=$1', [order]);
-  if (!voided.rowCount) {
+  const unavailable = await db.query(`SELECT 1 FROM voided_credit_orders WHERE order_id=$1
+   UNION ALL SELECT 1 FROM retired_credit_orders WHERE order_hash=encode(sha256(convert_to($1,'UTF8')),'hex')`, [order]);
+  if (!unavailable.rowCount) {
    await db.query('INSERT INTO credit_grants(order_id,reader_id,amount) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [order,reader,amount]);
   }
  });

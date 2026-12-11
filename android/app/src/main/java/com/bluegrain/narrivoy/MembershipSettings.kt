@@ -1,4 +1,4 @@
-package com.bluegrain.books
+package com.bluegrain.narrivoy
 
 import android.content.ActivityNotFoundException
 import android.content.Context

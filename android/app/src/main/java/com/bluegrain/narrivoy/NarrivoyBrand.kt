@@ -1,4 +1,4 @@
-package com.bluegrain.books
+package com.bluegrain.narrivoy
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement

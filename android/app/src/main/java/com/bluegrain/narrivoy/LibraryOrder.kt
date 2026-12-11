@@ -1,4 +1,4 @@
-package com.bluegrain.books
+package com.bluegrain.narrivoy
 
 data class LibraryProgress(val reading:Boolean,val lastOpened:Long)
 

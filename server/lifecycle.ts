@@ -1,8 +1,7 @@
 import type {FastifyInstance} from 'fastify';
 import {pool} from './db.js';
 import {GooglePlay} from './google.js';
-import {reconcile} from './ownership.js';
-import {reconcileCommerce} from './commerce.js';
+import {reconcilePlay} from './play-reconciliation.js';
 
 export async function startServer(app:FastifyInstance,backgroundReconciliation=false){
  await pool.query('SELECT 1');
@@ -13,9 +12,9 @@ export async function startServer(app:FastifyInstance,backgroundReconciliation=f
   if(reconciling)return;
   reconciling=true;
   try{
-   const play=new GooglePlay();
-   const results=await Promise.allSettled([reconcile(play),reconcileCommerce(play)]);
-   if(results.some(result=>result.status==='rejected'))console.error('Play reconciliation failed; will retry');
+   await reconcilePlay(new GooglePlay());
+  }catch(error){
+   console.error(error instanceof Error ? error.message : 'Play reconciliation failed');
   }finally{reconciling=false;}
  },10*60*1000):undefined;
  interval?.unref();

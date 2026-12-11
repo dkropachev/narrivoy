@@ -20,6 +20,26 @@ test('reader API omits studio files, editing and generation routes',async()=>{
  }finally{await app.close();}
 });
 
+test('the Google sign-in page allows provider styles and keeps scripts restricted',async()=>{
+ const previous=process.env.GOOGLE_CLIENT_ID;
+ process.env.GOOGLE_CLIENT_ID='test.apps.googleusercontent.com';
+ const app=createApp();
+ try{
+  const response=await app.inject({url:'/account-deletion'});
+  assert.equal(response.statusCode,200);
+  const policy=String(response.headers['content-security-policy']);
+  assert.match(policy,/style-src 'unsafe-inline' https:\/\/accounts.google.com\/gsi\/style/);
+  assert.match(policy,/img-src data:/);
+  assert.match(policy,/script-src 'nonce-[^']+' https:\/\/accounts.google.com\/gsi\/client/);
+  const privacy=await app.inject({url:'/privacy'});
+  assert.doesNotMatch(String(privacy.headers['content-security-policy']),/unsafe-inline|accounts.google.com/);
+ }finally{
+  if(previous===undefined)delete process.env.GOOGLE_CLIENT_ID;
+  else process.env.GOOGLE_CLIENT_ID=previous;
+  await app.close();
+ }
+});
+
 test('local package adapter streams the requested range and rejects paths outside its root',async()=>{
  const directory=await mkdtemp(join(tmpdir(),'faro-store-'));
  try{

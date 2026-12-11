@@ -5,8 +5,7 @@
 !tsconfig.json
 !tsconfig.build.json
 !server/
-!server/**
+!server/*.ts
+!server/schema.sql
 !shared/
-!shared/**
-server/.agents/
-server/AGENTS.md
+!shared/*.ts

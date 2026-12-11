@@ -103,4 +103,9 @@
   <item quantity="one">Spend %1$d credit to keep this book in your library.</item>
   <item quantity="other">Spend %1$d credits to keep this book in your library.</item>
  </plurals>
+ <string name="delete_account">Delete account</string>
+ <string name="delete_account_confirm">Permanently delete your Narrivoy account, credits, library access and family data? If you own a family, its members will lose shared access. Manage any active subscription separately in Google Play.</string>
+ <string name="account_deleted">Your Narrivoy account was deleted.</string>
+ <string name="privacy_policy">Privacy Policy</string>
+ <string name="google_account_unavailable">Add a Google account to this device to sign in to Narrivoy.</string>
 </resources>

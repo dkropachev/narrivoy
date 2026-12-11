@@ -161,13 +161,7 @@ def password_secret():
     return name, version
 
 
-def deploy(client_id):
-    if not re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com', client_id or ''):
-        raise RuntimeError('Supply --google-client-id with the Google OAuth web client ID')
-    prepared = json.loads(IMAGE_FILE.read_text())
-    if prepared['source_sha256'] != source_hash():
-        raise RuntimeError('Backend inputs changed; run the image stage again')
-    pinned = prepared['image']
+def database():
     sql = CONFIG['sql_instance']
     ensure_listed(['sql', 'instances', 'list'], 'name', sql,
                   ['sql', 'instances', 'create', sql, '--database-version=POSTGRES_17',
@@ -182,11 +176,39 @@ def deploy(client_id):
                   ['sql', 'databases', 'create', 'books', '--instance=' + sql])
     if not any(user['name'] == 'books' for user in query('sql', 'users', 'list', '--instance=' + sql)):
         password = gc('secrets', 'versions', 'access', version, '--secret=' + secret_name, capture=True)
-        with tempfile.TemporaryDirectory(prefix='faro-sql-') as directory:
-            flags = Path(directory) / 'user.json'
-            flags.write_text(json.dumps({'password': password})); flags.chmod(0o600)
-            gc('sql', 'users', 'create', 'books', '--instance=' + sql, '--flags-file=' + str(flags))
-    connection = f'{PROJECT}:{REGION}:{sql}'
+        create_database_user(sql, password)
+    print('Cloud SQL database ready in', PROJECT)
+    return secret_name, version
+
+
+def create_database_user(instance, password):
+    project_path = urllib.parse.quote(PROJECT, safe='')
+    instance_path = urllib.parse.quote(instance, safe='')
+    token = gc('auth', 'print-access-token', capture=True)
+    request = urllib.request.Request(
+        f'https://sqladmin.googleapis.com/v1/projects/{project_path}/instances/{instance_path}/users',
+        method='POST', data=json.dumps({'name': 'books', 'password': password}).encode(),
+        headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            operation = json.load(response)
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f'Cloud SQL user creation returned HTTP {error.code}') from None
+    gc('sql', 'operations', 'wait', operation['name'])
+
+
+def deploy(client_id):
+    if not re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com', client_id or ''):
+        raise RuntimeError('Supply --google-client-id with the Google OAuth web client ID')
+    privacy_contact = CONFIG.get('privacy_contact_email', '')
+    if not valid_privacy_contact(privacy_contact):
+        raise RuntimeError('Set privacy_contact_email in the private deployment config to a public support inbox')
+    prepared = json.loads(IMAGE_FILE.read_text())
+    if prepared['source_sha256'] != source_hash():
+        raise RuntimeError('Backend inputs changed; run the image stage again')
+    pinned = prepared['image']
+    secret_name, version = database()
+    connection = f'{PROJECT}:{REGION}:{CONFIG["sql_instance"]}'
     env = f'INSTANCE_CONNECTION_NAME={connection},DB_USER=books,DB_NAME=books,PACKAGE_BUCKET={CONFIG["bucket"]},ANDROID_PACKAGE={CONFIG["android_package"]}'
     secrets_flag = f'DB_PASSWORD={secret_name}:{version}'
     for name, command in [('faro-migrate', 'migrate'), ('faro-publish', 'publish'), ('faro-reconcile', 'reconcile')]:
@@ -199,7 +221,8 @@ def deploy(client_id):
            '--tasks=1', '--parallelism=1', '--max-retries=1', '--task-timeout=1800s')
     gc('run', 'jobs', 'execute', 'faro-migrate', '--region=' + REGION, '--wait')
     gc('run', 'deploy', CONFIG['service'], '--region=' + REGION, '--image=' + pinned,
-       '--service-account=' + email('faro-api'), '--set-env-vars=' + env + ',GOOGLE_CLIENT_ID=' + client_id,
+       '--service-account=' + email('faro-api'),
+       '--set-env-vars=' + env + ',GOOGLE_CLIENT_ID=' + client_id + ',PRIVACY_CONTACT_EMAIL=' + privacy_contact,
        '--set-secrets=' + secrets_flag, '--set-cloudsql-instances=' + connection,
        '--execution-environment=gen2', '--port=8080', '--cpu=1', '--memory=512Mi',
        '--min=0', '--max=3', '--concurrency=20', '--timeout=300s', '--allow-unauthenticated')
@@ -236,6 +259,10 @@ def deploy(client_id):
     print('Configure the OAuth Android client and Play Console before testing purchases.')
 
 
+def valid_privacy_contact(contact):
+    return re.fullmatch(r'[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+', contact)
+
+
 def release_preflight():
     try:
         service = query('run', 'services', 'describe', CONFIG['service'], '--region=' + REGION)
@@ -244,10 +271,12 @@ def release_preflight():
     except subprocess.CalledProcessError as error:
         raise RuntimeError('Production infrastructure is unavailable. Finish Google OAuth setup and run the initial manage.py deploy with the project owner before automated releases.') from error
     containers = service['spec']['template']['spec']['containers']
-    client_id = next((item.get('value', '') for item in containers[0].get('env', [])
-                      if item['name'] == 'GOOGLE_CLIENT_ID'), '')
+    settings = {item['name']: item.get('value', '') for item in containers[0].get('env', [])}
+    client_id = settings.get('GOOGLE_CLIENT_ID', '')
     if not re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com', client_id):
         raise RuntimeError('The production service has no valid Google OAuth web client ID')
+    if not valid_privacy_contact(settings.get('PRIVACY_CONTACT_EMAIL', '')):
+        raise RuntimeError('The production service has no valid PRIVACY_CONTACT_EMAIL')
     return service
 
 
@@ -255,7 +284,8 @@ def smoke(url, attempts=6):
     import time
     if not re.fullmatch(r'https://[A-Za-z0-9.-]+', url):
         raise RuntimeError('Expected the deployed HTTPS service origin')
-    checks = [('/health', 200), ('/catalog?language=en', 200), ('/me', 401),
+    checks = [('/health', 200), ('/catalog?language=en', 200), ('/privacy', 200),
+              ('/account-deletion', 200), ('/me', 401),
               ('/books/deployment-probe/package', 401), ('/admin/', 404)]
     for attempt in range(attempts):
         try:
@@ -284,9 +314,11 @@ def release():
     registry = f'{REGION}-docker.pkg.dev/{PROJECT}/{CONFIG["repository"]}/api@sha256:'
     if not pinned.startswith(registry) or not re.fullmatch(r'[a-f0-9]{64}', pinned[len(registry):]):
         raise RuntimeError('Prepared image must use the configured registry and an immutable digest')
-    previous = service.get('status', {}).get('latestReadyRevisionName')
+    previous_traffic = service['status'].get('traffic', [])
+    previous = ','.join(f'{target["revisionName"]}={target["percent"]}'
+                        for target in previous_traffic if target.get('percent', 0) > 0)
     if not previous:
-        raise RuntimeError('Production has no ready revision to retain for recovery')
+        raise RuntimeError('Production has no serving revision to retain for recovery')
     # Move only the migration job before migration succeeds. Other jobs keep the
     # old image until the service passes its release checks.
     gc('run', 'jobs', 'update', 'faro-migrate', '--region=' + REGION, '--image=' + pinned)
@@ -294,7 +326,13 @@ def release():
     gc('run', 'services', 'update', CONFIG['service'], '--region=' + REGION,
        '--image=' + pinned, '--no-traffic')
     updated = query('run', 'services', 'describe', CONFIG['service'], '--region=' + REGION)
-    revision = updated['status']['latestReadyRevisionName']
+    # Cloud Run can still report the serving revision as latestReady after a no-traffic deploy.
+    revision = updated['status']['latestCreatedRevisionName']
+    candidate = query('run', 'revisions', 'describe', revision, '--region=' + REGION)
+    ready = any(condition['type'] == 'Ready' and condition['status'] == 'True'
+                for condition in candidate['status'].get('conditions', []))
+    if not ready or candidate['spec']['containers'][0]['image'] != pinned:
+        raise RuntimeError('The new Cloud Run revision is not ready with the prepared image')
     url = updated['status']['url']
     try:
         gc('run', 'services', 'update-traffic', CONFIG['service'], '--region=' + REGION,
@@ -302,7 +340,7 @@ def release():
         smoke(url)
     except (RuntimeError, subprocess.CalledProcessError, urllib.error.URLError, TimeoutError):
         gc('run', 'services', 'update-traffic', CONFIG['service'], '--region=' + REGION,
-           '--to-revisions=' + previous + '=100')
+           '--to-revisions=' + previous)
         raise
     for job in ['faro-publish', 'faro-reconcile']:
         gc('run', 'jobs', 'update', job, '--region=' + REGION, '--image=' + pinned)
@@ -310,7 +348,7 @@ def release():
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
         with Path(summary).open('a') as stream:
-            stream.write(f'### Production release\n\nAPI: {url}\n\nRevision: `{revision}`\n\nImage: `{pinned}`\n\nPrevious revision: `{previous}`\n')
+            stream.write(f'### Production release\n\nAPI: {url}\n\nRevision: `{revision}`\n\nImage: `{pinned}`\n\nPrevious traffic: `{previous}`\n')
 
 
 def upload_immutable(path, object_name, content_type, checksum):
@@ -368,6 +406,7 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     for command in ['prepare', 'image', 'status', 'release-preflight', 'release']:
         sub.add_parser(command)
+    sub.add_parser('database', help='Create the paid database and its runtime secret without deploying the API')
     release = sub.add_parser('deploy', help='Create the paid database and deploy the prepared API')
     release.add_argument('--google-client-id', required=True)
     publication = sub.add_parser('publish', help='Validate/upload a completed book and update the deployed catalog')

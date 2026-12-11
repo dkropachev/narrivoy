@@ -106,7 +106,7 @@ The demo build requires the finished `artifacts/la-luz-del-faro-v1.bookpack` and
   -PGOOGLE_WEB_CLIENT_ID=your-web-client.apps.googleusercontent.com
 ```
 
-Production release output is unsigned until signed with your Play app signing/upload configuration. Configure Google sign-in for the Android application ID `com.bluegrain.books` and the upload/app-signing certificates. Use the web OAuth client ID as the backend token audience and Android `GOOGLE_WEB_CLIENT_ID`.
+Production release output is unsigned until signed with your Play app signing/upload configuration. Configure Google sign-in for the Android application ID `com.bluegrain.narrivoy` and the upload/app-signing certificates. Use the web OAuth client ID as the backend token audience and Android `GOOGLE_WEB_CLIENT_ID`.
 
 Pull inward from either side edge to open the full-screen bookshop, family, and preferences area. A compact 55 dp strip keeps Listen/Pause, seeking, and speed available while reading; pull up from the bottom edge for narration and follow-word options. The reader has no top app bar and stays in portrait on phones. UI language (English, Spanish, or Russian) is independent of reading and explanation languages. The installed book is shown from local storage immediately; the bundled package is installed again only when its content hash changes.
 
@@ -120,7 +120,9 @@ Set `GOOGLE_CLIENT_ID`, `ANDROID_PACKAGE`, and `GOOGLE_APPLICATION_CREDENTIALS` 
 
 Reader identity is the verified Google ID-token subject. Registration adds two starter credits once. Existing accounts keep their previous allowance of up to three permanent free claims. Claims are independent of editions. Purchases are verified server-side against Google Play and bound to the app's obfuscated reader ID. Pending purchases grant nothing. Purchased rows are committed before acknowledgement; unacknowledged rows are retried by reconciliation. Restoration reuses the purchase token. Refunds that revoke a direct purchase preserve any permanent free claim.
 
-Configure authenticated Pub/Sub push to `/play/notifications`, with `PUBSUB_AUDIENCE` and `PUBSUB_SERVICE_EMAIL`. The handler verifies Google OIDC identity and package name, deduplicates message IDs, then reconciles authoritative Play state. Voided-purchase notifications revoke a known token immediately. Reconciliation also runs every ten minutes and on `/me/ownership`. Google service outages fail closed for verification and preserve the last offline cache until a successful reconciliation. A refunded book already installed offline is withdrawn when the app next successfully reconciles.
+Interactive sign-in registers a reader through `POST /me`. Background sign-in uses `GET /me` for an existing account. Readers can delete their account from Preferences or the backend's `/account-deletion` page. The public `/privacy` page describes what is collected and retained.
+
+Configure authenticated Pub/Sub push to `/play/notifications`, with `PUBSUB_AUDIENCE` and `PUBSUB_SERVICE_EMAIL`. The handler verifies Google OIDC identity and package name, deduplicates message IDs, then reconciles authoritative Play state. Voided-purchase notifications revoke a known token immediately. The ten-minute job checks pending payments, active subscriptions and Play's voided orders to recover missed notifications. Ownership reads also reconcile direct book purchases. Google service outages fail closed for verification and preserve the last offline cache until a successful reconciliation. A refunded book already installed offline is withdrawn when the app next successfully reconciles.
 
 ### Credit packs and membership
 
@@ -139,6 +141,26 @@ Open **Membership** from Shop or Preferences to see your plan. Changes between p
 4. Give the service account the Play Console permissions to view financial data and orders and to manage orders and subscriptions. Configure real-time developer notifications for subscriptions and one-time products on the existing `/play/notifications` Pub/Sub push endpoint. Release to a Play testing track and use license testers to check checkout, renewal, switching in both directions, cancellation, restoration, and refunds. [Billing API setup](https://developers.google.com/android-publisher/getting_started) · [Real-time notifications](https://developer.android.com/google/play/billing/rtdn-reference)
 
 Published books default to one credit and inclusion in the member catalog. Set `books.credit_price` and `books.membership_included` to change those terms for a title. Existing free claims and direct book receipts are still recognized. The credit ledger records a purpose and reference for each debit, so a future custom-book job can use the same balance.
+
+## Build the Play release
+
+Set `BACKEND_URL` to the deployed HTTPS API origin and `GOOGLE_WEB_CLIENT_ID`
+to the Google OAuth web client ID. Supply the upload key through
+`ANDROID_UPLOAD_KEYSTORE`, `ANDROID_UPLOAD_KEY_ALIAS`,
+`ANDROID_UPLOAD_STORE_PASSWORD` and `ANDROID_UPLOAD_KEY_PASSWORD` in the
+environment. Keep the keystore and passwords outside the repository.
+
+```sh
+android/gradlew -p android :app:bundleProductionRelease
+jarsigner -verify android/app/build/outputs/bundle/productionRelease/app-production-release.aab
+```
+
+The GitHub checks build an unsigned production bundle with test configuration.
+Use the signed bundle with the real configuration for Play's internal testing
+track. On Play-distributed builds, verify sign-in with the app signing
+certificate, check downloads and account deletion, and run the license tester
+purchase and refund flows. The [backend deployment guide](deploy/gcp/README.md)
+covers the public links and cloud setup.
 
 ## Verify
 

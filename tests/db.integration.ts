@@ -90,6 +90,7 @@ test('PostgreSQL ownership and HTTP integration',async t=>{
    const owner=prefix+'-http-owner',member=prefix+'-http-member';
    const request=(who:string,url:string,payload?:object)=>app.inject({method:payload?'POST':'GET',url,headers:{authorization:'Bearer '+who},payload});
    await existingReader(owner);
+   await existingReader(member);
    assert.equal((await app.inject({url:'/me/family'})).statusCode,401);
    const created=await request(owner,'/me/family',{name:'Our books',displayName:'Owner'});
    assert.equal(created.statusCode,200);assert.equal(created.json().family.isOwner,true);
@@ -155,6 +156,7 @@ test('PostgreSQL ownership and HTTP integration',async t=>{
    const book=books[7], memberBook=books[6];
    try{
     await existingReader(customer);
+    await ensureReader(prefix+'-wallet-other');
     await writeFile(join(dir,'test.bookpack'),'0123456789');
     await pool.query('UPDATE books SET credit_price=6 WHERE id=ANY($1)',[[book,memberBook]]);
     await pool.query("UPDATE books SET package_path='test.bookpack',package_sha256=$2,package_size=10 WHERE id=$1",[memberBook,'a'.repeat(64)]);
@@ -219,7 +221,7 @@ test('PostgreSQL ownership and HTTP integration',async t=>{
    }});
    const request=(url:string,payload?:object,who=customer)=>readerApp.inject({method:payload?'POST':'GET',url,headers:{authorization:'Bearer '+who},payload});
    try{
-    const signIns=await Promise.all(Array.from({length:8},()=>request('/me')));
+    const signIns=await Promise.all(Array.from({length:8},()=>request('/me',{})));
     for(const result of signIns){assert.equal(result.statusCode,200);assert.equal(result.json().freeRemaining,0);}
     const wallet=(await request('/me/wallet')).json();
     assert.equal(wallet.balance,2);
@@ -227,7 +229,7 @@ test('PostgreSQL ownership and HTTP integration',async t=>{
     assert.deepEqual(wallet.memberships.map((product:{credits:number})=>product.credits),[2,8]);
     assert.equal((await request(`/books/${books[0]}/claim`,{})).statusCode,402);
     assert.equal((await request(`/books/${books[0]}/redeem`,{creditPrice:1})).json().balance,1);
-    await request('/me');
+    await request('/me',{});
     assert.equal((await request('/me/wallet')).json().balance,1);
 
     await existingReader(prior);
@@ -293,6 +295,7 @@ test('PostgreSQL ownership and HTTP integration',async t=>{
     return response.json();
    };
    try{
+    await request('/me',{});
     const originalWallet=await wallet(original);
     assert.equal(originalWallet.balance,4);
     assert.deepEqual(originalWallet.currentMembership,{productId:small,credits:2,status:'active',nextCredits:null});
@@ -335,8 +338,75 @@ test('PostgreSQL ownership and HTTP integration',async t=>{
    }finally{await readerApp.close();}
   });
 
+  await t.test('account deletion erases account data and never reissues prior credit grants',async()=>{
+   const {grantCredits,creditBalance}=await import('../server/wallet.js');
+   const owner=prefix+'-delete-owner',member=prefix+'-delete-member',order=prefix+'-delete-order';
+   const request=(id:string,method:'GET'|'POST'|'DELETE',url='/me',payload?:object)=>
+    app.inject({method,url,headers:{authorization:'Bearer '+id},payload});
+   assert.equal((await app.inject({method:'DELETE',url:'/me'})).statusCode,401);
+   assert.equal((await request(owner,'GET')).statusCode,404);
+   assert.equal((await request(owner,'POST')).statusCode,200);
+   await grantCredits(owner,order,8);
+   assert.equal((await request(owner,'POST',`/books/${books[0]}/redeem`,{creditPrice:1})).statusCode,200);
+   assert.equal((await request(owner,'POST','/me/family',{name:'Readers',displayName:'Owner'})).statusCode,200);
+   await request(member,'POST');
+   const invitation=(await request(owner,'POST','/me/family/invitations',{})).json();
+   assert.equal((await request(member,'POST','/me/family/join',{code:invitation.code,displayName:'Member'})).statusCode,200);
+   assert.equal((await request(member,'DELETE')).statusCode,204);
+   assert.equal((await request(owner,'GET','/me/family')).json().family.members.length,1);
+   await request(member,'POST');
+   assert.equal((await request(member,'POST','/me/family/join',{code:invitation.code,displayName:'Member'})).statusCode,400);
+   const results=await Promise.all([request(owner,'DELETE'),request(owner,'DELETE')]);
+   for(const result of results)assert.equal(result.statusCode,204,result.body);
+   assert.equal((await request(owner,'GET','/me/wallet')).statusCode,404);
+   assert.equal((await request(owner,'GET')).statusCode,404);
+   assert.equal((await request(member,'GET','/me/family')).json().family,null);
+   assert.equal(await owned(owner,books[0]),false);
+   assert.equal((await request(owner,'POST')).statusCode,200);
+   await grantCredits(owner,order,8);
+   assert.equal(await creditBalance(owner),0);
+   assert.equal(await creditBalance(member),0);
+  });
+
+  await t.test('a missed Play refund reverses settled credits and a failed page is retried',async()=>{
+   const {reconcileVoidedPurchases}=await import('../server/play-reconciliation.js');
+   const {grantCredits,creditBalance}=await import('../server/wallet.js');
+   const {redeemBook}=await import('../server/commerce.js');
+   const customer=prefix+'-refund',order=prefix+'-voided',legacyOrder=prefix+'-legacy-voided',legacyToken=prefix+'-legacy-token';
+   const purchaseToken=prefix+'-settled-token';
+   const checkpoint=await pool.query('SELECT checked_through FROM play_voided_purchase_checkpoint WHERE singleton');
+   await existingReader(customer);
+   await pool.query('INSERT INTO credit_pack_purchases(token,reader_id,settled) VALUES($1,$2,true)',[purchaseToken,customer]);
+   await pool.query("INSERT INTO purchases(token,reader_id,book_id,state) VALUES($1,$2,$3,'purchased')",[legacyToken,customer,books[1]]);
+   await grantCredits(customer,order,8);
+   await redeemBook(customer,books[0],1);
+   assert.equal(await creditBalance(customer),7);
+   let unavailable=true;
+   const play={voidedPurchases:async(_start:number,_end:number,page?:string)=>{
+    if(!page)return {voidedPurchases:[{orderId:order,purchaseToken}],tokenPagination:{nextPageToken:'second-page'}};
+    assert.equal(page,'second-page');
+    if(unavailable)throw new Error('Play is unavailable');
+    return {voidedPurchases:[{orderId:legacyOrder,purchaseToken:legacyToken}]};
+   }};
+   try{
+    await assert.rejects(reconcileVoidedPurchases(play),/Play is unavailable/);
+    assert.deepEqual((await pool.query('SELECT checked_through FROM play_voided_purchase_checkpoint WHERE singleton')).rows,checkpoint.rows);
+    unavailable=false;
+    await reconcileVoidedPurchases(play);
+    assert.equal(await creditBalance(customer),0);
+    assert.equal(await owned(customer,books[0]),false);
+    assert.equal(await owned(customer,books[1]),false);
+    assert.ok((await pool.query('SELECT checked_through FROM play_voided_purchase_checkpoint WHERE singleton')).rowCount);
+   }finally{
+    await pool.query('DELETE FROM voided_credit_orders WHERE order_id=ANY($1)',[[order,legacyOrder]]);
+    if (checkpoint.rows[0]) await pool.query('UPDATE play_voided_purchase_checkpoint SET checked_through=$1',[checkpoint.rows[0].checked_through]);
+    else await pool.query('DELETE FROM play_voided_purchase_checkpoint');
+   }
+  });
  }finally{
   await app.close();await pool.query('DELETE FROM families WHERE owner_id LIKE $1',[prefix+'%']);await pool.query('DELETE FROM purchases WHERE reader_id LIKE $1',[prefix+'%']);await pool.query('DELETE FROM free_claims WHERE reader_id LIKE $1',[prefix+'%']);
+  const deletedAccounts=['delete-owner','delete-member'].map(suffix=>'signup:'+accountId(prefix+'-'+suffix));
+  await pool.query("DELETE FROM retired_credit_orders WHERE order_hash IN (SELECT encode(sha256(convert_to(value,'UTF8')),'hex') FROM unnest($1::text[]) AS value)",[[...deletedAccounts,prefix+'-delete-order']]);
   await pool.query('DELETE FROM credit_allocations WHERE spend_id IN (SELECT id FROM credit_spends WHERE reader_id LIKE $1)',[prefix+'%']);
   for(const table of ['credit_spends','credit_grants','credit_pack_purchases','memberships']){
    await pool.query(`DELETE FROM ${table} WHERE reader_id LIKE $1`,[prefix+'%']);

@@ -1,18 +1,33 @@
+import java.net.URI
 import java.security.MessageDigest
 
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 fun setting(name:String)=providers.gradleProperty(name).orElse(providers.environmentVariable(name)).getOrElse("")
 fun quoted(s:String)="\""+s.replace("\\","\\\\").replace("\"","\\\"")+"\""
+val uploadSigning = listOf("ANDROID_UPLOAD_KEYSTORE", "ANDROID_UPLOAD_STORE_PASSWORD",
+ "ANDROID_UPLOAD_KEY_ALIAS", "ANDROID_UPLOAD_KEY_PASSWORD")
+ .associateWith { providers.environmentVariable(it).orNull.orEmpty() }
+val signingRequested = uploadSigning.values.any { it.isNotEmpty() }
+if (signingRequested) {
+ val missing = uploadSigning.filterValues { it.isEmpty() }.keys
+ require(missing.isEmpty()) { "Missing Android upload signing settings: ${missing.joinToString()}" }
+}
 android {
- namespace="com.bluegrain.books";compileSdk=36
+ namespace="com.bluegrain.narrivoy";compileSdk=36
  defaultConfig {
-  applicationId="com.bluegrain.books";minSdk=26;targetSdk=36;versionCode=1;versionName="0.1.0"
+  applicationId="com.bluegrain.narrivoy";minSdk=26;targetSdk=36;versionCode=1;versionName="0.1.0"
   testInstrumentationRunner="androidx.test.runner.AndroidJUnitRunner"
   buildConfigField("String","BACKEND_URL",quoted(setting("BACKEND_URL")))
   buildConfigField("String","GOOGLE_WEB_CLIENT_ID",quoted(setting("GOOGLE_WEB_CLIENT_ID")))
   buildConfigField("String","BUNDLED_BOOK_HASH",quoted(""))
  }
  flavorDimensions+="delivery"
+ val uploadConfig = if (signingRequested) signingConfigs.create("playUpload") {
+  storeFile = file(uploadSigning.getValue("ANDROID_UPLOAD_KEYSTORE"))
+  storePassword = uploadSigning.getValue("ANDROID_UPLOAD_STORE_PASSWORD")
+  keyAlias = uploadSigning.getValue("ANDROID_UPLOAD_KEY_ALIAS")
+  keyPassword = uploadSigning.getValue("ANDROID_UPLOAD_KEY_PASSWORD")
+ } else null
  productFlavors {
   create("demo") {
    dimension="delivery";applicationIdSuffix=".demo";buildConfigField("boolean","DEMO","true")
@@ -21,9 +36,14 @@ android {
    if(pack.exists())pack.inputStream().use{input->val buffer=ByteArray(65536);while(true){val count=input.read(buffer);if(count<0)break;digest.update(buffer,0,count)}}
    buildConfigField("String","BUNDLED_BOOK_HASH",quoted(if(pack.exists())digest.digest().joinToString(""){"%02x".format(it)} else ""))
   }
-  create("production") {dimension="delivery";buildConfigField("boolean","DEMO","false")}
+  create("production") {
+   dimension="delivery"
+   buildConfigField("boolean","DEMO","false")
+   if (uploadConfig != null) signingConfig = uploadConfig
+  }
  }
  buildTypes {release{isMinifyEnabled=false}}
+ bundle { language { enableSplit=false } }
  buildFeatures {compose=true;buildConfig=true}
  compileOptions {sourceCompatibility=JavaVersion.VERSION_17;targetCompatibility=JavaVersion.VERSION_17}
  kotlinOptions{jvmTarget="17"}
@@ -38,8 +58,14 @@ val prepareDemoAssets by tasks.registering(Sync::class){
 tasks.configureEach {
  if(name=="preDemoDebugBuild"||name=="preDemoReleaseBuild")dependsOn(prepareDemoAssets)
  if(name=="preProductionReleaseBuild")doFirst{
-  require(setting("BACKEND_URL").startsWith("https://")){"Production requires HTTPS BACKEND_URL"}
-  require(setting("GOOGLE_WEB_CLIENT_ID").isNotBlank()){"Set GOOGLE_WEB_CLIENT_ID"}
+  val backend = URI(setting("BACKEND_URL"))
+  require(backend.scheme=="https" && backend.host!=null && backend.userInfo==null &&
+   backend.rawPath in listOf("", "/") && backend.query==null && backend.fragment==null) {
+   "Set BACKEND_URL to the HTTPS origin of the production API"
+  }
+  require(Regex("[A-Za-z0-9_-]+\\.apps\\.googleusercontent\\.com").matches(setting("GOOGLE_WEB_CLIENT_ID"))) {
+   "Set GOOGLE_WEB_CLIENT_ID to the Google OAuth web client ID"
+  }
  }
 }
 dependencies {

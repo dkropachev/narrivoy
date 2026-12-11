@@ -1,7 +1,8 @@
-package com.bluegrain.books
+package com.bluegrain.narrivoy
 
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -18,6 +19,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
@@ -29,12 +31,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.File
 
-@Composable fun BooksFamilyScreen(model:ReaderModel,api:BooksApi,billing:BillingGateway,accountId:String?,freeRemaining:Int,wallet:WalletStatus?,onRefreshWallet:suspend ()->Unit,onRestore:()->Unit,onSignIn:()->Unit,onClose:()->Unit){
+@Composable fun BooksFamilyScreen(model:ReaderModel,api:BooksApi,billing:BillingGateway,accountId:String?,freeRemaining:Int,wallet:WalletStatus?,onRefreshWallet:suspend ()->Unit,onRestore:()->Unit,onSignIn:()->Unit,onDeleteAccount:suspend ()->Unit,onClose:()->Unit){
  val state by model.ui.collectAsStateWithLifecycle()
  val context=LocalContext.current
+ val activity=LocalActivity.current as? ComponentActivity
+ val uriHandler=LocalUriHandler.current
  val scope=rememberCoroutineScope()
  var tab by rememberSaveable{mutableIntStateOf(0)}
  var membershipOpen by rememberSaveable{mutableStateOf(false)}
+ var confirmDeletion by remember(accountId){mutableStateOf(false)}
  BackHandler(enabled=membershipOpen){membershipOpen=false}
  var busy by remember{mutableStateOf(false)}
  var error by remember{mutableStateOf<String?>(null)}
@@ -73,6 +78,14 @@ import java.io.File
    text={Text(pluralStringResource(R.plurals.redeem_confirm,book.creditPrice,book.creditPrice))},
    confirmButton={TextButton(onClick={selectedBook=null;task{api.redeem(book);onRefreshWallet();syncOwnership()}},enabled=!busy){Text(stringResource(R.string.redeem_confirm_action))}},
    dismissButton={TextButton(onClick={selectedBook=null}){Text(stringResource(R.string.cancel))}})
+ }
+ if(confirmDeletion){
+  AlertDialog(onDismissRequest={confirmDeletion=false},title={Text(stringResource(R.string.delete_account))},
+   text={Text(stringResource(R.string.delete_account_confirm))},
+   confirmButton={TextButton(onClick={confirmDeletion=false;task{onDeleteAccount()}},enabled=!busy&&!state.busy){
+    Text(stringResource(R.string.delete_account),color=MaterialTheme.colorScheme.error)
+   }},
+   dismissButton={TextButton(onClick={confirmDeletion=false}){Text(stringResource(R.string.cancel))}})
  }
  Surface(color=Paper,modifier=Modifier.fillMaxSize().testTag("books-family-screen")){
   Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)){
@@ -164,11 +177,17 @@ import java.io.File
     2->Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(20.dp)){
      if(!BuildConfig.DEMO){
       OutlinedButton(onClick={error=null;membershipOpen=true}){Text(stringResource(R.string.membership_title))}
+      if(online){
+       TextButton(onClick={task{uriHandler.openUri(BuildConfig.BACKEND_URL.trimEnd('/')+"/privacy")}}){Text(stringResource(R.string.privacy_policy))}
+       if(accountId!=null)TextButton(onClick={confirmDeletion=true},enabled=!busy&&!state.busy){
+        Text(stringResource(R.string.delete_account),color=MaterialTheme.colorScheme.error)
+       }
+      }
       HorizontalDivider()
      }
      Text(stringResource(R.string.ui_language),style=MaterialTheme.typography.titleMedium)
      LanguagePicker(state.settings.uiLanguage,"ui-language"){lang->
-      if(lang!=state.settings.uiLanguage){model.settings(state.settings.copy(uiLanguage=lang));(context as ComponentActivity).recreate()}
+      if(lang!=state.settings.uiLanguage){model.settings(state.settings.copy(uiLanguage=lang));activity?.recreate()}
      }
      Text(stringResource(R.string.language_help),style=MaterialTheme.typography.bodyMedium,color=Sea)
      HorizontalDivider()

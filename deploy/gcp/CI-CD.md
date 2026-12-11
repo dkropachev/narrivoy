@@ -11,7 +11,9 @@ records and dependency/build caches are excluded from Git.
 production deployment. It installs locked Node dependencies, type-checks, runs
 unit/PostgreSQL tests and deployment failure tests, compiles the API, packs and
 validates the completed book, runs acceptance checks and builds the Docker image.
-It does not generate translations or narration and requires no generation keys.
+It also checks the Android production variant and probes the built image for
+unauthenticated access to private routes. It requires no signing, generation or
+deployment credentials.
 
 ## One-time project setup
 
@@ -28,6 +30,12 @@ It does not generate translations or narration and requires no generation keys.
 4. Run `python3 deploy/gcp/github.py --repo OWNER/narrivoy`. This configures the
    GitHub `production` environment, its `prod` branch policy, deployment variables,
    a Google Workload Identity provider and a dedicated deployment service account.
+5. Keep the Android upload key at `~/.config/narrivoy/android/play-upload.p12`
+   and its password at `~/.config/narrivoy/android/play-upload.password`. Set
+   permissions to `0700` for the directory and `0600` for both files. Run
+   `python3 deploy/gcp/github.py --repo OWNER/narrivoy --release-preparation` to
+   save the key and password as GitHub environment secrets and configure private
+   candidate storage.
 
 The federation condition checks numeric repository/owner IDs, `refs/heads/prod`,
 and the exact deployment workflow path. Pull requests, forks and other branches
@@ -37,7 +45,31 @@ owner, billing, SQL administrator, project IAM administrator or Secret Manager
 access. No long-lived Google key is stored in GitHub. This follows Google's
 [GitHub federation guidance](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines).
 
+## Prepare a release candidate
+
+Run `Prepare release` on `main` from GitHub Actions or use
+`gh workflow run prepare-release.yml --ref main`. The workflow runs checks,
+signs and verifies the Android APK and AAB, builds the reader API image into
+the private `release-candidates` registry, and writes the Android packages and
+their manifest to the private release bucket. The manifest gives the source
+commit, immutable image digest and package checksums. It is uploaded last.
+
+With an authorized Google Cloud account, retrieve `manifest.json`,
+`Narrivoy.apk` and `Narrivoy.aab` from the bucket's
+`candidates/<commit>/<run-id>-<attempt>/` directory. The workflow keeps these
+files out of the public repository, GitHub Actions artifacts and GitHub Releases.
+It has no Play Console access and performs no production deploy or database changes.
+
+GitHub supplies the Android signing secrets to the signing step through the
+`release-preparation` environment, which accepts only the `main` branch. A
+separate Google federation pool restricts staging access to this manual workflow
+on `main`. The staging identity can write to the candidate registry and create
+objects in the release bucket. Production deploy credentials and runtime data
+stay separate.
+
 ## Push to production
+
+Use this only when production deployment is approved.
 
 ```sh
 git switch prod

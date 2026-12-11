@@ -19,7 +19,7 @@ def main():
               'project': os.environ['GCP_PROJECT_ID'], 'region': os.environ['GCP_REGION'],
               'service': os.environ['GCP_API_SERVICE'], 'sql_instance': os.environ['GCP_SQL_INSTANCE'],
               'bucket': os.environ['GCP_PACKAGE_BUCKET'],
-              'repository': os.environ['GCP_ARTIFACT_REPOSITORY'], 'android_package': 'com.bluegrain.books'}
+              'repository': os.environ['GCP_ARTIFACT_REPOSITORY'], 'android_package': 'com.bluegrain.narrivoy'}
     path = Path(os.environ['NARRIVOY_DEPLOY_CONFIG'])
     # The file contains identifiers, never a key or a database credential.
     with open(path, 'w', opener=lambda name, flags: os.open(name, flags, 0o600)) as stream:

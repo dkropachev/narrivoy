@@ -1,4 +1,4 @@
-package com.bluegrain.books
+package com.bluegrain.narrivoy
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.padding

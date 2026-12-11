@@ -102,4 +102,9 @@
   <item quantity="one">Usa %1$d crédito para quedarte con este libro en tu biblioteca.</item>
   <item quantity="other">Usa %1$d créditos para quedarte con este libro en tu biblioteca.</item>
  </plurals>
+ <string name="delete_account">Eliminar cuenta</string>
+ <string name="delete_account_confirm">¿Eliminar permanentemente tu cuenta de Narrivoy, tus créditos, el acceso a tu biblioteca y tus datos familiares? Si eres titular de una familia, sus miembros perderán el acceso compartido. Gestiona por separado cualquier suscripción activa en Google Play.</string>
+ <string name="account_deleted">Se eliminó tu cuenta de Narrivoy.</string>
+ <string name="privacy_policy">Política de privacidad</string>
+ <string name="google_account_unavailable">Añade una cuenta de Google a este dispositivo para iniciar sesión en Narrivoy.</string>
 </resources>

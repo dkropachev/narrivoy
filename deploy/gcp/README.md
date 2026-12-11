@@ -2,7 +2,8 @@
 
 Deployment targets a dedicated personal-account Google Cloud project. Copy
 `config.example.json` to ignored `config.json` and fill in your own account,
-project, project number, billing account, bucket and region. Commands run from
+project, project number, billing account, bucket, region and public privacy
+contact email. Commands run from
 the repository root and always select that configured account and project;
 the global gcloud configuration remains unchanged. Keep this file private.
 `NARRIVOY_DEPLOY_CONFIG` can select a different private JSON file.
@@ -13,15 +14,10 @@ independent of the app's public name.
 
 ## Current state
 
-The project, personal billing link, required APIs, private versioned package
-bucket, Artifact Registry repository, and four service accounts are created.
-The backend image is built and pushed; `deploy/gcp/image.json` records its exact
-registry digest and source checksum.
-
-The paid Cloud SQL instance, Cloud Run service, scheduled reconciliation and
-Play notification subscription have **not been deployed**. No existing book has
-been published to the hosted catalog. Google OAuth and Play Console integration
-remain external setup tasks.
+The production project is `narrivoy`. Use `python3 deploy/gcp/manage.py status`
+to inspect the configured project's current resources. The `prepare` and
+`image` stages prepare cloud resources and record the pushed image's exact
+registry digest and source checksum in `deploy/gcp/image.json`.
 
 ## Code and skills
 
@@ -61,14 +57,24 @@ used for durable books. This follows the [Cloud Run runtime contract](https://do
 
 ## Finish Google sign-in setup
 
-Create a Narrivoy OAuth client before the initial deployment. While signed in
-with your configured personal account, select the configured project in
-[Google Auth Platform](https://console.cloud.google.com/auth/overview).
+The production project uses Firebase Authentication provisioning to create its
+Google OAuth clients. Narrivoy verifies Google ID tokens directly with the
+provisioned web client ID. Use the same ID for the backend and Android builds.
+
+For a new project or to inspect the production clients, select the configured
+project in [Google Auth Platform](https://console.cloud.google.com/auth/overview)
+with the project owner's account.
 
 1. Configure the app branding as Narrivoy, use `branding/narrivoy/icon-120.png` for the app logo, and use the personal account as support and developer contact.
 2. Choose an external audience. During testing, add the intended test accounts.
 3. In Clients, create an OAuth client of type **Web application** named `Narrivoy backend`. Retain its client ID ending in `.apps.googleusercontent.com`. The backend verifies ID tokens; it does not need the client secret.
-4. For Android sign-in, create the corresponding Android OAuth client in the same project for `com.bluegrain.books` and the signing certificate SHA-1. Use the web client ID as the Android `GOOGLE_WEB_CLIENT_ID` too. Release signing is separate from the supplied demo certificate.
+4. For Android sign-in, create the corresponding Android OAuth client in the same project for `com.bluegrain.narrivoy` and the signing certificate SHA-1. Use the web client ID as the Android `GOOGLE_WEB_CLIENT_ID` too. Release signing is separate from the supplied demo certificate.
+5. After deploying, add the API's HTTPS origin to the web client's authorized JavaScript origins for account deletion. Use the Play **app signing** certificate SHA-1 for Android builds delivered by Google Play.
+
+For production, use `https://faro-api-187757930898.us-east1.run.app` as the API
+origin in the Android build and for browser sign-in. The upload certificate
+registered during provisioning covers the APK signed locally. Add the Play
+app-signing SHA-1 to the same project when Play assigns it.
 
 See [Google's Credential Manager integration guide](https://developer.android.com/identity/sign-in/credential-manager-siwg) for the web-client audience and Android client setup.
 
@@ -102,11 +108,15 @@ python3 deploy/gcp/manage.py deploy \
   --google-client-id=YOUR_WEB_CLIENT_ID.apps.googleusercontent.com
 ```
 
+To provision just the database and its runtime secret ahead of OAuth, run
+`python3 deploy/gcp/manage.py database` after `prepare`. This starts recurring
+Cloud SQL charges. The full deployment reuses the database.
+
 This stage creates a paid PostgreSQL 17 Cloud SQL instance, a database password
 in Secret Manager, the application database/user, migration/publication/
 reconciliation jobs, and the Cloud Run service. It runs migrations before
-starting the service. Credentials travel through stdin and private temporary
-files, not logs or command arguments. The service and jobs use attached service
+starting the service. The bootstrap sends the password to Secret Manager
+through stdin and to the Cloud SQL Admin API over HTTPS. The service and jobs use attached service
 accounts; no Google service-account key file is shipped. The SQL connection uses
 Cloud Run's authenticated Unix socket integration, with no authorized public
 client networks. See [Cloud Run to Cloud SQL connections](https://docs.cloud.google.com/sql/docs/postgres/connect-run).
@@ -124,6 +134,10 @@ separate Cloud Run job every ten minutes, so correctness does not depend on an
 idle API container's CPU. Database advisory locking prevents overlapping global
 reconciliation jobs. The script also configures an authenticated Pub/Sub push
 subscription for Google Play notifications.
+Give the runtime identities `faro-api` and `faro-jobs` app access in Play
+Console with the order and subscription permissions needed for purchase
+verification and reconciliation. The separate Play management service account
+does not grant these runtime identities access.
 
 The command prints the HTTPS service URL. Re-running it reuses named resources;
 failed steps stop the release and can be retried. It refuses to deploy if backend
@@ -131,6 +145,12 @@ source inputs differ from the image's recorded checksum. Keep the password
 secret and SQL user's password synchronized when rotating credentials outside
 this script. Changes to existing SQL tier or backup settings require an explicit
 instance update; rerunning the release does not reset them.
+
+Use the deployed `/privacy` and `/account-deletion` URLs in the Play Console
+App content forms. The public privacy inbox comes from `privacy_contact_email`
+in the private configuration. For an existing service, update its
+`PRIVACY_CONTACT_EMAIL` environment variable to change the contact. Update the
+Play support email independently if the storefront should use the same inbox.
 
 ## Publish a finished book
 

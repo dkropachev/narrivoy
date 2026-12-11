@@ -11,9 +11,11 @@ export async function verifyNotification(token:string){
  if(!process.env.PUBSUB_AUDIENCE||!process.env.PUBSUB_SERVICE_EMAIL)throw new HttpError(503,'Play notifications are not configured');
  try{const t=await oauth.verifyIdToken({idToken:token,audience:process.env.PUBSUB_AUDIENCE});const p=t.getPayload();if(!p?.email_verified||p.email!==process.env.PUBSUB_SERVICE_EMAIL)throw new Error();}catch{throw new HttpError(401,'Invalid notification identity');}
 }
+export type VoidedPurchase={orderId:string; purchaseToken:string};
+export type VoidedPage={voidedPurchases?:VoidedPurchase[]; tokenPagination?:{nextPageToken?:string}};
 export class GooglePlay implements PlayProvider,CommercePlay{
  private auth=new GoogleAuth({scopes:['https://www.googleapis.com/auth/androidpublisher']});
- private root(){return `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(process.env.ANDROID_PACKAGE||'com.bluegrain.books')}`;}
+ private root(){return `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(process.env.ANDROID_PACKAGE||'com.bluegrain.narrivoy')}`;}
  private url(product:string,token:string){return `${this.root()}/purchases/products/${encodeURIComponent(product)}/tokens/${encodeURIComponent(token)}`;}
  async verify(product:string,token:string):Promise<VerifiedPurchase>{
   try{const client=await this.auth.getClient();const {data}=await client.request<any>({url:this.url(product,token),timeout:20000});
@@ -30,6 +32,11 @@ export class GooglePlay implements PlayProvider,CommercePlay{
    if ([404,410].includes(error.response?.status)) throw new HttpError(422,'Google Play purchase record is unavailable');
    throw new HttpError(503,'Google Play verification is unavailable');
   }
+ }
+ async voidedPurchases(start:number,end:number,pageToken?:string):Promise<VoidedPage>{
+  const query=new URLSearchParams({type:'1',startTime:String(start),endTime:String(end)});
+  if (pageToken) query.set('token',pageToken);
+  return this.commerceRequest(`${this.root()}/purchases/voidedpurchases?${query}`);
  }
  async creditPackReceipt(productId:string,token:string):Promise<CreditPackReceipt>{
   const data=await this.commerceRequest<{purchaseState:number;consumptionState:number;quantity?:number;obfuscatedExternalAccountId?:string;orderId?:string}>(this.url(productId,token));
