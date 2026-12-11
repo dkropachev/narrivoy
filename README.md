@@ -205,3 +205,43 @@ JAVA_HOME=/path/to/jdk17 ./gradlew :app:testProductionDebugUnitTest
 ```
 
 Unit and PostgreSQL integration tests cover scene seeking/rewind, lookup resume, reduced motion, package integrity and truncation, checkpoint invalidation, concurrent free claims, pending/purchased/refunded states, restoration, acknowledgement recovery, ownership gates and range downloads. Acceptance validates the actual complete package and checks every word and cue in every edition. Emulator screenshots and runtime logs are kept in `artifacts/verification/` when produced. Google OAuth and purchase integration require external project/Play configuration; mocked provider tests do not establish live billing readiness.
+
+## Local book review
+
+Run `npm run book:onboarding` and open `http://127.0.0.1:4318/`. The studio uses
+FFmpeg for previews and ships with the 140-title sourcing catalog. It uses an
+updated catalog from `artifacts/book-acquisition/` when both sourcing CSVs are
+present. It stores review decisions and versioned media under
+`.runtime/book-onboarding/` and runs independently of the reader server
+and its database. Faro provides the starting review draft.
+
+Choose a book and edition. Adding the first issue or selecting **Start review**
+locks that narration for the review. Move between passages and listen to the
+narration, sounds, and mix. When you add an issue, the studio attaches the current
+passage, track, and playback point. Codex uses the note to decide which passage,
+production area, and timing matter within that narration. **Fix with Codex**
+creates a new version and leaves the proposed fix open for verification. Use
+**Request another fix** to add follow-up feedback. Accept the
+latest complete version of that narration after verifying the fixes. After
+accepting, select **Review another narration** to start a separate review.
+Acceptance records an editorial decision locally.
+
+Sign in with the local Codex CLI for revisions. The studio can revise text,
+adjust narration pace and level, and adjust or remove existing sound cues.
+Fresh recordings use `NARRATION_API_KEY` from `generation/.env`. Sections with
+timed sound require fresh word alignment before a replacement recording can
+be previewed with those cues. The **Onboarding report** shows sourcing coverage
+and review progress across the catalog.
+
+To include the separate Spanish sound and mix tracks in the initial Faro draft,
+run these commands before the first launch. The Python script uses NumPy and SciPy.
+
+```sh
+python3 generation/onboarding-data/faro-ambience.py .runtime/book-onboarding/faro-ambience
+npm run book:ambience -- books/la-luz-del-faro .runtime/book-onboarding/faro-ambience/es.json --output .runtime/book-onboarding/faro-ambience/render
+```
+
+The default bind is loopback. For access on a trusted local network, set
+`ONBOARDING_HOST` to this machine's private address and `ONBOARDING_TOKEN` to a
+random URL-safe token of at least 32 characters. Open the resulting tokenized
+URL printed by the server. Keep one studio process per data directory.
