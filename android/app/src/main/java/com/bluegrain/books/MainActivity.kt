@@ -73,23 +73,43 @@ class MainActivity:ComponentActivity(){
  val activity=androidx.compose.ui.platform.LocalContext.current as ComponentActivity
  val scope=rememberCoroutineScope()
  val api=remember{BooksApi(activity)}
- var catalog by remember{mutableStateOf<List<CatalogBook>>(emptyList())}
  var accountId by remember{mutableStateOf<String?>(null)}
+ var wallet by remember{mutableStateOf<WalletStatus?>(null)}
  var hubOpen by rememberSaveable{mutableStateOf(false)}
  var hubFromLeft by rememberSaveable{mutableStateOf(true)}
  var narrationOpen by rememberSaveable{mutableStateOf(false)}
- var freeRemaining by remember{mutableIntStateOf(3)}
+ var freeRemaining by remember{mutableIntStateOf(0)}
  var connectionEpoch by remember{mutableIntStateOf(0)}
  fun task(block:suspend()->Unit){scope.launch{model.busy(true);try{block()}catch(e:CancellationException){throw e}catch(e:Exception){model.message(e.message?:activity.getString(R.string.operation_failed))}finally{model.busy(false)}}}
- val billing=remember{BillingGateway(activity,{purchases->task{
-  for(p in purchases){
-   if(p.purchaseState==Purchase.PurchaseState.PENDING){model.message(activity.getString(R.string.payment_pending));continue}
-   if(p.purchaseState!=Purchase.PurchaseState.PURCHASED)continue
-   val book=catalog.find{it.productId in p.products}?:continue
-   api.verify(book.id,p.purchaseToken)
+ suspend fun refreshWallet(){
+  val account=accountId
+  val loaded=api.wallet()
+  if(account!=accountId)return
+  wallet=loaded
+  model.membership(loaded)
+ }
+ suspend fun handlePurchases(purchases:List<Purchase>, announce:Boolean){
+  val account=accountId ?: return
+  if(api.token==null)return
+  val offers=wallet ?: api.wallet()
+  var pending=false
+  for(purchase in purchases){
+   if(account!=accountId)return
+   if(purchase.accountIdentifiers?.obfuscatedAccountId?.let{it!=account}==true)continue
+   if(purchase.purchaseState==Purchase.PurchaseState.PENDING){pending=true;continue}
+   if(purchase.purchaseState!=Purchase.PurchaseState.PURCHASED)continue
+   for(product in purchase.products)when(product){
+    in offers.creditPackProductIds->api.verifyCredits(product,purchase.purchaseToken)
+    in offers.membershipProductIds->api.verifyMembership(purchase.purchaseToken)
+    else->api.restoreBook(product,purchase.purchaseToken)
+   }
   }
-  model.ownership(api.ownership());model.message(activity.getString(R.string.purchases_checked))
- }},{model.message(it)})}
+  refreshWallet()
+  model.ownership(api.ownership())
+  if(pending)model.message(activity.getString(R.string.payment_pending))
+  else if(announce)model.message(activity.getString(R.string.purchases_checked))
+ }
+ val billing=remember{BillingGateway(activity,{purchases->task{handlePurchases(purchases,true)}},{model.message(it)})}
  DisposableEffect(billing){onDispose{billing.close()}}
  val lifecycle=LocalLifecycleOwner.current.lifecycle
  DisposableEffect(lifecycle){
@@ -102,11 +122,17 @@ class MainActivity:ComponentActivity(){
  }
  LaunchedEffect(connectionEpoch){
   if(!BuildConfig.DEMO&&model.hasAccount()&&BuildConfig.BACKEND_URL.isNotBlank())try{
-   val id=api.signIn(silent=true);accountId=id;model.account(id);model.ownership(api.ownership());freeRemaining=api.request("/me").getInt("freeRemaining")
-  }catch(_:Exception){/* Keep the last verified offline ownership until reconnect succeeds. */}
+   val refreshed=if(accountId!=null)try{refreshWallet();true}catch(e:CancellationException){throw e}catch(_:Exception){false} else false
+   if(!refreshed){
+    val id=api.signIn(silent=true)
+    if(accountId!=id)wallet=null
+    accountId=id;model.account(id);refreshWallet()
+   }
+   model.ownership(api.ownership());freeRemaining=api.request("/me").getInt("freeRemaining")
+   handlePurchases(billing.restore(),false)
+  }catch(e:CancellationException){throw e}catch(_:Exception){/* Keep the last verified offline ownership until reconnect succeeds. */}
  }
- LaunchedEffect(Unit){while(true){delay(5*60*1000L);if(!BuildConfig.DEMO&&api.token!=null)try{model.ownership(api.ownership())}catch(_:Exception){}}}
- LaunchedEffect(state.settings.language){if(BuildConfig.BACKEND_URL.isNotBlank())try{catalog=api.catalog(state.settings.language)}catch(e:Exception){model.message(e.message)}}
+ LaunchedEffect(Unit){while(true){delay(5*60*1000L);if(!BuildConfig.DEMO&&api.token!=null)try{refreshWallet();model.ownership(api.ownership())}catch(_:Exception){}}}
  BackHandler(enabled=hubOpen||state.opened!=null){if(hubOpen)hubOpen=false else if(state.lookup!=null)model.closeLookup()else model.closeBook()}
  val hubAction=stringResource(R.string.open_books_family)
  val narrationAction=stringResource(R.string.open_narration)
@@ -171,8 +197,11 @@ class MainActivity:ComponentActivity(){
   }
   SettingsSwipeHint(state.settings.reducedMotion,Modifier.align(Alignment.CenterEnd))
   AnimatedVisibility(visible=hubOpen,enter=slideInHorizontally(tween(if(state.settings.reducedMotion)0 else 240)){if(hubFromLeft)-it else it},exit=slideOutHorizontally(tween(if(state.settings.reducedMotion)0 else 200)){if(hubFromLeft)-it else it}){
-   BooksFamilyScreen(model,api,billing,accountId,freeRemaining,onSignIn={task{
-    val id=api.signIn();accountId=id;model.account(id);model.ownership(api.ownership());freeRemaining=api.request("/me").getInt("freeRemaining");billing.restore()
+   BooksFamilyScreen(model,api,billing,accountId,freeRemaining,wallet,onRefreshWallet={refreshWallet()},onRestore={task{handlePurchases(billing.restore(),true)}},onSignIn={task{
+    val id=api.signIn()
+    if(accountId!=id)wallet=null
+    accountId=id;model.account(id);refreshWallet();model.ownership(api.ownership());freeRemaining=api.request("/me").getInt("freeRemaining")
+    handlePurchases(billing.restore(),false)
    }},onClose={hubOpen=false})
   }
  }

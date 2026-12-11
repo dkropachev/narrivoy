@@ -6,19 +6,30 @@ import androidx.credentials.GetCredentialRequest
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.android.billingclient.api.*
+import com.android.billingclient.api.BillingFlowParams.ProductDetailsParams.SubscriptionProductReplacementParams
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.File
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-data class CatalogBook(val id:String,val title:String,val author:String,val productId:String,val sha256:String,val size:Long,val version:Int)
+data class CatalogBook(val id:String,val title:String,val author:String,val productId:String,val sha256:String,val size:Long,val version:Int,val creditPrice:Int=1,val membershipIncluded:Boolean=false)
+data class ShopProduct(val id:String,val credits:Int,val basePlanId:String?=null)
+data class CurrentMembership(val productId:String,val credits:Int,val status:String,val nextCredits:Int?=null)
+data class WalletStatus(
+ val balance:Long,val memberUntil:Long,val memberBookIds:Set<String>,
+ val creditPacks:List<ShopProduct>,val memberships:List<ShopProduct>,
+ val creditPackProductIds:Set<String>,val membershipProductIds:Set<String>,val currentMembership:CurrentMembership?
+)
 data class FamilyMember(val id:String,val name:String,val isYou:Boolean,val isOwner:Boolean)
 data class FamilySummary(val id:String,val name:String,val isOwner:Boolean,val members:List<FamilyMember>)
 data class FamilyInvite(val code:String,val expiresAt:String)
@@ -38,7 +49,24 @@ class BooksApi(private val activity:Activity){
   val r=Request.Builder().url(url(path));token?.let{r.header("Authorization","Bearer $it")};if(body!=null)r.post(body.toString().toRequestBody("application/json".toMediaType()))
   client.newCall(r.build()).execute().use{response->val json=JSONObject(response.body?.string()?:"{}");check(response.isSuccessful){json.optString("error","Backend unavailable")};json}
  }
- suspend fun catalog(lang:String):List<CatalogBook>{val json=request("/catalog?language=$lang");return json.getJSONArray("books").objects().map{CatalogBook(it.getString("id"),it.getString("title"),it.getString("author"),it.getString("productId"),it.getString("sha256"),it.getLong("size"),it.getInt("version"))}}
+ suspend fun catalog(lang:String):List<CatalogBook>{val json=request("/catalog?language=$lang");return json.getJSONArray("books").objects().map{CatalogBook(it.getString("id"),it.getString("title"),it.getString("author"),it.getString("productId"),it.getString("sha256"),it.getLong("size"),it.getInt("version"),it.optInt("creditPrice",1),it.optBoolean("membershipIncluded"))}}
+ suspend fun wallet():WalletStatus {
+  val json=request("/me/wallet")
+  fun strings(key:String)=json.optJSONArray(key)?.let{values->(0 until values.length()).map{values.getString(it)}.toSet()}
+  fun product(item:JSONObject)=ShopProduct(item.getString("productId"),item.getInt("credits"),item.optString("basePlanId").ifBlank{null})
+  val packs=json.optJSONArray("creditPacks")?.objects()?.map(::product) ?: listOf(product(json.getJSONObject("creditPack")))
+  val memberships=json.optJSONArray("memberships")?.objects()?.map(::product) ?: listOf(product(json.getJSONObject("membership")))
+  val until=if(json.isNull("memberUntil"))0L else Instant.parse(json.getString("memberUntil")).toEpochMilli()
+  val current=json.optJSONObject("currentMembership")?.let {
+   CurrentMembership(it.getString("productId"),it.getInt("credits"),it.getString("status"),it.optInt("nextCredits").takeIf{credits->credits>0})
+  }
+  return WalletStatus(json.getLong("balance"),until,strings("memberBookIds").orEmpty(),packs,memberships,
+   strings("creditPackProductIds") ?: packs.map{it.id}.toSet(),
+   strings("membershipProductIds") ?: memberships.map{it.id}.toSet(),current)
+ }
+ suspend fun redeem(book:CatalogBook){request("/books/${book.id}/redeem",JSONObject().put("creditPrice",book.creditPrice))}
+ suspend fun verifyCredits(productId:String,token:String){request("/me/wallet/credit-packs",JSONObject().put("productId",productId).put("token",token))}
+ suspend fun verifyMembership(token:String){request("/me/wallet/membership",JSONObject().put("token",token))}
  suspend fun ownership():Set<String>{val a=request("/me/ownership").getJSONArray("bookIds");return (0 until a.length()).map{a.getString(it)}.toSet()}
  private fun parseFamily(json:JSONObject):FamilySummary?{
   val f=json.optJSONObject("family")?:return null
@@ -50,7 +78,7 @@ class BooksApi(private val activity:Activity){
  suspend fun invite():FamilyInvite{val i=request("/me/family/invitations",JSONObject());return FamilyInvite(i.getString("code"),i.getString("expiresAt"))}
  suspend fun leaveFamily(){request("/me/family/leave",JSONObject())}
  suspend fun claim(id:String){request("/books/$id/claim",JSONObject())}
- suspend fun verify(id:String,purchaseToken:String)=request("/books/$id/purchases",JSONObject().put("token",purchaseToken))
+ suspend fun restoreBook(productId:String,purchaseToken:String){request("/me/book-purchases/restore",JSONObject().put("token",purchaseToken).put("productId",productId))}
  suspend fun download(book:CatalogBook,store:BookStore):InstalledBook=withContext(Dispatchers.IO){
   require(book.id.matches(Regex("[a-z0-9-]+"))&&book.sha256.matches(Regex("[a-f0-9]{64}"))&&book.size in 1..200L*1024*1024)
   val partial=File(activity.filesDir,"${book.id}-${book.sha256}.partial");if(partial.length()>book.size)partial.delete()
@@ -71,14 +99,73 @@ class BooksApi(private val activity:Activity){
 }
 class BillingGateway(private val activity:Activity,private val onPurchases:(List<Purchase>)->Unit,private val onError:(String)->Unit){
  private val client=BillingClient.newBuilder(activity).enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()).enableAutoServiceReconnection().setListener{result,purchases->if(result.responseCode==BillingClient.BillingResponseCode.OK)onPurchases(purchases?:emptyList()) else if(result.responseCode!=BillingClient.BillingResponseCode.USER_CANCELED)onError("Google Play: ${result.debugMessage}")}.build()
- private suspend fun connected(){if(client.isReady)return;suspendCancellableCoroutine<Unit>{c->client.startConnection(object:BillingClientStateListener{override fun onBillingServiceDisconnected(){};override fun onBillingSetupFinished(result:BillingResult){if(!c.isActive)return;if(result.responseCode==BillingClient.BillingResponseCode.OK)c.resume(Unit)else c.resumeWithException(IllegalStateException("Google Play unavailable: ${result.debugMessage}"))}})}}
- suspend fun buy(book:CatalogBook,accountId:String){
-  connected();val product=QueryProductDetailsParams.Product.newBuilder().setProductId(book.productId).setProductType(BillingClient.ProductType.INAPP).build()
-  val details=suspendCancellableCoroutine<ProductDetails>{c->client.queryProductDetailsAsync(QueryProductDetailsParams.newBuilder().setProductList(listOf(product)).build()){r,result->if(!c.isActive)return@queryProductDetailsAsync;val d=result.productDetailsList.firstOrNull();if(r.responseCode==BillingClient.BillingResponseCode.OK&&d!=null)c.resume(d)else c.resumeWithException(IllegalStateException("This book is not available in Google Play"))}}
-  val item=BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(details).build()
-  val result=client.launchBillingFlow(activity,BillingFlowParams.newBuilder().setObfuscatedAccountId(accountId).setProductDetailsParamsList(listOf(item)).build())
+ private val connection=Mutex()
+ private suspend fun connected()=connection.withLock{if(client.isReady)return@withLock;suspendCancellableCoroutine<Unit>{c->client.startConnection(object:BillingClientStateListener{override fun onBillingServiceDisconnected(){};override fun onBillingSetupFinished(result:BillingResult){if(!c.isActive)return;if(result.responseCode==BillingClient.BillingResponseCode.OK)c.resume(Unit)else c.resumeWithException(IllegalStateException("Google Play unavailable: ${result.debugMessage}"))}})}}
+ private data class PlayOffer(val details:ProductDetails,val token:String?,val price:String)
+ private suspend fun offer(product:ShopProduct):PlayOffer? {
+  connected()
+  val type=if(product.basePlanId==null) BillingClient.ProductType.INAPP else BillingClient.ProductType.SUBS
+  val request=QueryProductDetailsParams.Product.newBuilder().setProductId(product.id).setProductType(type).build()
+  val details=suspendCancellableCoroutine<ProductDetails?>{c->
+   client.queryProductDetailsAsync(QueryProductDetailsParams.newBuilder().setProductList(listOf(request)).build()){result,products->
+    if(!c.isActive)return@queryProductDetailsAsync
+    if(result.responseCode==BillingClient.BillingResponseCode.OK)c.resume(products.productDetailsList.firstOrNull())
+    else c.resumeWithException(IllegalStateException("Google Play unavailable: ${result.debugMessage}"))
+   }
+  } ?: return null
+  if(product.basePlanId==null) {
+   val buy=details.oneTimePurchaseOfferDetails ?: return null
+   return PlayOffer(details,buy.offerToken,buy.formattedPrice)
+  }
+  val plan=details.subscriptionOfferDetails?.firstOrNull{it.basePlanId==product.basePlanId && it.offerId==null} ?: return null
+  val price=plan.pricingPhases.pricingPhaseList.singleOrNull()?.formattedPrice ?: return null
+  return PlayOffer(details,plan.offerToken,price)
+ }
+ suspend fun price(product:ShopProduct):String?=offer(product)?.price
+ suspend fun buyMembership(product:ShopProduct,accountId:String,wallet:WalletStatus){
+  val subscriptions=purchases(BillingClient.ProductType.SUBS).filter { purchase->
+   purchase.products.any{it in wallet.membershipProductIds} &&
+    purchase.accountIdentifiers?.obfuscatedAccountId?.let{it==accountId}!=false
+  }
+  val current=wallet.currentMembership
+  val replacement=if(current==null){
+   check(subscriptions.isEmpty()){activity.getString(R.string.membership_checkout_refresh)}
+   null
+  }else{
+   check(current.status=="active" && current.nextCredits==null && current.productId!=product.id)
+   checkNotNull(subscriptions.singleOrNull{
+    current.productId in it.products && it.purchaseState==Purchase.PurchaseState.PURCHASED &&
+     it.isAcknowledged && it.isAutoRenewing && it.pendingPurchaseUpdate==null
+   }){activity.getString(R.string.membership_checkout_refresh)}
+  }
+  launchPurchase(product,accountId,current?.productId,replacement?.purchaseToken)
+ }
+ suspend fun buy(product:ShopProduct,accountId:String)=launchPurchase(product,accountId)
+ private suspend fun launchPurchase(product:ShopProduct,accountId:String,oldProductId:String?=null,oldToken:String?=null){
+  val offer=checkNotNull(offer(product)){"This product is not available in Google Play"}
+  val item=BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(offer.details)
+  offer.token?.let{item.setOfferToken(it)}
+  val flow=BillingFlowParams.newBuilder().setObfuscatedAccountId(accountId)
+  if(oldProductId!=null && oldToken!=null){
+   item.setSubscriptionProductReplacementParams(SubscriptionProductReplacementParams.newBuilder()
+    .setOldProductId(oldProductId)
+    .setReplacementMode(SubscriptionProductReplacementParams.ReplacementMode.DEFERRED)
+    .build())
+   flow.setSubscriptionUpdateParams(BillingFlowParams.SubscriptionUpdateParams.newBuilder().setOldPurchaseToken(oldToken).build())
+  }
+  val result=client.launchBillingFlow(activity,flow.setProductDetailsParamsList(listOf(item.build())).build())
   check(result.responseCode==BillingClient.BillingResponseCode.OK){result.debugMessage}
  }
- suspend fun restore(){connected();suspendCancellableCoroutine<Unit>{c->client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()){r,purchases->if(!c.isActive)return@queryPurchasesAsync;if(r.responseCode==BillingClient.BillingResponseCode.OK){onPurchases(purchases);c.resume(Unit)}else c.resumeWithException(IllegalStateException("Purchase restoration failed"))}}}
+ suspend fun restore():List<Purchase> = purchases(BillingClient.ProductType.INAPP)+purchases(BillingClient.ProductType.SUBS)
+ private suspend fun purchases(type:String):List<Purchase>{
+  connected()
+  return suspendCancellableCoroutine{c->
+   client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(type).build()){r,rows->
+    if(!c.isActive)return@queryPurchasesAsync
+    if(r.responseCode==BillingClient.BillingResponseCode.OK)c.resume(rows)
+    else c.resumeWithException(IllegalStateException("Purchase restoration failed: ${r.debugMessage}"))
+   }
+  }
+ }
  fun close(){client.endConnection()}
 }

@@ -12,12 +12,13 @@ const {createStudioApp:createApp}=await import('../generation/studio.js');
 import type {PlayProvider,VerifiedPurchase} from '../server/ownership.js';
 import {fixture} from './fixture.js';
 const {registerPublication}=await import('../server/publication.js');
+const existingReader=(id:string)=>pool.query('INSERT INTO readers(id) VALUES($1)',[id]);
 
 test('PostgreSQL ownership and HTTP integration',async t=>{
  const prefix='test-'+randomUUID(),reader=prefix+'-reader',books=Array.from({length:8},(_,i)=>`${prefix}-b${i}`);
  const dir=await mkdtemp(join(tmpdir(),'books-http-'));
  await pool.query(await readFile(new URL('../server/schema.sql',import.meta.url),'utf8'));
- await ensureReader(reader);
+ await existingReader(reader);
  for(const id of books)await pool.query('INSERT INTO books(id,product_id,published,metadata) VALUES($1,$1,true,$2)',[id,{titles:{en:id,ru:'Тест'},author:'Test'}]);
  let verified:VerifiedPurchase={state:'pending',accountId:accountId(reader),acknowledged:false},acks=0,ackFailure=false;
  const play:PlayProvider={verify:async()=>({...verified}),acknowledge:async()=>{acks++;if(ackFailure)throw Error('Temporary acknowledgement failure');}};
@@ -52,7 +53,7 @@ test('PostgreSQL ownership and HTTP integration',async t=>{
    const {createFamily,inviteToFamily,joinFamily,leaveFamily,familyFor}=await import('../server/family.js');
    const {ownedBookIds}=await import('../server/ownership.js');
    const owner=prefix+'-family-owner',member=prefix+'-family-member',outsider=prefix+'-family-outsider';
-   for(const r of [owner,member,outsider])await ensureReader(r);
+   for(const r of [owner,member,outsider])await existingReader(r);
    await claimFree(owner,books[0]);
    let familyPurchase:VerifiedPurchase={state:'purchased',accountId:accountId(owner),acknowledged:true};
    const familyPlay:PlayProvider={verify:async()=>familyPurchase,acknowledge:async()=>{}};
@@ -88,6 +89,7 @@ test('PostgreSQL ownership and HTTP integration',async t=>{
   await t.test('family HTTP routes require identity and return shared ownership',async()=>{
    const owner=prefix+'-http-owner',member=prefix+'-http-member';
    const request=(who:string,url:string,payload?:object)=>app.inject({method:payload?'POST':'GET',url,headers:{authorization:'Bearer '+who},payload});
+   await existingReader(owner);
    assert.equal((await app.inject({url:'/me/family'})).statusCode,401);
    const created=await request(owner,'/me/family',{name:'Our books',displayName:'Owner'});
    assert.equal(created.statusCode,200);assert.equal(created.json().family.isOwner,true);
@@ -130,7 +132,215 @@ test('PostgreSQL ownership and HTTP integration',async t=>{
    }finally{await readerApp.close();}
   });
 
+  await t.test('credit packs retry safely, paid renewals grant once, and books survive cancellation',async()=>{
+   const {createApp:createReaderApp}=await import('../server/app.js');
+   const {creditPackFor,membershipFor}=await import('../server/commerce.js');
+   const creditPack=creditPackFor()!, membership=membershipFor('narrivoy_membership')!;
+   const {voidCreditOrder}=await import('../server/wallet.js');
+   const customer=prefix+'-wallet', order='GPA.1122-3344-5566-77889';
+   const packToken=prefix+'-pack',memberToken=prefix+'-membership';
+   const packOrder=prefix+'-pack-order';
+   let packState:'purchased'|'pending'='pending',consumed=false,consumeFailure=true;
+   let accessUntil:Date|null=new Date(Date.now()+1000*60*60),latestOrder=order,ended=false,acknowledged=false;
+   const knownOrders:string[][]=[];
+   const app=createReaderApp({authenticate:async token=>token,play,packageRoot:dir,commerce:{
+    creditPackReceipt:async()=>({state:packState,accountId:accountId(customer),orderId:packOrder,consumed}),
+    consumeCreditPack:async()=>{if(consumeFailure)throw new Error('temporary consume failure');consumed=true;},
+    membershipReceipt:async()=>({productId:membership.productId,accountId:accountId(customer),accessUntil,orderId:latestOrder,acknowledged,ended}),
+    acknowledgeMembership:async()=>{acknowledged=true;},
+    membershipOrders:async(_,__,ids)=>{knownOrders.push(ids);return ids.map(orderId=>({orderId,paid:true,voided:false}));},
+   }});
+   const request=(url:string,payload?:object,who=customer)=>app.inject({method:payload?'POST':'GET',url,headers:{authorization:'Bearer '+who},payload});
+   const readerWallet=async()=>(await request('/me/wallet')).json();
+   const book=books[7], memberBook=books[6];
+   try{
+    await existingReader(customer);
+    await writeFile(join(dir,'test.bookpack'),'0123456789');
+    await pool.query('UPDATE books SET credit_price=6 WHERE id=ANY($1)',[[book,memberBook]]);
+    await pool.query("UPDATE books SET package_path='test.bookpack',package_sha256=$2,package_size=10 WHERE id=$1",[memberBook,'a'.repeat(64)]);
+    assert.equal((await request(`/books/${memberBook}/package`)).statusCode,403);
+    assert.equal((await request('/me/wallet/credit-packs',{token:packToken})).json().balance,0);
+    assert.equal((await request('/me/wallet/credit-packs',{token:packToken},prefix+'-wallet-other')).statusCode,403);
+    packState='purchased';
+    assert.equal((await request('/me/wallet/credit-packs',{token:packToken})).statusCode,500);
+    consumeFailure=false;
+    assert.equal((await readerWallet()).balance,creditPack.credits);
+    assert.equal(consumed,true);
+    assert.equal((await request('/me/wallet/credit-packs',{token:packToken})).json().balance,creditPack.credits);
+    assert.equal((await request(`/books/${book}/redeem`,{creditPrice:5})).statusCode,409);
+    const redeemed=await Promise.all(Array.from({length:4},()=>request(`/books/${book}/redeem`,{creditPrice:6})));
+    for(const response of redeemed)assert.equal(response.json().balance,creditPack.credits-6);
+    assert.equal(await owned(customer,book),true);
+    assert.equal((await readerWallet()).balance,4);
+    assert.equal((await request(`/books/${memberBook}/redeem`,{creditPrice:6})).statusCode,402);
+    assert.equal((await request('/me/wallet/membership',{token:memberToken})).json().balance,4+membership.credits);
+    assert.equal(acknowledged,true);
+    assert.ok((await readerWallet()).memberBookIds.includes(memberBook));
+    assert.equal(await owned(customer,memberBook),false);
+    assert.equal((await request(`/books/${memberBook}/package`)).statusCode,200);
+    latestOrder=order+'..1';
+    assert.equal((await readerWallet()).balance,4+3*membership.credits);
+    assert.deepEqual(knownOrders,[[order],[order+'..0',order+'..1']]);
+    assert.equal((await readerWallet()).balance,4+3*membership.credits);
+    assert.equal((await request(`/books/${memberBook}/redeem`,{creditPrice:6})).json().balance,3*membership.credits-2);
+    accessUntil=null;ended=true;
+    assert.deepEqual((await readerWallet()).memberBookIds,[]);
+    assert.equal((await request(`/books/${memberBook}/package`)).statusCode,200);
+    assert.equal((await readerWallet()).balance,3*membership.credits-2);
+    await voidCreditOrder(packOrder);
+    assert.equal((await readerWallet()).balance,3*membership.credits);
+    assert.equal(await owned(customer,book),false);
+    assert.equal(await owned(customer,memberBook),false);
+    assert.equal((await request(`/books/${memberBook}/package`)).statusCode,403);
+   }finally{
+    await app.close();
+    await pool.query('DELETE FROM credit_allocations WHERE spend_id IN (SELECT id FROM credit_spends WHERE reader_id=$1)',[customer]);
+    await pool.query('DELETE FROM credit_spends WHERE reader_id=$1',[customer]);
+    await pool.query('DELETE FROM credit_grants WHERE reader_id=$1',[customer]);
+    await pool.query('DELETE FROM credit_pack_purchases WHERE reader_id=$1',[customer]);
+    await pool.query('DELETE FROM memberships WHERE reader_id=$1',[customer]);
+    await pool.query('DELETE FROM voided_credit_orders WHERE order_id=$1',[packOrder]);
+   }
+  });
+
+  await t.test('registration grants two credits once and each monthly tier matches its one-time pack',async()=>{
+   const {createApp:createReaderApp}=await import('../server/app.js');
+   const {creditPacks,memberships}=await import('../server/commerce.js');
+   const customer=prefix+'-registered', prior=prefix+'-existing-wallet';
+   const readerApp=createReaderApp({authenticate:async token=>token,play,commerce:{
+    creditPackReceipt:async(productId,token)=>({state:'purchased',accountId:accountId(customer),orderId:token+'-'+productId,consumed:false}),
+    consumeCreditPack:async()=>{},
+    membershipReceipt:async token=>({
+     productId:token.endsWith('small')?memberships[0].productId:memberships[1].productId,
+     accountId:accountId(customer),accessUntil:new Date(Date.now()+60_000),acknowledged:true,orderId:token+'-order',ended:false,
+    }),
+    membershipOrders:async(_,__,ids)=>ids.map(orderId=>({orderId,paid:true,voided:false})),
+    acknowledgeMembership:async()=>{},
+   }});
+   const request=(url:string,payload?:object,who=customer)=>readerApp.inject({method:payload?'POST':'GET',url,headers:{authorization:'Bearer '+who},payload});
+   try{
+    const signIns=await Promise.all(Array.from({length:8},()=>request('/me')));
+    for(const result of signIns){assert.equal(result.statusCode,200);assert.equal(result.json().freeRemaining,0);}
+    const wallet=(await request('/me/wallet')).json();
+    assert.equal(wallet.balance,2);
+    assert.deepEqual(wallet.creditPacks.map((product:{credits:number})=>product.credits),[2,8]);
+    assert.deepEqual(wallet.memberships.map((product:{credits:number})=>product.credits),[2,8]);
+    assert.equal((await request(`/books/${books[0]}/claim`,{})).statusCode,402);
+    assert.equal((await request(`/books/${books[0]}/redeem`,{creditPrice:1})).json().balance,1);
+    await request('/me');
+    assert.equal((await request('/me/wallet')).json().balance,1);
+
+    await existingReader(prior);
+    assert.equal((await request('/me',undefined,prior)).json().freeRemaining,3);
+    assert.equal((await request('/me/wallet',undefined,prior)).json().balance,0);
+
+    const smallPack={productId:creditPacks[0].productId,token:prefix+'-pack-small'};
+    const largePack={productId:creditPacks[1].productId,token:prefix+'-pack-large'};
+    assert.equal((await request('/me/wallet/credit-packs',smallPack)).json().balance,3);
+    assert.equal((await request('/me/wallet/credit-packs',largePack)).json().balance,11);
+    assert.equal((await request('/me/wallet/credit-packs',smallPack)).json().balance,11);
+    assert.equal((await request('/me/wallet/credit-packs',{...smallPack,productId:largePack.productId})).statusCode,422);
+    assert.equal((await request('/me/wallet/membership',{token:prefix+'-membership-small'})).json().balance,13);
+    assert.equal((await request('/me/wallet/membership',{token:prefix+'-membership-large'})).json().balance,21);
+    assert.equal((await request('/me/wallet/membership',{token:prefix+'-membership-large'})).json().balance,21);
+   }finally{await readerApp.close();}
+  });
+
+  await t.test('a deferred plan change credits the new tier on renewal, then cancellation returns to Free',async t=>{
+   const {createApp:createReaderApp}=await import('../server/app.js');
+   const {memberships}=await import('../server/commerce.js');
+   const {GooglePlay}=await import('../server/google.js');
+   const customer=prefix+'-switch', original=prefix+'-original', replacement=prefix+'-replacement';
+   const [small,large]=memberships.map(plan=>plan.productId);
+   const initialOrder='GPA.1245-4231-6927-00554', renewalOrder='GPA.1234-4321-5927-61554..0';
+   const firstEnd=new Date(Date.now()+60_000).toISOString(), nextEnd=new Date(Date.now()+120_000).toISOString();
+   const expired=new Date(Date.now()-1000).toISOString();
+   const originalLine={
+    productId:small, expiryTime:firstEnd, latestSuccessfulOrderId:initialOrder,
+    offerDetails:{basePlanId:'monthly'}, autoRenewingPlan:{autoRenewEnabled:true},
+   };
+   const newLine={productId:large,offerDetails:{basePlanId:'monthly'},autoRenewingPlan:{autoRenewEnabled:true}};
+   let replacementState='ACTIVE', acknowledged=false;
+   let replacementLines:object[]=[newLine,{...originalLine,autoRenewingPlan:{autoRenewEnabled:false},deferredItemReplacement:{productId:large}}];
+   const verifiedOrders:string[][]=[];
+   const commerce=new GooglePlay();
+   t.mock.method(commerce as unknown as {commerceRequest:(url:string,method?:string)=>Promise<unknown>},'commerceRequest',async(url:string,method?:string)=>{
+    if(method==='POST'){acknowledged=true;return {};}
+    if(url.includes('/orders:batchGet')){
+     const orders=new URL(url).searchParams.getAll('orderIds');
+     verifiedOrders.push(orders);
+     return {orders:orders.map(orderId=>({
+      orderId, purchaseToken:orderId===initialOrder?original:replacement, state:'PROCESSED', total:{units:'1'},
+      lineItems:[{productId:orderId===initialOrder?small:large, subscriptionDetails:{basePlanId:'monthly'}}],
+     }))};
+    }
+    if(url.endsWith('/'+original))return {
+     subscriptionState:'SUBSCRIPTION_STATE_ACTIVE',acknowledgementState:'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',
+     externalAccountIdentifiers:{obfuscatedExternalAccountId:accountId(customer)},lineItems:[originalLine],
+    };
+    assert.ok(url.endsWith('/'+replacement));
+    return {
+     subscriptionState:'SUBSCRIPTION_STATE_'+replacementState,linkedPurchaseToken:original,
+     acknowledgementState:acknowledged?'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED':'ACKNOWLEDGEMENT_STATE_PENDING',
+     lineItems:replacementLines,
+    };
+   });
+   const readerApp=createReaderApp({authenticate:async token=>token,play,commerce});
+   const request=(url:string,payload?:object)=>readerApp.inject({method:payload?'POST':'GET',url,headers:{authorization:'Bearer '+customer},payload});
+   const wallet=async(token?:string)=>{
+    const response=token ? await request('/me/wallet/membership',{token}) : await request('/me/wallet');
+    assert.equal(response.statusCode,200,response.body);
+    return response.json();
+   };
+   try{
+    const originalWallet=await wallet(original);
+    assert.equal(originalWallet.balance,4);
+    assert.deepEqual(originalWallet.currentMembership,{productId:small,credits:2,status:'active',nextCredits:null});
+    const scheduled=await wallet(replacement);
+    assert.equal(scheduled.balance,4);
+    assert.equal(scheduled.memberUntil,firstEnd);
+    assert.deepEqual(scheduled.currentMembership,{productId:small,credits:2,status:'active',nextCredits:8});
+    assert.equal(acknowledged,true);
+    assert.deepEqual(verifiedOrders,[[initialOrder]]);
+    assert.equal((await request(`/books/${books[0]}/redeem`,{creditPrice:1})).json().balance,3);
+
+    replacementState='CANCELED';
+    replacementLines=[newLine,{...originalLine,autoRenewingPlan:{autoRenewEnabled:false}}];
+    const canceledWhileScheduled=await wallet(replacement);
+    assert.equal(canceledWhileScheduled.currentMembership.status,'ending');
+    assert.equal(canceledWhileScheduled.memberUntil,firstEnd);
+    assert.equal(canceledWhileScheduled.balance,3);
+
+    replacementState='ACTIVE';
+    replacementLines=[{...originalLine,expiryTime:expired},{...newLine,expiryTime:nextEnd,latestSuccessfulOrderId:renewalOrder}];
+    const switched=await wallet();
+    assert.equal(switched.balance,11);
+    assert.equal(switched.memberUntil,nextEnd);
+    assert.deepEqual(switched.currentMembership,{productId:large,credits:8,status:'active',nextCredits:null});
+    assert.equal((await wallet(replacement)).balance,11);
+    assert.deepEqual(verifiedOrders,[[initialOrder],[renewalOrder]]);
+
+    replacementState='CANCELED';
+    const ending=await wallet();
+    assert.equal(ending.currentMembership.status,'ending');
+    assert.equal(ending.memberUntil,nextEnd);
+    assert.ok(ending.memberBookIds.includes(books[1]));
+    replacementState='EXPIRED';
+    const free=await wallet();
+    assert.equal(free.currentMembership,null);
+    assert.deepEqual(free.memberBookIds,[]);
+    assert.equal(free.balance,11);
+    assert.equal(await owned(customer,books[0]),true);
+    assert.equal(await owned(customer,books[1]),false);
+   }finally{await readerApp.close();}
+  });
+
  }finally{
-  await app.close();await pool.query('DELETE FROM families WHERE owner_id LIKE $1',[prefix+'%']);await pool.query('DELETE FROM purchases WHERE reader_id LIKE $1',[prefix+'%']);await pool.query('DELETE FROM free_claims WHERE reader_id LIKE $1',[prefix+'%']);await pool.query('DELETE FROM books WHERE id=ANY($1)',[[...books,prefix+'-publication']]);await pool.query('DELETE FROM readers WHERE id LIKE $1',[prefix+'%']);await rm(dir,{recursive:true,force:true});await pool.end();
+  await app.close();await pool.query('DELETE FROM families WHERE owner_id LIKE $1',[prefix+'%']);await pool.query('DELETE FROM purchases WHERE reader_id LIKE $1',[prefix+'%']);await pool.query('DELETE FROM free_claims WHERE reader_id LIKE $1',[prefix+'%']);
+  await pool.query('DELETE FROM credit_allocations WHERE spend_id IN (SELECT id FROM credit_spends WHERE reader_id LIKE $1)',[prefix+'%']);
+  for(const table of ['credit_spends','credit_grants','credit_pack_purchases','memberships']){
+   await pool.query(`DELETE FROM ${table} WHERE reader_id LIKE $1`,[prefix+'%']);
+  }
+  await pool.query('DELETE FROM books WHERE id=ANY($1)',[[...books,prefix+'-publication']]);await pool.query('DELETE FROM readers WHERE id LIKE $1',[prefix+'%']);await rm(dir,{recursive:true,force:true});await pool.end();
  }
 });
