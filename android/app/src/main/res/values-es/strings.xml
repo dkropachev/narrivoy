@@ -64,4 +64,42 @@
  <string name="purchases_checked">Compras verificadas. Tu biblioteca está actualizada.</string>
  <string name="payment_pending">El pago está pendiente. El libro se desbloqueará cuando Google Play lo complete.</string>
  <string name="signed_in">Cuenta conectada</string>
+ <string name="credit_balance">Saldo de créditos: %1$d</string>
+ <string name="buy_credits">Comprar %1$d créditos por %2$s</string>
+ <string name="membership_title">Suscripción</string>
+ <string name="membership_back_shop">Volver a la tienda</string>
+ <string name="membership_back_preferences">Volver a preferencias</string>
+ <string name="membership_credit_plan">%1$d créditos al mes</string>
+ <string name="membership_free">Cuenta gratuita</string>
+ <string name="membership_paid">Suscripción de pago</string>
+ <string name="membership_your_plan">Tu plan</string>
+ <string name="membership_sign_in">Inicia sesión para ver tu plan y las suscripciones disponibles.</string>
+ <string name="membership_status_unavailable">No pudimos consultar tu plan. Pulsa Actualizar o abre Google Play.</string>
+ <string name="membership_free_help">Compra créditos cuando los necesites. Los libros que canjees se quedan en tu biblioteca.</string>
+ <string name="membership_ending">Tu cuenta pasará al plan gratuito el %1$s. Conservarás tus libros y créditos sin usar.</string>
+ <string name="membership_billing_attention">Consulta tu suscripción o forma de pago en Google Play.</string>
+ <string name="membership_change_scheduled">Tu plan cambiará a %1$d créditos al mes el %2$s.</string>
+ <string name="membership_renewal">Se renueva el %1$s.</string>
+ <string name="membership_monthly_plans">Planes mensuales</string>
+ <string name="membership_change_plan">Cambiar de plan</string>
+ <string name="membership_plan_benefits">Cada mes pagado incluye créditos y acceso al catálogo de la suscripción. Los planes se renuevan automáticamente.</string>
+ <string name="membership_change_help">Tu nuevo plan y sus créditos comienzan en la próxima renovación.</string>
+ <string name="membership_join_plan">Suscribirme · %1$d créditos por %2$s al mes</string>
+ <string name="membership_choose_plan">Cambiar a %1$d créditos por %2$s al mes</string>
+ <string name="membership_prices_unavailable">Los precios de Google Play no están disponibles. Pulsa Actualizar para volver a intentarlo.</string>
+ <string name="membership_switch_free">Pasar al plan gratuito</string>
+ <string name="membership_switch_free_help">Cancela en Google Play para detener la renovación. Tendrás acceso hasta que termine el período pagado y conservarás los libros canjeados y los créditos sin usar.</string>
+ <string name="membership_cancel_play">Cancelar suscripción en Google Play</string>
+ <string name="membership_manage_play">Gestionar en Google Play</string>
+ <string name="membership_checkout_refresh">Es posible que tu suscripción haya cambiado. Restaura las compras en la tienda y vuelve a intentarlo.</string>
+ <string name="included_membership">Incluido en la suscripción</string>
+ <string name="redeem_confirm_action">Quedarme con el libro</string>
+ <plurals name="redeem_book">
+  <item quantity="one">Quedármelo por %1$d crédito</item>
+  <item quantity="other">Quedármelo por %1$d créditos</item>
+ </plurals>
+ <plurals name="redeem_confirm">
+  <item quantity="one">Usa %1$d crédito para quedarte con este libro en tu biblioteca.</item>
+  <item quantity="other">Usa %1$d créditos para quedarte con este libro en tu biblioteca.</item>
+ </plurals>
 </resources>

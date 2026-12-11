@@ -65,4 +65,42 @@
  <string name="purchases_checked">Purchases checked. Your library is up to date.</string>
  <string name="payment_pending">Payment is pending. The book will unlock after Google Play completes it.</string>
  <string name="signed_in">Account connected</string>
+ <string name="credit_balance">Credit balance: %1$d</string>
+ <string name="buy_credits">Buy %1$d credits for %2$s</string>
+ <string name="membership_title">Membership</string>
+ <string name="membership_back_shop">Back to Shop</string>
+ <string name="membership_back_preferences">Back to Preferences</string>
+ <string name="membership_credit_plan">%1$d credits per month</string>
+ <string name="membership_free">Free account</string>
+ <string name="membership_paid">Paid membership</string>
+ <string name="membership_your_plan">Your plan</string>
+ <string name="membership_sign_in">Sign in to see your plan and available memberships.</string>
+ <string name="membership_status_unavailable">We couldn’t check your plan. Tap Refresh or open Google Play.</string>
+ <string name="membership_free_help">Buy credits whenever you need them. Books you redeem stay in your library.</string>
+ <string name="membership_ending">Your account switches to Free on %1$s. You’ll keep your books and unused credits.</string>
+ <string name="membership_billing_attention">Check your subscription or payment method in Google Play.</string>
+ <string name="membership_change_scheduled">Your plan changes to %1$d credits per month on %2$s.</string>
+ <string name="membership_renewal">Renews on %1$s.</string>
+ <string name="membership_monthly_plans">Monthly plans</string>
+ <string name="membership_change_plan">Change plan</string>
+ <string name="membership_plan_benefits">Every paid month includes credits and access to the member catalog. Plans renew automatically.</string>
+ <string name="membership_change_help">Your new plan and its credits start on your next renewal.</string>
+ <string name="membership_join_plan">Join · %1$d credits for %2$s a month</string>
+ <string name="membership_choose_plan">Switch to %1$d credits for %2$s a month</string>
+ <string name="membership_prices_unavailable">Google Play prices are unavailable. Tap Refresh to try again.</string>
+ <string name="membership_switch_free">Switch to Free</string>
+ <string name="membership_switch_free_help">Cancel in Google Play to stop renewal. You’ll keep membership access through the paid period, plus your redeemed books and unused credits.</string>
+ <string name="membership_cancel_play">Cancel membership in Google Play</string>
+ <string name="membership_manage_play">Manage in Google Play</string>
+ <string name="membership_checkout_refresh">Your membership may have changed. Restore purchases from the Shop and try again.</string>
+ <string name="included_membership">Included with membership</string>
+ <string name="redeem_confirm_action">Keep this book</string>
+ <plurals name="redeem_book">
+  <item quantity="one">Keep for %1$d credit</item>
+  <item quantity="other">Keep for %1$d credits</item>
+ </plurals>
+ <plurals name="redeem_confirm">
+  <item quantity="one">Spend %1$d credit to keep this book in your library.</item>
+  <item quantity="other">Spend %1$d credits to keep this book in your library.</item>
+ </plurals>
 </resources>

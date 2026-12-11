@@ -31,3 +31,43 @@ CREATE TABLE IF NOT EXISTS family_invitations (
  expires_at timestamptz NOT NULL, used_by text REFERENCES readers,
  created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE books ADD COLUMN IF NOT EXISTS credit_price integer NOT NULL DEFAULT 1 CHECK(credit_price>0);
+ALTER TABLE books ADD COLUMN IF NOT EXISTS membership_included boolean NOT NULL DEFAULT true;
+ALTER TABLE readers ADD COLUMN IF NOT EXISTS play_account_id text;
+ALTER TABLE readers ADD COLUMN IF NOT EXISTS free_claim_limit smallint NOT NULL DEFAULT 3 CHECK(free_claim_limit BETWEEN 0 AND 3);
+CREATE UNIQUE INDEX IF NOT EXISTS readers_play_account ON readers(play_account_id);
+
+CREATE TABLE IF NOT EXISTS credit_pack_purchases (
+ token text PRIMARY KEY, reader_id text NOT NULL REFERENCES readers,
+ settled boolean NOT NULL DEFAULT false
+);
+ALTER TABLE credit_pack_purchases ADD COLUMN IF NOT EXISTS product_id text NOT NULL DEFAULT 'narrivoy_credits_10';
+CREATE TABLE IF NOT EXISTS memberships (
+ token text PRIMARY KEY, reader_id text NOT NULL REFERENCES readers,
+ access_until timestamptz, last_order_id text, settled boolean NOT NULL DEFAULT false, checked_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS product_id text;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active';
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS next_product_id text;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS replaces_token text;
+CREATE INDEX IF NOT EXISTS memberships_replaces_token ON memberships(replaces_token) WHERE replaces_token IS NOT NULL;
+CREATE INDEX IF NOT EXISTS memberships_reader ON memberships(reader_id);
+CREATE TABLE IF NOT EXISTS voided_credit_orders (order_id text PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS credit_grants (
+ order_id text PRIMARY KEY, reader_id text NOT NULL REFERENCES readers,
+ amount integer NOT NULL CHECK(amount>0), revoked boolean NOT NULL DEFAULT false,
+ created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS credit_grants_reader ON credit_grants(reader_id);
+CREATE TABLE IF NOT EXISTS credit_spends (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, reader_id text NOT NULL REFERENCES readers,
+ purpose text NOT NULL, reference_id text NOT NULL, amount integer NOT NULL CHECK(amount>0),
+ revoked boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS credit_spends_active_reference
+ ON credit_spends(reader_id,purpose,reference_id) WHERE NOT revoked;
+CREATE TABLE IF NOT EXISTS credit_allocations (
+ spend_id bigint NOT NULL REFERENCES credit_spends, order_id text NOT NULL REFERENCES credit_grants,
+ amount integer NOT NULL CHECK(amount>0), PRIMARY KEY(spend_id,order_id)
+);
+CREATE INDEX IF NOT EXISTS credit_allocations_order ON credit_allocations(order_id);

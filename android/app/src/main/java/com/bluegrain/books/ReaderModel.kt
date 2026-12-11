@@ -21,8 +21,10 @@ class ReaderModel(app:Application):AndroidViewModel(app){
  val player=ExoPlayer.Builder(app).build().apply{setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(),true);setHandleAudioBecomingNoisy(true)}
  private val mutable=MutableStateFlow(ReaderUi(installed=libraryBooks(),settings=ReaderSettings(uiLanguage=prefs.getString("uiLanguage","en")!!,language=prefs.getString("language","en")!!,explanation=prefs.getString("explanation","ru")!!,speed=prefs.getFloat("speed",1f),narration=prefs.getBoolean("narration",true),autoScroll=prefs.getBoolean("autoScroll",true),reducedMotion=prefs.getBoolean("reducedMotion",false))))
  val ui=mutable.asStateFlow();private var resumeAfterLookup=false;private var tick=0
+ private var membershipExpiryJob:Job?=null
  init{
   migrateProgress(mutable.value.installed)
+  scheduleMembershipExpiry()
   viewModelScope.launch{while(isActive){delay(40);if(mutable.value.opened!=null){val position=player.currentPosition.coerceAtLeast(0);mutable.value=mutable.value.copy(position=position,playing=player.isPlaying);if(++tick%25==0)saveProgress()}}}
   if(BuildConfig.DEMO&&mutable.value.installed.none{it.directory.name.endsWith("-${BuildConfig.BUNDLED_BOOK_HASH.take(12)}")}){
    viewModelScope.launch{
@@ -51,7 +53,7 @@ class ReaderModel(app:Application):AndroidViewModel(app){
   prefs.edit().putInt("progressVersion:${book.book.id}",book.book.version).putLong("position:$key",position).putString("passage:$key",state.visiblePassage).putBoolean("reading:${book.book.id}",!completed).apply()
  }
  private fun libraryBooks():List<InstalledBook>{
-  val owned=prefs.getStringSet("ownership",emptySet())!!
+  val owned=ownedIds()+memberIds()
   return orderLibrary(store.installed().filter{BuildConfig.DEMO||it.book.id in owned}){book->
    val started=book.book.editions.keys.any{prefs.contains("position:${book.book.id}:$it")||prefs.contains("passage:${book.book.id}:$it")}
    LibraryProgress(prefs.getBoolean("reading:${book.book.id}",started),prefs.getLong("lastOpened:${book.book.id}",0))
@@ -96,9 +98,36 @@ class ReaderModel(app:Application):AndroidViewModel(app){
  fun background(){saveProgress();player.pause();resumeAfterLookup=false;mutable.value=mutable.value.copy(playing=false)}
  fun message(text:String?){mutable.value=mutable.value.copy(message=text)}
  fun busy(value:Boolean){mutable.value=mutable.value.copy(busy=value)}
- fun account(accountId:String){if(prefs.getString("account",null)!=accountId){prefs.edit().putString("account",accountId).putStringSet("ownership",emptySet()).apply();closeBook();reload()}}
+ fun account(accountId:String){
+  if(prefs.getString("account",null)==accountId)return
+  prefs.edit().putString("account",accountId).remove("ownership").remove("memberBookIds").remove("memberUntil").apply()
+  closeBook()
+  scheduleMembershipExpiry()
+ }
  fun ownedIds():Set<String> = prefs.getStringSet("ownership",emptySet())!!.toSet()
+ fun memberIds():Set<String> = if(prefs.getLong("memberUntil",0)>System.currentTimeMillis())prefs.getStringSet("memberBookIds",emptySet())!!.toSet() else emptySet()
  fun hasAccount()=prefs.contains("account")
- fun ownership(ids:Set<String>){prefs.edit().putStringSet("ownership",ids).apply();if(!BuildConfig.DEMO&&mutable.value.opened?.book?.id?.let{it !in ids}==true)closeBook();reload()}
+ fun ownership(ids:Set<String>){
+  prefs.edit().putStringSet("ownership",ids).apply()
+  refreshAccess()
+ }
+ fun membership(wallet:WalletStatus){
+  prefs.edit().putLong("memberUntil",wallet.memberUntil).putStringSet("memberBookIds",wallet.memberBookIds).apply()
+  scheduleMembershipExpiry()
+  refreshAccess()
+ }
+ private fun scheduleMembershipExpiry(){
+  membershipExpiryJob?.cancel()
+  val until=prefs.getLong("memberUntil",0)
+  if(until>System.currentTimeMillis())membershipExpiryJob=viewModelScope.launch{
+   while(System.currentTimeMillis()<until)delay((until-System.currentTimeMillis()).coerceIn(1L,60_000L))
+   refreshAccess()
+  }
+ }
+ private fun refreshAccess(){
+  val available=ownedIds()+memberIds()
+  if(!BuildConfig.DEMO&&mutable.value.opened?.book?.id?.let{it !in available}==true)closeBook()
+  reload()
+ }
  override fun onCleared(){saveProgress();player.release();super.onCleared()}
 }

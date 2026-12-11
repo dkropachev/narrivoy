@@ -64,4 +64,46 @@
  <string name="purchases_checked">Покупки проверены. Ваша библиотека обновлена.</string>
  <string name="payment_pending">Платёж обрабатывается. Книга станет доступна после его подтверждения в Google Play.</string>
  <string name="signed_in">Аккаунт подключён</string>
+ <string name="credit_balance">Баланс кредитов: %1$d</string>
+ <string name="buy_credits">Купить кредиты (%1$d) за %2$s</string>
+ <string name="membership_title">Подписка</string>
+ <string name="membership_back_shop">Назад в магазин</string>
+ <string name="membership_back_preferences">Назад в настройки</string>
+ <string name="membership_credit_plan">Кредитов в месяц: %1$d</string>
+ <string name="membership_free">Бесплатный аккаунт</string>
+ <string name="membership_paid">Платная подписка</string>
+ <string name="membership_your_plan">Ваш тариф</string>
+ <string name="membership_sign_in">Войдите, чтобы посмотреть свой тариф и доступные подписки.</string>
+ <string name="membership_status_unavailable">Не удалось проверить тариф. Нажмите «Обновить» или откройте Google Play.</string>
+ <string name="membership_free_help">Покупайте кредиты по мере необходимости. Книги, купленные за кредиты, остаются в вашей библиотеке.</string>
+ <string name="membership_ending">Ваш аккаунт станет бесплатным %1$s. Книги и неиспользованные кредиты сохранятся.</string>
+ <string name="membership_billing_attention">Проверьте подписку или способ оплаты в Google Play.</string>
+ <string name="membership_change_scheduled">С %2$s в вашем тарифе будет %1$d кредитов в месяц.</string>
+ <string name="membership_renewal">Дата продления: %1$s.</string>
+ <string name="membership_monthly_plans">Ежемесячные тарифы</string>
+ <string name="membership_change_plan">Сменить тариф</string>
+ <string name="membership_plan_benefits">Каждый оплаченный месяц включает кредиты и доступ к каталогу подписки. Тарифы продлеваются автоматически.</string>
+ <string name="membership_change_help">Новый тариф и его кредиты будут доступны при следующем продлении.</string>
+ <string name="membership_join_plan">Оформить подписку · %1$d кр. за %2$s в месяц</string>
+ <string name="membership_choose_plan">Перейти на %1$d кр. за %2$s в месяц</string>
+ <string name="membership_prices_unavailable">Цены Google Play недоступны. Нажмите «Обновить», чтобы повторить попытку.</string>
+ <string name="membership_switch_free">Перейти на бесплатный аккаунт</string>
+ <string name="membership_switch_free_help">Отмените подписку в Google Play, чтобы остановить продление. Подписка действует до конца оплаченного периода. Купленные книги и неиспользованные кредиты сохранятся.</string>
+ <string name="membership_cancel_play">Отменить подписку в Google Play</string>
+ <string name="membership_manage_play">Управлять в Google Play</string>
+ <string name="membership_checkout_refresh">Ваша подписка могла измениться. Восстановите покупки в магазине и попробуйте снова.</string>
+ <string name="included_membership">Входит в подписку</string>
+ <string name="redeem_confirm_action">Оставить книгу себе</string>
+ <plurals name="redeem_book">
+  <item quantity="one">Оставить за %1$d кредит</item>
+  <item quantity="few">Оставить за %1$d кредита</item>
+  <item quantity="many">Оставить за %1$d кредитов</item>
+  <item quantity="other">Оставить за %1$d кредита</item>
+ </plurals>
+ <plurals name="redeem_confirm">
+  <item quantity="one">Потратьте %1$d кредит, чтобы оставить книгу в своей библиотеке.</item>
+  <item quantity="few">Потратьте %1$d кредита, чтобы оставить книгу в своей библиотеке.</item>
+  <item quantity="many">Потратьте %1$d кредитов, чтобы оставить книгу в своей библиотеке.</item>
+  <item quantity="other">Потратьте %1$d кредита, чтобы оставить книгу в своей библиотеке.</item>
+ </plurals>
 </resources>

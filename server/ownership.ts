@@ -1,10 +1,27 @@
 import {createHash} from 'node:crypto';
 import {transaction,pool,HttpError} from './db.js';
 export const accountId=(subject:string)=>createHash('sha256').update(subject).digest('hex');
-export async function ensureReader(id:string){await pool.query('INSERT INTO readers(id) VALUES($1) ON CONFLICT DO NOTHING',[id]);}
+export async function ensureReader(id:string){
+ const playAccount=accountId(id);
+ await pool.query(`WITH registered AS (
+  INSERT INTO readers(id,play_account_id,free_claim_limit) VALUES($1,$2,0) ON CONFLICT DO NOTHING
+  RETURNING id
+ ), backfilled AS (
+  UPDATE readers SET play_account_id=$2 WHERE id=$1 AND play_account_id IS NULL
+ )
+ INSERT INTO credit_grants(order_id,reader_id,amount) SELECT $3,id,2 FROM registered`,[id,playAccount,'signup:'+playAccount]);
+}
+export async function freeClaimsRemaining(reader:string){
+ const {rows:[row]}=await pool.query(`SELECT free_claim_limit -
+  (SELECT count(*)::int FROM free_claims WHERE reader_id=readers.id) AS remaining FROM readers WHERE id=$1`,[reader]);
+ return row.remaining as number;
+}
 export const familyReadersSql=`SELECT $1::text AS reader_id UNION SELECT peer.reader_id FROM family_members me JOIN family_members peer ON peer.family_id=me.family_id WHERE me.reader_id=$1`;
+export const permanentBooksSql=`SELECT book_id FROM free_claims WHERE reader_id IN (SELECT reader_id FROM eligible)
+ UNION SELECT book_id FROM purchases WHERE reader_id IN (SELECT reader_id FROM eligible) AND state='purchased'
+ UNION SELECT reference_id AS book_id FROM credit_spends WHERE reader_id IN (SELECT reader_id FROM eligible) AND purpose='book' AND NOT revoked`;
 export async function ownedBookIds(reader:string){
- const r=await pool.query(`WITH eligible AS (${familyReadersSql}) SELECT book_id FROM free_claims WHERE reader_id IN(SELECT reader_id FROM eligible) UNION SELECT book_id FROM purchases WHERE reader_id IN(SELECT reader_id FROM eligible) AND state='purchased'`,[reader]);
+ const r=await pool.query(`WITH eligible AS (${familyReadersSql}) ${permanentBooksSql}`,[reader]);
  return r.rows.map(x=>x.book_id as string);
 }
 export async function owned(reader:string,book:string){return (await ownedBookIds(reader)).includes(book);}
@@ -15,16 +32,15 @@ export async function reconcileFamily(play:PlayProvider,reader:string){
 export async function claimFree(reader:string,book:string){
  return transaction(async db=>{
   // The reader row serializes every distinct claim, including concurrent devices.
-  await db.query('SELECT id FROM readers WHERE id=$1 FOR UPDATE',[reader]);
+  const {rows:[account]}=await db.query('SELECT free_claim_limit FROM readers WHERE id=$1 FOR UPDATE',[reader]);
   const b=await db.query('SELECT id FROM books WHERE id=$1 AND published=true',[book]);if(!b.rowCount)throw new HttpError(404,'Book is not published');
   const claims=await db.query('SELECT book_id,slot FROM free_claims WHERE reader_id=$1',[reader]);
-  if(claims.rows.some(c=>c.book_id===book))return {owned:true,freeRemaining:3-claims.rowCount!};
-  if((await db.query("SELECT 1 FROM purchases WHERE reader_id=$1 AND book_id=$2 AND state='purchased'",[reader,book])).rowCount)return {owned:true,freeRemaining:3-claims.rowCount!};
-  const shared=await db.query(`WITH eligible AS (${familyReadersSql}) SELECT 1 FROM free_claims WHERE reader_id IN(SELECT reader_id FROM eligible) AND book_id=$2 UNION ALL SELECT 1 FROM purchases WHERE reader_id IN(SELECT reader_id FROM eligible) AND book_id=$2 AND state='purchased' LIMIT 1`,[reader,book]);
-  if(shared.rowCount)return {owned:true,freeRemaining:3-claims.rowCount!};
-  if(claims.rowCount!>=3)throw new HttpError(402,'Three free books already claimed');
+  const shared=await db.query(`WITH eligible AS (${familyReadersSql}) SELECT 1 FROM (${permanentBooksSql}) owned WHERE book_id=$2`,[reader,book]);
+  const remaining=account.free_claim_limit-claims.rows.length;
+  if(shared.rowCount)return {owned:true,freeRemaining:remaining};
+  if(remaining<=0)throw new HttpError(402,'No free book claims available');
   const slot=[1,2,3].find(x=>!claims.rows.some(c=>c.slot===x));
-  await db.query('INSERT INTO free_claims(reader_id,book_id,slot) VALUES($1,$2,$3)',[reader,book,slot]);return {owned:true,freeRemaining:2-claims.rowCount!};
+  await db.query('INSERT INTO free_claims(reader_id,book_id,slot) VALUES($1,$2,$3)',[reader,book,slot]);return {owned:true,freeRemaining:remaining-1};
  });
 }
 export type VerifiedPurchase={state:'pending'|'purchased'|'revoked';accountId?:string;acknowledged:boolean};

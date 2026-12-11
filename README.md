@@ -116,11 +116,29 @@ Media3 provides narration playback and audio focus. Tapping a word pauses playba
 
 ## Ownership and Google Play
 
-Set `GOOGLE_CLIENT_ID`, `ANDROID_PACKAGE`, and `GOOGLE_APPLICATION_CREDENTIALS` for a service account authorized for the app in Play Console. Create non-consumable one-time products matching each book's `product_id` (first book: `book_la_luz_del_faro`). Upload a signed build to a Play testing track and configure license testers before testing real billing.
+Set `GOOGLE_CLIENT_ID`, `ANDROID_PACKAGE`, and `GOOGLE_APPLICATION_CREDENTIALS` for a service account authorized for the app in Play Console. The reader API can restore legacy non-consumable book receipts using each book's `product_id`. New purchases in the shop use the credit products below. Upload a signed build to a Play testing track and configure license testers before testing real billing.
 
-Reader identity is the verified Google ID-token subject. The first three distinct chosen books receive permanent claims, serialized by a PostgreSQL reader-row lock with unique slots. Claims are independent of editions. Subsequent purchases are verified server-side against Google Play and bound to the app's obfuscated reader ID. Pending purchases grant nothing. Purchased rows are committed before acknowledgement; unacknowledged rows are retried by reconciliation. Restoration reuses the purchase token. Refund/cancellation revokes purchased ownership while retaining any permanent free claim.
+Reader identity is the verified Google ID-token subject. Registration adds two starter credits once. Existing accounts keep their previous allowance of up to three permanent free claims. Claims are independent of editions. Purchases are verified server-side against Google Play and bound to the app's obfuscated reader ID. Pending purchases grant nothing. Purchased rows are committed before acknowledgement; unacknowledged rows are retried by reconciliation. Restoration reuses the purchase token. Refunds that revoke a direct purchase preserve any permanent free claim.
 
 Configure authenticated Pub/Sub push to `/play/notifications`, with `PUBSUB_AUDIENCE` and `PUBSUB_SERVICE_EMAIL`. The handler verifies Google OIDC identity and package name, deduplicates message IDs, then reconciles authoritative Play state. Voided-purchase notifications revoke a known token immediately. Reconciliation also runs every ten minutes and on `/me/ownership`. Google service outages fail closed for verification and preserve the last offline cache until a successful reconciliation. A refunded book already installed offline is withdrawn when the app next successfully reconciles.
+
+### Credit packs and membership
+
+The shop uses one credit balance for one-time packs and membership grants. A reader can redeem credits for permanent access to all editions of a book, and family members share redeemed books under the same rules as other owned books. Membership also grants temporary access to the member catalog. When membership ends, readers keep their unused credits and previously redeemed books. Refunds that revoke payment remove the credits from that order and withdraw any book redemption funded by them.
+
+Open **Membership** from Shop or Preferences to see your plan. Changes between paid plans take effect at the next renewal, when the new plan's payment grants its credits. **Cancel membership in Google Play** opens the subscription settings. Once Google Play confirms cancellation, the app shows when the account will return to Free.
+
+| US price | Credits paid out | One-time product | Monthly subscription |
+|---|---:|---|---|
+| $1.00 | 2 | `narrivoy_credits_2` | `narrivoy_membership_2` |
+| $4.00 | 8 | `narrivoy_credits_8` | `narrivoy_membership_8` |
+
+1. Apply `npm run db:migrate` before updating the reader API and Android app.
+2. Create each Play Console credit pack with a **Buy** option and multi-quantity disabled. The reader can buy the same pack again after the server verifies and consumes the purchase.
+3. Create each subscription with the auto-renewing base plan `monthly` without a trial or introductory offer. Both memberships include the member catalog. Each paid subscription order grants the credit amount in the table. Match each pack to its corresponding subscription price in every market. The Android app displays the prices returned by Play. If you previously configured the 10-credit pack or the 20-credit subscription, stop offering them to new customers. The server still recognizes their receipts.
+4. Give the service account the Play Console permissions to view financial data and orders and to manage orders and subscriptions. Configure real-time developer notifications for subscriptions and one-time products on the existing `/play/notifications` Pub/Sub push endpoint. Release to a Play testing track and use license testers to check checkout, renewal, switching in both directions, cancellation, restoration, and refunds. [Billing API setup](https://developers.google.com/android-publisher/getting_started) · [Real-time notifications](https://developer.android.com/google/play/billing/rtdn-reference)
+
+Published books default to one credit and inclusion in the member catalog. Set `books.credit_price` and `books.membership_included` to change those terms for a title. Existing free claims and direct book receipts are still recognized. The credit ledger records a purpose and reference for each debit, so a future custom-book job can use the same balance.
 
 ## Verify
 
