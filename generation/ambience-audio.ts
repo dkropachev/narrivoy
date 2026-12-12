@@ -40,51 +40,54 @@ function validate(cues: RenderCue[], durationMs: number) {
  }
 }
 
-async function loadAsset(path: string, maxFrames: number) {
+async function loadAsset(path: string, maxFrames: number, signal?: AbortSignal) {
  if (!(await stat(path)).isFile()) throw new Error('Expected a local audio file.');
  const {stdout} = await exec('ffmpeg', [
   '-nostdin', '-v', 'error', '-xerror', '-protocol_whitelist', 'file', '-i', path,
   '-map', '0:a:0', '-af', `aresample=${sampleRate},atrim=end_sample=${maxFrames}`,
   '-ac', String(channels), '-f', 'f32le', 'pipe:1',
- ], {encoding: 'buffer', maxBuffer: maxFrames * frameBytes + 64 * 1024});
+ ], {encoding: 'buffer', maxBuffer: maxFrames * frameBytes + 64 * 1024, signal});
  if (!stdout.length || stdout.length % frameBytes) throw new Error('Decoded audio has no complete samples.');
  return stdout;
 }
 
-async function prepareCues(cues: RenderCue[]) {
- const assets = new Map<string, number>();
- for (const cue of cues) {
-  const path = resolve(cue.assetPath);
-  const length = frames(cue.endMs) - frames(cue.startMs);
-  assets.set(path, Math.max(assets.get(path) ?? 0, length));
- }
- const decoded = new Map<string, Buffer>();
- for (const [path, length] of assets) {
-  try {
-   decoded.set(path, await loadAsset(path, length));
-  } catch (error) {
-   throw new Error(`Cannot decode ambience asset ${path}: ${(error as Error).message}`, {cause: error});
-  }
- }
- return cues.map(cue => {
-  const samples = decoded.get(resolve(cue.assetPath))!;
-  const sourceFrames = samples.length / frameBytes;
-  const start = frames(cue.startMs);
-  const cueFrames = frames(cue.endMs) - start;
-  const length = cue.kind === 'one-shot' ? Math.min(cueFrames, sourceFrames) : cueFrames;
-  const overlaps = cue.kind === 'loop' && sourceFrames < length;
-  const seam = overlaps ? Math.min(seamLimit, Math.floor(sourceFrames / 4)) : 0;
-  return {
-   samples, start, end: start + length, length,
-   cycle: sourceFrames - seam, seam,
-   gain: 10 ** (cue.gainDb / 20),
-   fadeIn: Math.min(length, frames(cue.fadeInMs)),
-   fadeOut: Math.min(length, frames(cue.fadeOutMs)),
-  };
- }).sort((a, b) => a.start - b.start);
+function prepareCue(cue: RenderCue, assetPath: string, samples: Buffer) {
+ const sourceFrames = samples.length / frameBytes;
+ const start = frames(cue.startMs);
+ const cueFrames = frames(cue.endMs) - start;
+ const length = cue.kind === 'one-shot' ? Math.min(cueFrames, sourceFrames) : cueFrames;
+ const overlaps = cue.kind === 'loop' && sourceFrames < length;
+ const seam = overlaps ? Math.min(seamLimit, Math.floor(sourceFrames / 4)) : 0;
+ return {
+  assetPath, samples, start, end: start + length, length,
+  cycle: sourceFrames - seam, seam,
+  gain: 10 ** (cue.gainDb / 20),
+  fadeIn: Math.min(length, frames(cue.fadeInMs)),
+  fadeOut: Math.min(length, frames(cue.fadeOutMs)),
+ };
 }
 
-type PreparedCue = Awaited<ReturnType<typeof prepareCues>>[number];
+type PreparedCue = ReturnType<typeof prepareCue>;
+
+function planCues(cues: RenderCue[]) {
+ const lengths = new Map<string, number>();
+ const ordered = cues.map(cue => {
+  const path = resolve(cue.assetPath);
+  const start = frames(cue.startMs);
+  const length = frames(cue.endMs) - start;
+  lengths.set(path, Math.max(lengths.get(path) ?? 0, length));
+  return {cue, path, start};
+ }).sort((a, b) => a.start - b.start);
+ return {ordered, lengths};
+}
+
+async function decodeAsset(path: string, length: number, signal?: AbortSignal) {
+ try {
+  return await loadAsset(path, length, signal);
+ } catch (error) {
+  throw new Error(`Cannot decode ambience asset ${path}: ${(error as Error).message}`, {cause: error});
+ }
+}
 
 function addCue(block: Float64Array, cue: PreparedCue, blockStart: number, blockEnd: number) {
  const start = Math.max(blockStart, cue.start);
@@ -107,10 +110,11 @@ function addCue(block: Float64Array, cue: PreparedCue, blockStart: number, block
  }
 }
 
-export async function renderAmbience(cues: RenderCue[], durationMs: number, outputPath: string): Promise<void> {
+export async function renderAmbience(cues: RenderCue[], durationMs: number, outputPath: string, signal?: AbortSignal): Promise<void> {
  validate(cues, durationMs);
  const totalFrames = frames(durationMs);
- const prepared = await prepareCues(cues);
+ signal?.throwIfAborted();
+ const {ordered, lengths} = planCues(cues);
  const directory = await mkdtemp(join(tmpdir(), 'book-ambience-'));
  const rawPath = join(directory, 'ambience.f32');
  const wavPath = join(directory, 'ambience.wav');
@@ -120,10 +124,26 @@ export async function renderAmbience(cues: RenderCue[], durationMs: number, outp
   try {
    let next = 0;
    let active: PreparedCue[] = [];
+   const loaded = new Map<string, {samples: Buffer; uses: number}>();
    for (let start = 0; start < totalFrames; start += blockFrames) {
+    signal?.throwIfAborted();
     const end = Math.min(totalFrames, start + blockFrames);
-    active = active.filter(cue => cue.end > start);
-    while (next < prepared.length && prepared[next].start < end) active.push(prepared[next++]);
+    active = active.filter(cue => {
+     if (cue.end > start) return true;
+     const asset = loaded.get(cue.assetPath)!;
+     if (--asset.uses === 0) loaded.delete(cue.assetPath);
+     return false;
+    });
+    while (next < ordered.length && ordered[next].start < end) {
+     const {cue, path} = ordered[next++];
+     let asset = loaded.get(path);
+     if (!asset) {
+      asset = {samples: await decodeAsset(path, lengths.get(path)!, signal), uses: 0};
+      loaded.set(path, asset);
+     }
+     asset.uses++;
+     active.push(prepareCue(cue, path, asset.samples));
+    }
     const block = new Float64Array((end - start) * channels);
     for (const cue of active) addCue(block, cue, start, end);
     const bytes = Buffer.alloc((end - start) * frameBytes);
@@ -145,7 +165,8 @@ export async function renderAmbience(cues: RenderCue[], durationMs: number, outp
    '-nostdin', '-v', 'error', '-xerror', '-n',
    '-f', 'f32le', '-ar', String(sampleRate), '-ac', String(channels), '-i', rawPath,
    '-af', `volume=${gain}`, '-c:a', 'pcm_s24le', '-rf64', 'auto', wavPath,
-  ]);
+  ], {signal});
+  signal?.throwIfAborted();
   await copyFile(wavPath, outputPath, constants.COPYFILE_EXCL);
  } finally {
   await rm(directory, {recursive: true, force: true});

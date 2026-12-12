@@ -1,0 +1,183 @@
+"""Verify an entire Suno passage using independent local Faster Whisper."""
+import json
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unicodedata
+
+import numpy as np
+from faster_whisper import WhisperModel
+from num2words import num2words
+
+
+WORD = re.compile(r"\d+(?:[.,]\d+)?|[^\W\d_]+(?:['’][^\W\d_]+)*")
+UNSEGMENTED = {"ja", "km", "lo", "my", "th", "yue", "zh"}
+ASR_RATE = 16000
+
+
+def letters(value):
+    return "".join(char for char in unicodedata.normalize("NFKD", value.casefold())
+                   if char.isalnum())
+
+
+def say_number(value, language):
+    try:
+        numeric = value.replace(",", ".")
+        parsed = float(numeric) if "." in numeric else int(numeric)
+        return num2words(parsed, lang=language)
+    except (ValueError, OverflowError, NotImplementedError):
+        return value
+
+
+def words(text, language):
+    for match in WORD.finditer(text):
+        word = match.group()
+        spoken = say_number(word, language) if word[0].isdecimal() else word
+        for token in WORD.findall(spoken):
+            yield letters(token)
+
+
+def normalized(text, language):
+    """Return comparable characters with their byte ranges in the input."""
+    offsets = [0]
+    for char in text:
+        offsets.append(offsets[-1] + len(char.encode("utf-8")))
+
+    for match in WORD.finditer(text):
+        value = match.group()
+        if value[0].isdecimal():
+            spoken = say_number(value, language)
+            for char in letters(spoken):
+                yield char, offsets[match.start()], offsets[match.end()]
+        else:
+            for index, char in enumerate(value, match.start()):
+                for item in letters(char):
+                    yield item, offsets[index], offsets[index + 1]
+
+
+def silent_span(segment, audio):
+    # Require independent evidence from both channels before omitting a
+    # high-no-speech transcription. Weak speech remains eligible for review.
+    if segment.no_speech_prob < 0.85:
+        return None
+    start = math.floor(segment.start * ASR_RATE)
+    end = math.ceil(segment.end * ASR_RATE)
+    if start < 0 or end <= start or end > len(audio):
+        return None
+    peak = float(np.max(np.abs(audio[start:end])))
+    if peak >= 10 ** (-55 / 20):
+        return None
+    return {"startMs": round(segment.start * 1000), "endMs": round(segment.end * 1000),
+            "peakDbfs": round(20 * math.log10(peak), 1) if peak else None,
+            "noSpeechProbability": round(segment.no_speech_prob, 3), "transcript": segment.text}
+
+
+def recognize(model, mono, audio, language, use_vad):
+    segments, _ = model.transcribe(mono, language=language, beam_size=5,
+                                   temperature=0, word_timestamps=True, vad_filter=use_vad,
+                                   condition_on_previous_text=False)
+    transcript = []
+    spoken = []
+    ignored = []
+    for segment in segments:
+        silence = silent_span(segment, audio)
+        if silence is not None:
+            ignored.append(silence)
+            continue
+        for word in segment.words or []:
+            transcript.append(word.word)
+            chars = list(normalized(word.word, language))
+            start, end = round(word.start * 1000), round(word.end * 1000)
+            for i, (char, _, _) in enumerate(chars):
+                spoken.append((char, start + (end - start) * i // len(chars),
+                                start + (end - start) * (i + 1) // len(chars)))
+    return "".join(transcript), spoken, ignored
+
+
+def decode_pcm(source, channels):
+    pcm = subprocess.check_output([
+        "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(source),
+        "-map", "0:a:0", "-ac", str(channels), "-ar", str(ASR_RATE), "-f", "f32le", "pipe:1",
+    ])
+    return np.frombuffer(pcm, dtype="<f4")
+
+
+def verify(request, source, audio):
+    language = request["language"].split("-")[0]
+    model = WhisperModel(request["asrModel"], device="cpu", compute_type="int8")
+    mono = decode_pcm(source, 1)
+    samples = decode_pcm(source, 2).reshape(-1, 2)
+    expected = list(normalized(request["script"], language))
+    expected_text = "".join(item[0] for item in expected)
+    expected_words = list(words(request["script"], language))
+    inconclusive = []
+    for use_vad in (True, False):
+        transcript, spoken, ignored = recognize(model, mono, samples, language, use_vad)
+        answer = {"accepted": False, "transcript": transcript, "vadFilter": use_vad,
+                  "findings": [], "ignoredSilentSegments": ignored}
+        actual_text = "".join(item[0] for item in spoken)
+        if not actual_text or expected_text != actual_text:
+            offset = next((i for i, (a, b) in enumerate(zip(expected_text, actual_text)) if a != b),
+                          min(len(expected_text), len(actual_text)))
+            answer["findings"].append(
+                f"Full script mismatch at normalized character {offset + 1}. "
+                f"Expected {expected_text[offset:offset + 26]!r}, heard {actual_text[offset:offset + 26]!r}."
+            )
+            inconclusive.append((offset, answer))
+            continue
+        if language not in UNSEGMENTED and expected_words != list(words(transcript, language)):
+            answer["findings"].append("The transcript and script disagree on spoken word boundaries.")
+            inconclusive.append((len(expected_text), answer))
+            continue
+        break
+    else:
+        # The fallback checks low-energy openings that voice detection can
+        # discard. Both passes decode independently of the expected words.
+        return max(inconclusive, key=lambda item: item[0])[1]
+
+    probe = subprocess.check_output(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(source)],
+        text=True,
+    )
+    total_ms = round(float(probe) * 1000)
+    start_ms = max(0, spoken[0][1] - 230)
+    end_ms = min(total_ms, spoken[-1][2] + 450)
+    duration_ms = end_ms - start_ms
+    if duration_ms <= 0 or spoken[-1][2] > total_ms:
+        answer["findings"].append("Speech timestamps are outside the downloaded audio.")
+        return answer
+
+    with tempfile.TemporaryDirectory(dir=audio.parent) as directory:
+        staged = Path(directory) / "passage.wav"
+        subprocess.run([
+            "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-ss", f"{start_ms / 1000:.3f}", "-i", str(source),
+            "-map", "0:a:0", "-af", f"aresample=48000,apad,atrim=end_sample={duration_ms * 48}",
+            "-ac", "1", "-c:a", "pcm_s16le", str(staged),
+        ], check=True)
+        os.replace(staged, audio)
+
+    timings = []
+    for (_, byte_start, byte_end), (_, start, end) in zip(expected, spoken, strict=True):
+        timings.append({"start": byte_start, "end": byte_end,
+                        "startMs": start - start_ms, "endMs": end - start_ms})
+    return {**answer, "accepted": True, "durationMs": duration_ms, "timings": timings}
+
+
+def main():
+    request, source, audio, output = map(Path, sys.argv[1:])
+    answer = verify(json.loads(request.read_text(encoding="utf-8")), source, audio)
+    fd, staged = tempfile.mkstemp(dir=output.parent, suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(answer, handle, ensure_ascii=False)
+        os.replace(staged, output)
+    finally:
+        Path(staged).unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -8,6 +8,7 @@
     "worker": "tsx generation/worker.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
+    "book:onboard": "sh generation/book-onboarding/run.sh",
     "book:generate": "tsx generation/generate.ts",
     "book:narration": "tsx generation/reference-narration.ts",
     "book:ambience": "tsx generation/ambience.ts",

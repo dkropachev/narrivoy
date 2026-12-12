@@ -88,11 +88,8 @@ export async function planReferenceNarration(settings: Settings) {
   const estimatedDuration = Math.max(40, Math.ceil(tokenize(passage.text).length * 60 / 90) + 8);
   if (estimatedDuration > 360) throw new Error(`Passage ${passage.id} is too long for one Suno cover. Split it into shorter passages first.`);
   const duration = targetSeconds ?? estimatedDuration;
-  const request = {
-   id: reference.sourceUrl.slice('https://suno.com/song/'.length),
-   model, lyrics: passage.text, style, controls: {audio_influence: audioInfluence}, duration,
-   title: [book.id, targetLanguage, persona.data.name, passage.id].join(' · ').slice(0, 256),
-  };
+  const request = referenceCoverRequest(reference.sourceUrl, passage.text,
+   [book.id, targetLanguage, persona.data.name, passage.id].join(' · '), duration, audioInfluence);
   const binding = {book: book.id, version: book.version, targetLanguage, referenceLanguage, persona: personaId, passage: passage.id, attempt, request};
   const fingerprint = hash(binding);
   return {
@@ -104,7 +101,16 @@ export async function planReferenceNarration(settings: Settings) {
  });
 }
 
-type PassagePlan = Awaited<ReturnType<typeof planReferenceNarration>>[number];
+export function referenceCoverRequest(sourceUrl: string, text: string, title: string, duration: number, audioInfluence = 0.95) {
+ return {
+  id: songUrl.parse(sourceUrl).slice('https://suno.com/song/'.length),
+  model, lyrics: text, style, controls: {audio_influence: audioInfluence}, duration,
+  title: title.slice(0, 256),
+ };
+}
+
+type PassagePlan = Pick<Awaited<ReturnType<typeof planReferenceNarration>>[number],
+ 'output' | 'passage' | 'request' | 'sourceUrl' | 'persona'> & {targetLanguage: string};
 
 export async function generateReferencePassage(plan: PassagePlan, call: SunoCall) {
  const requestPath = join(plan.output, 'request.json');

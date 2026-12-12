@@ -1,0 +1,269 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+type artifact struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
+type downloadApproval struct {
+	ClipID string `json:"clipId"`
+	Reason string `json:"reason"`
+}
+
+type stage struct {
+	Status           string            `json:"status"`
+	InputHash        string            `json:"inputSha256"`
+	Output           *artifact         `json:"output,omitempty"`
+	Artifacts        []artifact        `json:"artifacts,omitempty"`
+	ProviderIDs      []string          `json:"providerIds,omitempty"`
+	Findings         []string          `json:"findings,omitempty"`
+	Approval         *downloadApproval `json:"downloadApproval,omitempty"`
+	PendingDownloads []string          `json:"pendingSunoDownloadIds,omitempty"`
+	Error            string            `json:"error,omitempty"`
+	Updated          time.Time         `json:"updatedAt"`
+}
+
+type manifest struct {
+	CodexTransport string           `json:"codexTransport,omitempty"`
+	RunID          string           `json:"runId"`
+	Version        int              `json:"version"`
+	Config         configuration    `json:"config"`
+	SourceName     string           `json:"sourceName"`
+	Source         artifact         `json:"manuscript"`
+	Refs           []artifact       `json:"references,omitempty"`
+	Stages         map[string]stage `json:"stages"`
+}
+
+type runState struct {
+	root string
+	mu   sync.Mutex
+	data manifest
+}
+
+type stepResult[T any] struct {
+	Value            T
+	Paths            []string
+	ProviderIDs      []string
+	Findings         []string
+	Approval         *downloadApproval
+	PendingDownloads []string
+}
+
+func fileHash(path string) (string, error) {
+	data, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer data.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, data); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
+
+func atomicFile(path string, write func(io.Writer) error) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	out, err := os.CreateTemp(dir, ".writing-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(out.Name())
+	err = errors.Join(write(out), out.Sync(), out.Close())
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(out.Name(), path); err != nil {
+		return err
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
+}
+
+func writeJSON(path string, value any) error {
+	return atomicFile(path, func(out io.Writer) error {
+		enc := json.NewEncoder(out)
+		enc.SetIndent("", "  ")
+		enc.SetEscapeHTML(false)
+		return enc.Encode(value)
+	})
+}
+
+func readJSON(path string, value any) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, value)
+}
+
+func (s *runState) artifact(path string) (artifact, error) {
+	value, err := fileHash(filepath.Join(s.root, path))
+	return artifact{path, value}, err
+}
+
+func (s *runState) valid(file artifact) bool {
+	actual, err := s.artifact(file.Path)
+	return err == nil && actual.SHA256 == file.SHA256
+}
+
+func (s *runState) update(name string, record stage) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record.Updated = time.Now().UTC()
+	previous, exists := s.data.Stages[name]
+	s.data.Stages[name] = record
+	if err := writeJSON(filepath.Join(s.root, "manifest.json"), s.data); err != nil {
+		if exists {
+			s.data.Stages[name] = previous
+		} else {
+			delete(s.data.Stages, name)
+		}
+		return err
+	}
+	return nil
+}
+
+func checkpoint[T any](ctx context.Context, s *runState, name string, input any, work func() (stepResult[T], error)) (T, error) {
+	var value T
+	if err := ctx.Err(); err != nil {
+		return value, err
+	}
+	data, err := json.Marshal(input)
+	if err != nil {
+		return value, err
+	}
+	binding := digest(data)
+	s.mu.Lock()
+	old := s.data.Stages[name]
+	s.mu.Unlock()
+	if old.Status == "complete" && old.InputHash == binding && old.Output != nil && s.valid(*old.Output) {
+		valid := true
+		for _, file := range old.Artifacts {
+			valid = valid && s.valid(file)
+		}
+		if valid {
+			err := readJSON(filepath.Join(s.root, old.Output.Path), &value)
+			return value, err
+		}
+	}
+	record := stage{Status: "running", InputHash: binding}
+	if old.InputHash == binding {
+		record.ProviderIDs, record.Approval, record.PendingDownloads = old.ProviderIDs, old.Approval, old.PendingDownloads
+	}
+	if err := s.update(name, record); err != nil {
+		return value, err
+	}
+	result, err := work()
+	record.Findings = result.Findings
+	if result.ProviderIDs != nil {
+		record.ProviderIDs = result.ProviderIDs
+	}
+	record.Approval, record.PendingDownloads = result.Approval, result.PendingDownloads
+	if err == nil {
+		for _, path := range result.Paths {
+			file, hashErr := s.artifact(path)
+			if hashErr != nil {
+				err = hashErr
+				break
+			}
+			record.Artifacts = append(record.Artifacts, file)
+		}
+	}
+	if err == nil {
+		path := filepath.Join("checkpoints", filepath.FromSlash(name), "output.json")
+		err = writeJSON(filepath.Join(s.root, path), result.Value)
+		if err == nil {
+			file, hashErr := s.artifact(path)
+			err = hashErr
+			record.Output = &file
+		}
+	}
+	record.Status = "complete"
+	if err != nil {
+		record.Status, record.Error = "blocked", err.Error()
+		if ctx.Err() != nil && record.Approval == nil {
+			record.Status = "interrupted"
+		}
+	}
+	return result.Value, errors.Join(err, s.update(name, record))
+}
+
+func lockRun(dir string) (func(), error) {
+	lock, err := os.OpenFile(filepath.Join(dir, "run.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		lock.Close()
+		return nil, fmt.Errorf("could not lock run %s: %w", dir, err)
+	}
+	return func() { lock.Close() }, nil
+}
+
+func running(dir string) (bool, error) {
+	lock, err := os.Open(filepath.Join(dir, "run.lock"))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer lock.Close()
+	err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return true, nil
+	}
+	return false, err
+}
+
+func command(ctx context.Context, name string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM, Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	cmd.WaitDelay = 5 * time.Second
+	data, err := cmd.Output()
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
+			return data, fmt.Errorf("%s: %s", name, strings.TrimSpace(string(exit.Stderr)))
+		}
+		return data, fmt.Errorf("%s: %w", name, err)
+	}
+	return data, nil
+}
+
+func parseRelativeURL(href string) (string, error) {
+	u, err := url.Parse(href)
+	if err != nil || u.Path == "" || strings.HasPrefix(u.Path, "/") || u.Host != "" || u.IsAbs() {
+		return "", fmt.Errorf("invalid EPUB spine reference %q", href)
+	}
+	return u.Path, nil
+}
