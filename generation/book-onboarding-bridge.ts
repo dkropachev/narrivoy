@@ -1,0 +1,256 @@
+import {execFile} from 'node:child_process';
+import {createReadStream, createWriteStream} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {mkdir, mkdtemp, rename, rm} from 'node:fs/promises';
+import {dirname, join, resolve} from 'node:path';
+import {Readable} from 'node:stream';
+import {pipeline} from 'node:stream/promises';
+import {setTimeout as delay} from 'node:timers/promises';
+import {promisify} from 'node:util';
+import {z} from 'zod';
+import {atomicJson, hash, readJson} from '../shared/io.js';
+import {renderAmbience, type RenderCue} from './ambience-audio.js';
+import {generateReferencePassage, referenceCoverRequest} from './reference-narration.js';
+import {SunoToolError, withSuno, type SunoCall} from './suno.js';
+
+type PassageRequest = {
+ title: string;
+ language: string;
+ persona: string;
+ reference: string;
+ passage: string;
+ script: string;
+ approvedDownloads: string[];
+ submissionScope: string;
+ asrPython: string;
+ asrModel: string;
+};
+
+const downloadResult = z.object({
+ status: z.enum(['ok', 'processing', 'requires_credit']),
+ url: z.string().optional(),
+});
+const exec = promisify(execFile);
+const uuid = z.uuid();
+const root = dirname(import.meta.dirname);
+const controller = new AbortController();
+const signal = controller.signal;
+async function sha256(path: string): Promise<string | undefined> {
+ const hash = createHash('sha256');
+ try {
+  for await (const part of createReadStream(path)) hash.update(part);
+  return hash.digest('hex');
+ } catch (error) {
+  if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+ }
+}
+
+async function* audioChunks(content: NonNullable<Response['body']>) {
+ const reader = content.getReader();
+ let size = 0;
+ try {
+  for (;;) {
+   const item = await reader.read();
+   if (item.done) return;
+   size += item.value.length;
+   if (size > 64 * 1024 * 1024) throw Error('Suno audio exceeded the local download limit.');
+   yield item.value;
+  }
+ } finally {
+  await reader.cancel();
+  reader.releaseLock();
+ }
+}
+
+const pendingMessage = 'Suno requires explicit approval to spend a download credit.';
+
+async function optional(path: string): Promise<unknown> {
+ try { return await readJson(path); }
+ catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+}
+
+function rateLimited(error: unknown): error is SunoToolError {
+ return error instanceof SunoToolError && error.reason === 'rate_limited';
+}
+
+async function probeDownload(call: SunoCall, id: string) {
+ for (let attempt = 0;; attempt++) {
+  try {
+   return downloadResult.parse(await call('audio-download', {id, format: 'mp3'}));
+  } catch (error) {
+   if (!rateLimited(error) || attempt === 3) throw error;
+   const wait = Math.min(30_000, Math.max(1500 * 2 ** attempt, (error.retryAfterSeconds ?? 1) * 1000));
+   await delay(wait, undefined, {signal});
+  }
+ }
+}
+
+export async function downloadSunoTake(call: SunoCall, id: string, out: string, allow: boolean) {
+ const receipt = join(dirname(out), 'download.json');
+ const retained = await optional(receipt) as {sha256?: string} | undefined;
+ if (retained?.sha256 && retained.sha256 === await sha256(out)) return 'downloaded' as const;
+ const confirmation = join(dirname(out), 'confirm.json');
+ const confirmed = await optional(confirmation);
+ let result = await probeDownload(call, id);
+ let probes = 0;
+ let attempted = false;
+ let refusals = 0;
+ while (result.status !== 'ok') {
+  signal.throwIfAborted();
+  if (result.status === 'requires_credit') {
+   if (!allow || confirmed || attempted) return 'requires_credit' as const;
+   // The unconfirmed quote and its confirmation share Suno's download throttle.
+   await delay(1250 + Math.floor(Math.random() * 500), undefined, {signal});
+   await atomicJson(confirmation, {id, status: 'attempted', at: new Date().toISOString()});
+   attempted = true;
+   try {
+    result = downloadResult.parse(await call('audio-download', {id, format: 'mp3', confirm: true}));
+   } catch (error) {
+    // An explicit provider refusal differs from a lost confirmation response.
+    if (!rateLimited(error)) throw error;
+    await rm(confirmation);
+    if (++refusals > 2) throw error;
+    await delay(1250 + Math.max(1000, (error.retryAfterSeconds ?? 1) * 1000), undefined, {signal});
+    result = await probeDownload(call, id);
+    attempted = false;
+   }
+  } else {
+   if (probes++ >= 5) throw Error(`Suno download is still processing for ${id}.`);
+   await delay(1200, undefined, {signal});
+   result = await probeDownload(call, id);
+  }
+ }
+ if (!result.url) throw Error(`Suno returned no download URL for ${id}.`);
+ const url = new URL(result.url);
+ if (url.protocol !== 'https:' || url.username || url.password) throw Error('Suno returned an invalid download URL.');
+ const response = await fetch(url, {signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)])});
+ if (!response.ok || !response.body) throw Error(`Could not fetch Suno take ${id} (HTTP ${response.status}).`);
+ const directory = await mkdtemp(join(dirname(out), '.download-'));
+ try {
+  const temporary = join(directory, 'take.mp3');
+  await pipeline(Readable.from(audioChunks(response.body)), createWriteStream(temporary, {flags: 'wx', mode: 0o600}), {signal});
+  await rename(temporary, out);
+  await atomicJson(receipt, {id, sha256: await sha256(out)});
+ } finally {
+  await rm(directory, {recursive: true, force: true});
+ }
+ return 'downloaded' as const;
+}
+
+async function narrate(file: string) {
+ const input = await readJson(file) as PassageRequest;
+ const approvals = input.approvedDownloads ?? [];
+ await exec(input.asrPython, ['-c', 'import faster_whisper, num2words'], {signal});
+ await exec('ffmpeg', ['-version'], {signal});
+ await exec('ffprobe', ['-version'], {signal});
+ const verifyPath = join(import.meta.dirname, 'book-onboarding', 'verify.py');
+ const verifierSha256 = await sha256(verifyPath);
+ if (!verifierSha256) throw Error('The local Faster Whisper verifier is missing.');
+ const directory = dirname(file);
+ const base = referenceCoverRequest(input.reference, input.script, input.title,
+  Math.max(40, Math.min(180, Math.ceil(input.script.length / 8) + 8)));
+ const journal = join(directory, 'journal.json');
+ const earlier = await optional(journal) as {providerIds?: string[]; findings?: string[]; pending?: string[]} | undefined;
+ const ids = new Set(earlier?.providerIds);
+ const rejected = new Set(earlier?.findings);
+ const pending = new Set(earlier?.pending);
+ const save = () => atomicJson(journal, {providerIds: [...ids], findings: [...rejected], pending: [...pending]});
+ try {
+  await withSuno(root, signal, async call => {
+   const usage = z.object({allowed_models: z.array(z.string())}).parse(await call('account-usage', {}));
+   if (!usage.allowed_models.includes('v6')) throw Error('Suno v6 is unavailable on this account.');
+   for (let attempt = 1; attempt <= 2; attempt++) {
+    const output = join(directory, `batch-${attempt}`);
+    const key = hash({scope: input.submissionScope, language: input.language, persona: input.persona, passage: input.passage, attempt, request: base});
+    let clips: Awaited<ReturnType<typeof generateReferencePassage>>;
+    try {
+     clips = await generateReferencePassage({
+      output, passage: input.passage, targetLanguage: input.language, sourceUrl: input.reference,
+      persona: input.persona, request: {...base, idempotency_key: `narrivoy-onboard-${key}`},
+     }, call);
+    } finally {
+     const recorded = await optional(join(output, 'submission.json'));
+     if (recorded) {
+      for (const id of z.object({clip_ids: z.array(uuid)}).parse(recorded).clip_ids) ids.add(id);
+     }
+     await save();
+    }
+
+    // An explicitly approved take gets priority. Other takes can still be
+    // checked without spending a download credit.
+    const ordered = [...clips].sort((a, b) => Number(approvals.includes(b.id)) - Number(approvals.includes(a.id)));
+    for (const clip of ordered) {
+     const take = join(output, clip.id);
+     await mkdir(take, {recursive: true, mode: 0o700});
+     const original = join(take, 'take.mp3');
+     const wav = join(take, 'passage.wav');
+     const verifier = join(take, 'verification.json');
+     let checked = await optional(verifier) as {
+      accepted: boolean; findings: string[]; durationMs?: number; timings?: unknown[];
+      inputSha256?: string; audioSha256?: string; verifierSha256?: string;
+     } | undefined;
+     if (checked?.verifierSha256 !== verifierSha256 || !checked?.inputSha256 || checked.inputSha256 !== await sha256(original) ||
+       (checked.accepted && (!checked.audioSha256 || checked.audioSha256 !== await sha256(wav)))) {
+      const status = await downloadSunoTake(call, clip.id, original, approvals.includes(clip.id));
+      if (status === 'requires_credit') {
+       pending.add(clip.id);
+       await save();
+       continue;
+      }
+      pending.delete(clip.id);
+      await save();
+      await exec(input.asrPython, [verifyPath, file, original, wav, verifier],
+       {signal, maxBuffer: 1024 * 1024});
+      checked = await readJson(verifier) as NonNullable<typeof checked>;
+      checked.inputSha256 = await sha256(original);
+      checked.verifierSha256 = verifierSha256;
+      if (checked.accepted) checked.audioSha256 = await sha256(wav);
+      await atomicJson(verifier, checked);
+     }
+     if (checked.accepted) {
+      pending.clear();
+      await save();
+      return atomicJson(join(directory, 'accepted.json'), {
+       clipId: clip.id, url: clip.song_url, audio: wav, review: verifier, original,
+       durationMs: checked.durationMs, timings: checked.timings,
+      });
+     }
+     for (const note of checked.findings) rejected.add(`${clip.id}: ${note}`);
+     await save();
+    }
+    if (pending.size) throw Error(pendingMessage);
+   }
+   throw Error('Suno did not produce a verified full-script take in two batches.');
+  });
+ } finally {
+  await save();
+ }
+}
+
+async function render(file: string) {
+ const input = await readJson(file) as {cues: RenderCue[]; output: string; durationMs: number};
+ process.env.TMPDIR = dirname(file);
+ const directory = await mkdtemp(join(dirname(input.output), '.mix-'));
+ try {
+  const staged = join(directory, 'track.wav');
+  await renderAmbience(input.cues, input.durationMs, staged, signal);
+  await rename(staged, input.output);
+ } finally {
+  await rm(directory, {recursive: true, force: true});
+ }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
+ for (const event of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(event, () => controller.abort(Error('Worker interrupted.')));
+ }
+ try {
+  const [action, file] = process.argv.slice(2);
+  if (!file || (action !== 'narrate' && action !== 'render')) throw Error('Expected narrate or render and a request file.');
+  if (action === 'narrate') await narrate(file);
+  else await render(file);
+ } catch (error) {
+  console.error((error as Error).message);
+  process.exitCode = 1;
+ }
+}

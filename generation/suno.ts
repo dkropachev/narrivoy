@@ -2,7 +2,24 @@ import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {z} from 'zod';
 
-export type SunoCall = (tool: 'account-usage' | 'audio-covers-create' | 'audio-wait', args: object) => Promise<unknown>;
+export type SunoCall = (tool: 'account-usage' | 'audio-covers-create' | 'audio-wait' | 'audio-download', args: object) => Promise<unknown>;
+
+export class SunoToolError extends Error {
+ readonly reason?: string;
+ readonly retryAfterSeconds?: number;
+
+ constructor(tool: string, message?: string) {
+  super(`Suno ${tool}: ${message?.slice(0, 500) || 'request failed'}`);
+  if (!message) return;
+  let detail: unknown;
+  try { detail = JSON.parse(message); } catch { return; }
+  const parsed = z.object({reason: z.string().optional(), retry_after_seconds: z.number().positive().optional()}).safeParse(detail);
+  if (parsed.success) {
+   this.reason = parsed.data.reason;
+   this.retryAfterSeconds = parsed.data.retry_after_seconds;
+  }
+ }
+}
 
 const response = z.object({
  id: z.number(),
@@ -19,6 +36,7 @@ const toolResult = z.object({
 export async function withSuno<T>(cwd: string, signal: AbortSignal, work: (call: SunoCall) => Promise<T>): Promise<T> {
  signal.throwIfAborted();
  const server = spawn('codex', ['app-server', '--listen', 'stdio://'], {cwd, stdio: 'pipe'});
+ const closed = new Promise<void>(resolve => server.once('close', () => resolve()));
  server.stderr.resume();
  const lines = createInterface({input: server.stdout});
  let sequence = 0;
@@ -75,7 +93,7 @@ export async function withSuno<T>(cwd: string, signal: AbortSignal, work: (call:
     threadId: thread.thread.id, server: 'suno', tool, arguments: args,
    }, tool === 'audio-wait' ? 300_000 : 90_000));
    const message = result.content?.find(item => item.type === 'text')?.text;
-   if (result.isError) throw new Error(`Suno ${tool}: ${message?.slice(0, 500) || 'request failed'}`);
+   if (result.isError) throw new SunoToolError(tool, message);
    if (result.structuredContent != null) return result.structuredContent;
    if (!message) throw new Error(`Suno ${tool} returned no result.`);
    return JSON.parse(message);
@@ -84,5 +102,7 @@ export async function withSuno<T>(cwd: string, signal: AbortSignal, work: (call:
   signal.removeEventListener('abort', abort);
   lines.close();
   server.kill();
+  const timeout = setTimeout(() => server.kill('SIGKILL'), 5000);
+  try { await closed; } finally { clearTimeout(timeout); }
  }
 }

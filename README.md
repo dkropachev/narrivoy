@@ -82,6 +82,101 @@ Checkpoints bind input content, model settings and generation revision; complete
 
 Illustrations live in `books/la-luz-del-faro/assets/`. Their generation prompts and provenance are in `books/la-luz-del-faro/illustrations.json`. Transparent clouds, lamp glow, door and lighthouse beam are stored separately from six backgrounds. Scene coordinates and cues travel inside the package; they can be adjusted in the studio without recompiling Android.
 
+## Onboard a manuscript locally
+
+`book:onboard` accepts UTF-8 text or Markdown, EPUB in spine order, and
+searchable PDF. It detects story boundaries, retains source provenance, and
+uses independent Codex sessions to draft and review story metadata. Approved
+metadata drives illustrations, synthesized sound effects, instrumental scores,
+and Suno v6 Cover narration. Faster Whisper verifies every downloaded passage
+against its approved script before the command assembles the complete narration
+and times the separate sound and music tracks.
+
+Run from the repository root on Linux with Go 1.23 or newer, Node.js, Python
+3.10 or newer, Poppler (`pdftotext` and `pdfimages`), and FFmpeg. Set up the
+pinned Universal AI SDK runtime and authorize its private Codex profile. Sign
+in to the `suno` MCP server in your regular local Codex profile and provide
+`OPENAI_API_KEY` through your environment for image generation and audio review.
+
+```sh
+go run github.com/dkropachev/universal-ai-sdk/examples/setup@b8ed9bbdfda3d8402f749adc4f6bf0d9b3f1c699 \
+  -dir .runtime/book-onboarding/sdk -providers codex -login codex
+python3 -m venv .runtime/book-onboarding/asr
+.runtime/book-onboarding/asr/bin/pip install -r generation/book-onboarding/requirements.txt
+```
+
+Add `-headless` to SDK setup for native device sign-in. Set
+`BOOK_ONBOARD_SDK_DIR` if using an already prepared SDK directory. An example
+`config.json` at the repository root uses two approved Faro voice references.
+
+```json
+{
+  "bookId": "example-book",
+  "sourceLanguage": "es",
+  "narrations": [
+    {
+      "language": "es",
+      "persona": "darya",
+      "reference": "https://suno.com/song/56e81e41-b8e9-4820-b479-c746347e23a9"
+    },
+    {
+      "language": "ru",
+      "persona": "anton",
+      "reference": "https://suno.com/song/d444d9ab-8db0-47b8-9184-3c4ed3beebe5"
+    }
+  ],
+  "asrPython": ".runtime/book-onboarding/asr/bin/python",
+  "maxConcurrentAgents": 4
+}
+```
+
+`maxConcurrentAgents` defaults to four and includes work waiting on providers.
+Supply `approvedReferenceImages` as an optional array of PNG or JPEG paths.
+Paths in the config resolve relative to that file. `asrModel` defaults to
+`medium` and accepts a Faster Whisper model name or an existing local model
+directory. `codexModel`, `imageModel`, and `audioReviewModel` are optional model
+overrides.
+
+```sh
+npm run book:onboard -- run manuscript.epub --config config.json
+npm --silent run book:onboard -- status RUN_DIR
+npm run book:onboard -- resume RUN_DIR
+npm run book:onboard -- resume RUN_DIR --approve-download CLIP_ID
+```
+
+Each run lives under `.runtime/book-onboarding/runs/`. The command prints its
+directory at startup. `status` shows review findings, provider IDs, hashes, and
+any take awaiting approval to spend a Suno download credit. Review the clip ID
+before explicitly approving it. Resume reuses verified outputs and reconciles a
+pending Suno request with its retained idempotency key while the key is valid.
+If a provider submission cannot be reconciled automatically, consult the saved
+request and provider records before attempting another submission. A PDF page
+with images but no selectable text requires inspection and may need OCR before
+the workflow can proceed.
+
+`RUN_DIR/bundle/index.json` lists the available stories and any incomplete
+story IDs. Paths in the index and cue timelines are relative to `bundle/`. The
+bundle includes extracted source and provenance, approved metadata, PNGs,
+and, for each narration pair, the full narration, sound, and music WAVs plus
+the approved passage text and timing evidence. Verify the offline workflow
+with `go -C generation/book-onboarding test -race ./...`.
+
+### Use the regular signed-in Codex profile
+
+Pass `--plain-codex` to `run` or `resume` to use the signed-in `codex` on
+`PATH` and its built-in image tool. The run retains this selection on later
+resumes. This mode uses the Codex profile's model for agent work and media
+review. It uses no OpenAI API key or separate SDK profile.
+
+```sh
+npm run book:onboard -- run manuscript.epub --config config.json --plain-codex
+npm run book:onboard -- resume RUN_DIR --plain-codex
+```
+
+The bundle identifies the audio review as waveform, spectrogram, and peak-level
+inspection. Listen to the stems to judge audible seams and musical fit.
+Faster Whisper still checks every Suno passage against the full approved script.
+
 ## Generate narration from an approved recording locally
 
 Run `book:narration` after the book's edition text is ready in `reader-draft.json` or `book.json`. It uses your signed-in local [Suno MCP connection](https://help.suno.com/en/articles/14551361) to send the approved audio reference and exact passage text to Suno v6 Cover. The style is `Spoken-word narration`. The reference supplies the delivery, and the script supplies the words.
