@@ -7,10 +7,11 @@ records and dependency/build caches are excluded from Git.
 
 ## On every change
 
-`Checks` runs on pushes outside `prod`, pull requests, and as a prerequisite of
-production deployment. It installs locked Node dependencies, type-checks, runs
-unit/PostgreSQL tests and deployment failure tests, compiles the API, packs and
-validates the completed book, runs acceptance checks and builds the Docker image.
+`Checks` runs on pushes to `main`, on pull requests, and before release
+preparation and production deployment. It installs locked Node dependencies,
+type-checks, runs unit/PostgreSQL tests and deployment failure tests, compiles the
+API, packs and validates the completed book, runs acceptance checks and builds the
+Docker image.
 It also checks the Android production variant and probes the built image for
 unauthenticated access to private routes. It requires no signing, generation or
 deployment credentials.
