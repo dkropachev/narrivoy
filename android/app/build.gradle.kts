@@ -16,7 +16,7 @@ if (signingRequested) {
 android {
  namespace="com.bluegrain.narrivoy";compileSdk=36
  defaultConfig {
-  applicationId="com.bluegrain.narrivoy";minSdk=26;targetSdk=36;versionCode=1;versionName="0.1.0"
+  applicationId="com.bluegrain.narrivoy";minSdk=26;targetSdk=36;versionCode=2;versionName="0.2.0"
   testInstrumentationRunner="androidx.test.runner.AndroidJUnitRunner"
   buildConfigField("String","BACKEND_URL",quoted(setting("BACKEND_URL")))
   buildConfigField("String","GOOGLE_WEB_CLIENT_ID",quoted(setting("GOOGLE_WEB_CLIENT_ID")))
