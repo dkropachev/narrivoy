@@ -5,7 +5,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {CodexClient} from './codex-transport.js';
 import {atomicJson,checkpoint,readJson,hash,requireCheckpoint} from '../shared/io.js';
-import {languages,tokenize,normalized,bookSchema} from '../shared/book.js';
+import {languages,tokenize,normalized,bookClassificationSchema,bookSchema} from '../shared/book.js';
 import {narrate} from './narration.js';
 import {runLocked} from './lock.js';
 import {titles} from './titles.js';
@@ -14,7 +14,7 @@ const exec=promisify(execFile);
 const settings={model:'gpt-6.2-sol',reasoningEffort:'high',apiMode:'normal' as const};
 const translated=z.object({title:z.string(),text:z.string(),anchorPhrase:z.string().min(1)});
 const meanings=z.object({entries:z.array(z.object({index:z.number().int().nonnegative(),es:z.string().min(1),en:z.string().min(1),ru:z.string().min(1)}))});
-const sourceSchema=z.object({id:z.string().regex(/^[a-z0-9-]+$/),version:z.number().int().positive(),title:z.string(),author:z.string(),language:z.literal('es'),passages:z.array(z.object({id:z.string().regex(/^[a-z0-9-]+$/),title:z.string(),text:z.string(),beats:z.array(z.object({id:z.string(),action:z.enum(['drift','flicker','open','sweep']),layerId:z.string(),phrase:z.string()})).length(1)})).length(6)});
+const sourceSchema=z.object({id:z.string().regex(/^[a-z0-9-]+$/),version:z.number().int().positive(),title:z.string(),author:z.string(),classification:bookClassificationSchema.optional(),language:z.literal('es'),passages:z.array(z.object({id:z.string().regex(/^[a-z0-9-]+$/),title:z.string(),text:z.string(),beats:z.array(z.object({id:z.string(),action:z.enum(['drift','flicker','open','sweep']),layerId:z.string(),phrase:z.string()})).length(1)})).length(6)});
 const defaults={drift:20000,flicker:1800,open:1800,sweep:10000};
 const generationRevision=2;
 async function mapBounded<T,R>(items:T[],limit:number,fn:(item:T)=>Promise<R>):Promise<R[]>{
@@ -29,9 +29,9 @@ async function runGeneration(root:string,stage:string,signal?:AbortSignal){
  await mkdir(join(root,'work'),{recursive:true});
  const client=new CodexClient();
  try{
- const source=sourceSchema.parse(await readJson(join(root,'source.json')));
+ const {classification,...source}=sourceSchema.parse(await readJson(join(root,'source.json')));
  let overrides:any={};try{overrides=await readJson(join(root,'overrides.json'));}catch(e:any){if(e.code!=='ENOENT')throw e;}
- const data:any={formatVersion:1,id:source.id,version:source.version,author:source.author,sourceLanguage:'es',cover:'assets/cover.png',status:'draft',scenes:[],beats:[],editions:{}};
+ const data:any={formatVersion:1,id:source.id,version:source.version,author:source.author,classification,sourceLanguage:'es',cover:'assets/cover.png',status:'draft',scenes:[],beats:[],editions:{}};
  const tasks=new Set(stage==='all'?['text','speech','align']:stage.split(','));
  const bookTitles=await titles(client,source,root,tasks.has('text'),signal);
  for(const lang of languages){

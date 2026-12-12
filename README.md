@@ -210,6 +210,8 @@ add `--output NEW_DIR` to render a separate WAV and its timing manifest.
 
 Validation checks schemas, language/word coverage, unique IDs, timing order, beat and cue references, source preservation, audio hashes and duration, transcript evidence, archive paths, byte limits, and every file checksum. Publication creates an immutable content-addressed package and records its SHA-256 in the catalog. The Android installer verifies the catalog hash, all file checksums and references in staging, then switches an installation pointer. Interrupted downloads retain a `.partial` file and resume with HTTP Range and If-Range; incomplete packages never replace a working installation.
 
+Set optional Bookshop categories in `source.json`, for example `"classification": {"audiences": ["kids"], "type": "short-story"}`. Generation carries them into `book.json` for publication. Audiences can include `kids`, `teens`, or `adults`. Book types are `short-story`, `novel`, and `nonfiction`. An unclassified title appears when the corresponding filter is set to All. Updating a published title’s classification follows the same versioning rules as any other package change.
+
 ## Android
 
 ```sh
@@ -229,7 +231,7 @@ The demo build requires the finished `artifacts/la-luz-del-faro-v4.bookpack` and
 
 Production release output is unsigned until signed with your Play app signing/upload configuration. Configure Google sign-in for the Android application ID `com.bluegrain.narrivoy` and the upload/app-signing certificates. Use the web OAuth client ID as the backend token audience and Android `GOOGLE_WEB_CLIENT_ID`.
 
-Pull inward from either side edge to open the full-screen bookshop, family, and preferences area. A compact 55 dp strip keeps Listen/Pause, seeking, and speed available while reading; pull up from the bottom edge for narration and follow-word options. The reader has no top app bar and stays in portrait on phones. UI language (English, Spanish, or Russian) is independent of reading and explanation languages. The installed book is shown from local storage immediately; the bundled package is installed again only when its content hash changes.
+Tap **Bookshop** at the bottom of Books to browse covers, check prices, and open reading previews. Search by title or author and combine audience and book-type filters. Pull inward from either side edge to open Settings. A compact 55 dp strip keeps Listen/Pause, seeking, and speed available while reading; pull up from the bottom edge for narration and follow-word options. The reader has no top app bar and stays in portrait on phones. UI language (English, Spanish, or Russian) is independent of reading and explanation languages. The installed book is shown from local storage immediately; the bundled package is installed again only when its content hash changes.
 
 Family owners can create a group of up to six accounts and issue single-use invitation codes that expire after seven days. Members share access to all permanently claimed and currently purchased books, while each device retains its own reading progress. Leaving or deleting a family removes shared access at the next successful ownership reconciliation; independently owned books remain available. Pending or revoked purchases are never shared. Apply `server/schema.sql` before running the updated backend. The offline demo exposes the new screens and local preferences/narration controls; purchases and cross-device family sharing require the configured HTTPS backend, Google identity, and Google Play setup described below.
 
@@ -241,7 +243,7 @@ Media3 provides narration playback and audio focus. Tapping a word pauses playba
 
 ## Ownership and Google Play
 
-Set `GOOGLE_CLIENT_ID`, `ANDROID_PACKAGE`, and `GOOGLE_APPLICATION_CREDENTIALS` for a service account authorized for the app in Play Console. The reader API can restore legacy non-consumable book receipts using each book's `product_id`. New purchases in the shop use the credit products below. Upload a signed build to a Play testing track and configure license testers before testing real billing.
+Set `GOOGLE_CLIENT_ID`, `ANDROID_PACKAGE`, and `GOOGLE_APPLICATION_CREDENTIALS` for a service account authorized for the app in Play Console. The reader API can restore legacy non-consumable book receipts using each book's `product_id`. Redeem credits for books in Bookshop. Buy credit packs or manage membership in Settings. Upload a signed build to a Play testing track and configure license testers before testing real billing.
 
 Reader identity is the verified Google ID-token subject. Registration adds two starter credits once. Existing accounts keep their previous allowance of up to three permanent free claims. Claims are independent of editions. Purchases are verified server-side against Google Play and bound to the app's obfuscated reader ID. Pending purchases grant nothing. Purchased rows are committed before acknowledgement; unacknowledged rows are retried by reconciliation. Restoration reuses the purchase token. Refunds that revoke a direct purchase preserve any permanent free claim.
 
@@ -253,14 +255,14 @@ Configure authenticated Pub/Sub push to `/play/notifications`, with `PUBSUB_AUDI
 
 The shop uses one credit balance for one-time packs and membership grants. A reader can redeem credits for permanent access to all editions of a book, and family members share redeemed books under the same rules as other owned books. Membership also grants temporary access to the member catalog. When membership ends, readers keep their unused credits and previously redeemed books. Refunds that revoke payment remove the credits from that order and withdraw any book redemption funded by them.
 
-Open **Membership** from Shop or Preferences to see your plan. Changes between paid plans take effect at the next renewal, when the new plan's payment grants its credits. **Cancel membership in Google Play** opens the subscription settings. Once Google Play confirms cancellation, the app shows when the account will return to Free.
+Open **Preferences → Credits** in Settings for credit packs and purchase restoration. Open **Preferences → Membership** to see your plan. Changes between paid plans take effect at the next renewal, when the new plan's payment grants its credits. **Cancel membership in Google Play** opens the subscription settings. Once Google Play confirms cancellation, the app shows when the account will return to Free.
 
 | US price | Credits paid out | One-time product | Monthly subscription |
 |---|---:|---|---|
 | $1.00 | 2 | `narrivoy_credits_2` | `narrivoy_membership_2` |
 | $4.00 | 8 | `narrivoy_credits_8` | `narrivoy_membership_8` |
 
-1. Apply `npm run db:migrate` before updating the reader API and Android app.
+1. Apply `npm run db:migrate` before updating the reader API and Android app. Re-register already-published bookpacks with their existing publication manifests to populate covers and excerpts.
 2. Create each Play Console credit pack with a **Buy** option and multi-quantity disabled. The reader can buy the same pack again after the server verifies and consumes the purchase.
 3. Create each subscription with the auto-renewing base plan `monthly` without a trial or introductory offer. Both memberships include the member catalog. Each paid subscription order grants the credit amount in the table. Match each pack to its corresponding subscription price in every market. The Android app displays the prices returned by Play. If you previously configured the 10-credit pack or the 20-credit subscription, stop offering them to new customers. The server still recognizes their receipts.
 4. Give the service account the Play Console permissions to view financial data and orders and to manage orders and subscriptions. Configure real-time developer notifications for subscriptions and one-time products on the existing `/play/notifications` Pub/Sub push endpoint. Release to a Play testing track and use license testers to check checkout, renewal, switching in both directions, cancellation, restoration, and refunds. [Billing API setup](https://developers.google.com/android-publisher/getting_started) · [Real-time notifications](https://developer.android.com/google/play/billing/rtdn-reference)

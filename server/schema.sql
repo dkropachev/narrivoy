@@ -5,6 +5,14 @@ CREATE TABLE IF NOT EXISTS books (
  package_path text, package_sha256 text, package_size bigint,
  updated_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS book_catalog_previews (
+ book_id text PRIMARY KEY REFERENCES books ON DELETE CASCADE,
+ package_sha256 text NOT NULL,
+ cover_type text CHECK(cover_type IN ('image/png','image/jpeg','image/webp')),
+ cover bytea CHECK(octet_length(cover)<=8388608),
+ excerpts jsonb NOT NULL,
+ CHECK((cover_type IS NULL)=(cover IS NULL))
+);
 CREATE TABLE IF NOT EXISTS free_claims (
  reader_id text NOT NULL REFERENCES readers, book_id text NOT NULL REFERENCES books,
  slot smallint NOT NULL CHECK(slot BETWEEN 1 AND 3), claimed_at timestamptz NOT NULL DEFAULT now(),

@@ -35,7 +35,27 @@ export function createApp(options:AppOptions={}){
  });
  app.get('/health',async()=>{await pool.query('SELECT 1');return {ok:true};});
  registerAccountPages(app);
- app.get('/catalog',async req=>{const lang=language.parse((req.query as any).language||'en');const result=await pool.query('SELECT id,metadata,version,product_id,package_sha256,package_size,credit_price,membership_included FROM books WHERE published=true AND metadata->\'titles\' ? $1 ORDER BY id',[lang]);return {books:result.rows.map(b=>({id:b.id,title:b.metadata.titles[lang],author:b.metadata.author,languages:Object.keys(b.metadata.titles),version:b.version,productId:b.product_id,sha256:b.package_sha256,size:Number(b.package_size),creditPrice:b.credit_price,membershipIncluded:b.membership_included}))};});
+ app.get('/catalog',async req=>{
+  const lang=language.parse((req.query as any).language||'en');
+  const {rows}=await pool.query(`SELECT b.id,b.metadata,b.version,b.product_id,b.package_sha256,b.package_size,
+   b.credit_price,b.membership_included,p.excerpts->$1::text AS excerpt,p.cover_type IS NOT NULL AS has_cover
+   FROM books b LEFT JOIN book_catalog_previews p ON p.book_id=b.id AND p.package_sha256=b.package_sha256
+   WHERE b.published AND b.metadata->'titles' ? $1 ORDER BY b.id`,[lang]);
+  return {books:rows.map(b=>({id:b.id,title:b.metadata.titles[lang],author:b.metadata.author,
+   classification:b.metadata.classification ?? null,
+   languages:Object.keys(b.metadata.titles),version:b.version,productId:b.product_id,sha256:b.package_sha256,
+   size:Number(b.package_size),creditPrice:b.credit_price,membershipIncluded:b.membership_included,
+   hasCover:b.has_cover,excerpt:b.excerpt}))};
+ });
+ app.get('/books/:id/cover',async(req,reply)=>{
+  const id=ident.parse((req.params as any).id);
+  const {sha256}=z.object({sha256:z.string().regex(/^[a-f0-9]{64}$/)}).parse(req.query);
+  const {rows:[preview]}=await pool.query(`SELECT p.cover_type,p.cover FROM book_catalog_previews p
+   JOIN books b ON b.id=p.book_id AND b.package_sha256=p.package_sha256
+   WHERE b.id=$1 AND b.published AND p.package_sha256=$2 AND p.cover_type IS NOT NULL`,[id,sha256]);
+  if(!preview)throw new HttpError(404,'Book cover is unavailable');
+  return reply.header('Cache-Control','public, max-age=86400').type(preview.cover_type).send(preview.cover);
+ });
  app.get('/me',async req=>profile(await identity(req)));
  app.post('/me',async req=>{const id=await identity(req);await ensureReader(id);return profile(id);});
  app.delete('/me',async(req,reply)=>{

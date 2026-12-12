@@ -45,10 +45,46 @@ class LibraryUiTest {
    compose.runOnUiThread{if(reading)model().open(book)else model().closeBook()}
    sidePull(left,y)
    compose.onNodeWithTag("books-family-screen").assertIsDisplayed()
-   compose.onNodeWithText(compose.activity.getString(R.string.shop)).assertIsDisplayed()
+   compose.onNodeWithText(compose.activity.getString(R.string.preferences)).assertIsDisplayed()
+   compose.onNodeWithTag("bookshop-screen").assertDoesNotExist()
    compose.onNodeWithTag("narration-panel").assertDoesNotExist()
    closeHub()
    compose.runOnUiThread{assertEquals(reading,model().ui.value.opened!=null)}
+  }
+ }
+ @Test fun bookshopOpensFromBooksAndReturnsWithoutOpeningSettings(){
+  val book=installed()
+  val title=book.book.editions.getValue(model().ui.value.settings.language).title
+  compose.onNodeWithText(title).assertIsDisplayed()
+  compose.onNodeWithTag("open-bookshop").assertIsDisplayed().performClick()
+  compose.onNodeWithTag("bookshop-screen").assertIsDisplayed()
+  compose.onNodeWithTag("books-family-screen").assertDoesNotExist()
+  compose.onNodeWithText(compose.activity.getString(R.string.credits_title)).assertDoesNotExist()
+  compose.onNodeWithText(compose.activity.getString(R.string.membership_title)).assertDoesNotExist()
+  compose.onNodeWithTag("bookshop-back").performClick()
+  compose.onNodeWithTag("open-bookshop").performClick()
+  compose.onNodeWithTag("bookshop-screen").assertIsDisplayed()
+  compose.runOnIdle{compose.activity.onBackPressedDispatcher.onBackPressed()}
+  compose.onNodeWithTag("bookshop-screen").assertDoesNotExist()
+  compose.onNodeWithText(title).assertIsDisplayed()
+  if(BuildConfig.BACKEND_URL.isBlank()){
+   compose.onNodeWithTag("open-bookshop").performClick()
+   val search=compose.onNodeWithTag("bookshop-search")
+   search.performTextInput("no-such-title")
+   search.performImeAction()
+   compose.onNodeWithText(compose.activity.getString(R.string.shop_no_results)).assertIsDisplayed()
+   compose.onNodeWithText(compose.activity.getString(R.string.shop_clear_search)).performClick()
+   compose.onNodeWithText(compose.activity.getString(R.string.shop_all_types)).performClick()
+   compose.onNodeWithText(compose.activity.getString(R.string.shop_type_novels)).performClick()
+   compose.onNodeWithText(compose.activity.getString(R.string.shop_no_results)).assertIsDisplayed()
+   compose.onNodeWithText(compose.activity.getString(R.string.shop_clear_filters)).performClick()
+   compose.onNodeWithText(compose.activity.getString(R.string.shop_preview)).performClick()
+   val sample=book.book.editions.getValue(model().ui.value.settings.language).passages.first()
+   compose.onNodeWithText(sample.title).assertIsDisplayed()
+   compose.onNodeWithTag("bookshop-back").performClick()
+   compose.onNodeWithText(compose.activity.getString(R.string.shop_read_book)).performClick()
+   compose.onNodeWithTag("open-bookshop").assertDoesNotExist()
+   compose.runOnIdle{assertEquals(book.book.id,model().ui.value.opened?.book?.id)}
   }
  }
  @Test fun bottomPullOpensNarrationAndPlaybackWorks(){
