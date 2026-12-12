@@ -22,21 +22,9 @@ jobs:
           persist-credentials: false
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
       - name: Check the Android production variant
-        shell: bash
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          log=$(mktemp)
-          trap 'rm -f "$log"' EXIT
-          tasks=(:app:testProductionDebugUnitTest :app:lintProductionRelease :app:bundleProductionRelease)
-          if android/gradlew -p android --console=plain "${tasks[@]}" 2>&1 | tee "$log"; then
-            exit 0
-          fi
-          if ! grep -Eq "Could not (GET|HEAD) 'https://repo\.maven\.apache\.org/[^']+'.*status code 429" "$log"; then
-            exit 1
-          fi
-          echo 'Maven Central rate limited Gradle. Retrying in 30 seconds.'
-          sleep 30
-          android/gradlew -p android --console=plain "${tasks[@]}"
+          android/gradlew -p android :app:testProductionDebugUnitTest :app:lintProductionRelease :app:bundleProductionRelease
 
   checks:
     runs-on: ubuntu-24.04
