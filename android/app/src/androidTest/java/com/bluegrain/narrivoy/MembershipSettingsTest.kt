@@ -84,14 +84,18 @@ class MembershipNavigationTest {
  @get:Rule val compose=createAndroidComposeRule<MainActivity>()
  private fun text(id:Int)=compose.onNodeWithText(compose.activity.getString(id))
 
- @Test fun membershipIsReachableFromShopAndPreferences(){
+ @Test fun creditsAndMembershipAreReachableFromSettings(){
   assumeFalse(BuildConfig.DEMO)
+  compose.onNodeWithTag("open-bookshop").assertIsDisplayed().performClick()
+  text(R.string.membership_title).assertDoesNotExist()
+  text(R.string.credits_title).assertDoesNotExist()
+  compose.onNodeWithTag("bookshop-back").performClick()
   val actions=compose.onNodeWithTag("settings-gesture").fetchSemanticsNode().config[SemanticsActions.CustomActions]
   val openHub=actions.single{it.label==compose.activity.getString(R.string.open_books_family)}
   compose.runOnIdle{check(openHub.action())}
-  text(R.string.membership_title).performClick()
-  text(R.string.membership_back_shop).performClick()
   text(R.string.preferences).performClick()
+  text(R.string.credits_title).performClick()
+  text(R.string.membership_back_preferences).performClick()
   text(R.string.membership_title).performClick()
   text(R.string.membership_back_preferences).assertIsDisplayed()
   text(R.string.membership_manage_play).assertIsDisplayed()

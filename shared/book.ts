@@ -16,8 +16,12 @@ export const narrationSchema = z.object({id:id.refine(value=>value!=='default'),
 export const editionSchema = z.object({ language, title: z.string().min(1), audio: assetPath,narrator:z.string().optional(),narrations:z.array(narrationSchema).optional(),
   duration: z.number().int().positive(), alignment: z.literal('mfa'), transcriptVerified: z.literal(true),
   passages: z.array(passageSchema).min(6), cues: z.array(cueSchema) });
+export const bookClassificationSchema = z.object({
+  audiences: z.array(z.enum(['kids', 'teens', 'adults'])).optional(),
+  type: z.enum(['short-story', 'novel', 'nonfiction']).optional(),
+});
 export const bookSchema = z.object({ formatVersion: z.literal(1), id, version: z.number().int().positive(),
-  author: z.string().min(1), sourceLanguage: z.literal('es'), cover: assetPath,
+  author: z.string().min(1), classification: bookClassificationSchema.optional(), sourceLanguage: z.literal('es'), cover: assetPath,
   scenes: z.array(z.object({id, title:z.string().min(1), background:assetPath,
     layers:z.array(z.object({id, asset:assetPath, x:z.number().min(0).max(1), y:z.number().min(0).max(1), width:z.number().positive().max(2)}))})).length(6),
   beats: z.array(z.object({ id, sceneId:id, action:cueSchema.shape.action, layerId:id,

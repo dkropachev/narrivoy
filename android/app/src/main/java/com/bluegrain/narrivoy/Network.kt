@@ -1,6 +1,8 @@
 package com.bluegrain.narrivoy
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.NoCredentialException
@@ -25,7 +27,24 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-data class CatalogBook(val id:String,val title:String,val author:String,val productId:String,val sha256:String,val size:Long,val version:Int,val creditPrice:Int=1,val membershipIncluded:Boolean=false)
+data class BookExcerpt(val title:String,val text:String){
+ companion object {
+  fun opening(edition:Edition)=edition.passages.first().let { passage->
+   val text=passage.text.trim()
+   val length=text.codePointCount(0,text.length)
+   val sample=if(length<=600)text else {
+    val prefix=text.substring(0,text.offsetByCodePoints(0,600))
+    prefix.substringBeforeLast(' ',prefix).trimEnd()+"…"
+   }
+   BookExcerpt(passage.title,sample)
+  }
+ }
+}
+data class CatalogBook(
+ val id:String,val title:String,val author:String,val productId:String,val sha256:String,val size:Long,val version:Int,
+ val creditPrice:Int=1,val membershipIncluded:Boolean=false,val hasCover:Boolean=false,val excerpt:BookExcerpt?=null,
+ val classification:BookClassification=BookClassification()
+)
 data class ShopProduct(val id:String,val credits:Int,val basePlanId:String?=null)
 data class CurrentMembership(val productId:String,val credits:Int,val status:String,val nextCredits:Int?=null)
 data class WalletStatus(
@@ -40,6 +59,7 @@ class BackendError(val status:Int,message:String):Exception(message)
 
 class BooksApi(private val activity:Activity){
  private val client=OkHttpClient.Builder().connectTimeout(20,TimeUnit.SECONDS).readTimeout(60,TimeUnit.SECONDS).build()
+ private val coverClient=client.newBuilder().cache(Cache(File(activity.cacheDir,"catalog-covers"),24L*1024*1024)).build()
  var token:String?=null;private set
  private var session=0
  suspend fun signIn(silent:Boolean=false):String{
@@ -86,7 +106,34 @@ class BooksApi(private val activity:Activity){
  }
  suspend fun deleteAccount(){send("/me",null,checkNotNull(token),"DELETE")}
  fun clearSession(){session++;token=null}
- suspend fun catalog(lang:String):List<CatalogBook>{val json=request("/catalog?language=$lang");return json.getJSONArray("books").objects().map{CatalogBook(it.getString("id"),it.getString("title"),it.getString("author"),it.getString("productId"),it.getString("sha256"),it.getLong("size"),it.getInt("version"),it.optInt("creditPrice",1),it.optBoolean("membershipIncluded"))}}
+ suspend fun catalog(lang:String):List<CatalogBook>{
+  val json=request("/catalog?language=$lang")
+  return json.getJSONArray("books").objects().map{
+   val excerpt=it.optJSONObject("excerpt")?.let { sample->BookExcerpt(sample.getString("title"),sample.getString("text")) }
+   CatalogBook(it.getString("id"),it.getString("title"),it.getString("author"),it.getString("productId"),
+    it.getString("sha256"),it.getLong("size"),it.getInt("version"),it.optInt("creditPrice",1),
+    it.optBoolean("membershipIncluded"),it.optBoolean("hasCover"),excerpt,BookClassification.parse(it))
+  }
+ }
+ suspend fun cover(book:CatalogBook):Bitmap?=withContext(Dispatchers.IO){
+  if(!book.hasCover||!book.id.matches(Regex("[a-z0-9][a-z0-9-]{0,95}"))||!book.sha256.matches(Regex("[a-f0-9]{64}")))return@withContext null
+  val request=Request.Builder().url(url("/books/${book.id}/cover?sha256=${book.sha256}")).build()
+  coverClient.newCall(request).execute().use{response->
+   val body=response.body ?: return@use null
+   if(!response.isSuccessful||body.contentType()?.type!="image")return@use null
+   val source=body.source()
+   if(source.request(8L*1024*1024+1))return@use null
+   val bytes=source.readByteArray()
+   val options=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+   BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)
+   val dimension=maxOf(options.outWidth,options.outHeight)
+   if(dimension !in 1..16384)return@use null
+   options.inSampleSize=1
+   while(dimension/options.inSampleSize>1600)options.inSampleSize*=2
+   options.inJustDecodeBounds=false
+   BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)
+  }
+ }
  suspend fun wallet():WalletStatus {
   val json=request("/me/wallet")
   fun strings(key:String)=json.optJSONArray(key)?.let{values->(0 until values.length()).map{values.getString(it)}.toSet()}

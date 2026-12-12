@@ -76,17 +76,40 @@ class MainActivity:ComponentActivity(){
  var accountId by remember{mutableStateOf<String?>(null)}
  var wallet by remember{mutableStateOf<WalletStatus?>(null)}
  var hubOpen by rememberSaveable{mutableStateOf(false)}
+ var shopOpen by rememberSaveable{mutableStateOf(false)}
+ var openCreditsFromShop by rememberSaveable{mutableStateOf(false)}
+ val libraryScroll=rememberLazyListState()
  var hubFromLeft by rememberSaveable{mutableStateOf(true)}
  var narrationOpen by rememberSaveable{mutableStateOf(false)}
  var freeRemaining by remember{mutableIntStateOf(0)}
  var connectionEpoch by remember{mutableIntStateOf(0)}
- fun task(block:suspend()->Unit){scope.launch{model.busy(true);try{block()}catch(e:CancellationException){throw e}catch(e:Exception){model.message(e.message?:activity.getString(R.string.operation_failed))}finally{model.busy(false)}}}
  fun clearAccount(){
   api.clearSession()
   accountId=null
   wallet=null
   freeRemaining=0
   model.clearAccount()
+ }
+ var activeTasks by remember{mutableIntStateOf(0)}
+ fun task(block:suspend()->Unit){
+  scope.launch{
+   activeTasks++
+   model.busy(true)
+   try{block()}catch(e:CancellationException){throw e}catch(e:Exception){
+    model.message(e.message?:activity.getString(R.string.operation_failed))
+   }finally{
+    activeTasks--
+    if(activeTasks==0)model.busy(false)
+   }
+  }
+ }
+ suspend fun refreshAccess(){
+  val account=accountId ?: return
+  val owned=api.ownership()
+  if(account!=accountId)return
+  model.ownership(owned)
+  val remaining=api.request("/me").getInt("freeRemaining")
+  if(account==accountId)freeRemaining=remaining
  }
  suspend fun refreshWallet(){
   val account=accountId
@@ -112,7 +135,7 @@ class MainActivity:ComponentActivity(){
    }
   }
   refreshWallet()
-  model.ownership(api.ownership())
+  refreshAccess()
   if(pending)model.message(activity.getString(R.string.payment_pending))
   else if(announce)model.message(activity.getString(R.string.purchases_checked))
  }
@@ -132,10 +155,10 @@ class MainActivity:ComponentActivity(){
    val refreshed=if(accountId!=null)try{refreshWallet();true}catch(e:CancellationException){throw e}catch(_:Exception){false} else false
    if(!refreshed){
     val id=api.signIn(silent=true)
-    if(accountId!=id)wallet=null
+    if(accountId!=id){wallet=null;freeRemaining=0}
     accountId=id;model.account(id);refreshWallet()
    }
-   model.ownership(api.ownership());freeRemaining=api.request("/me").getInt("freeRemaining")
+   refreshAccess()
    handlePurchases(billing.restore(),false)
   }catch(e:CancellationException){throw e}catch(e:BackendError){
    if(e.status==404)clearAccount()
@@ -143,18 +166,40 @@ class MainActivity:ComponentActivity(){
  }
  LaunchedEffect(Unit){while(true){delay(5*60*1000L);if(!BuildConfig.DEMO&&api.token!=null)try{
   refreshWallet()
-  model.ownership(api.ownership())
+  refreshAccess()
  }catch(e:CancellationException){throw e}catch(e:BackendError){if(e.status==404)clearAccount()}catch(_:Exception){}}}
- BackHandler(enabled=hubOpen||state.opened!=null){if(hubOpen)hubOpen=false else if(state.lookup!=null)model.closeLookup()else model.closeBook()}
+ fun signIn(){
+  task{
+   val id=api.signIn()
+   if(accountId!=id){wallet=null;freeRemaining=0}
+   accountId=id
+   model.account(id)
+   refreshWallet()
+   refreshAccess()
+   handlePurchases(billing.restore(),false)
+  }
+ }
+ fun closeSettings(){
+  hubOpen=false
+  openCreditsFromShop=false
+ }
+ BackHandler(enabled=hubOpen||shopOpen||state.opened!=null){
+  when{
+   hubOpen->closeSettings()
+   shopOpen->shopOpen=false
+   state.lookup!=null->model.closeLookup()
+   else->model.closeBook()
+  }
+ }
  val hubAction=stringResource(R.string.open_books_family)
  val narrationAction=stringResource(R.string.open_narration)
  val bottomInset=WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
- Box(Modifier.fillMaxSize().pointerInput(hubOpen,narrationOpen,bottomInset){
+ Box(Modifier.fillMaxSize().pointerInput(hubOpen,shopOpen,narrationOpen,bottomInset){
   val edgeWidth=80.dp.toPx()
   val pullDistance=32.dp.toPx()
   awaitEachGesture{
    val down=awaitFirstDown(requireUnconsumed=false,pass=PointerEventPass.Initial)
-   if(hubOpen||narrationOpen)return@awaitEachGesture
+   if(hubOpen||shopOpen||narrationOpen)return@awaitEachGesture
    val fromBottom=down.position.y>size.height-bottomInset.toPx()-72.dp.toPx()
    val fromLeft=!fromBottom&&down.position.x<edgeWidth
    val fromRight=!fromBottom&&down.position.x>size.width-edgeWidth
@@ -179,17 +224,49 @@ class MainActivity:ComponentActivity(){
    }
   }
  }.semantics{
-  customActions=listOf(CustomAccessibilityAction(hubAction){hubOpen=true;true},CustomAccessibilityAction(narrationAction){narrationOpen=true;true})
+  if(!shopOpen&&!hubOpen){
+   customActions=listOf(CustomAccessibilityAction(hubAction){hubOpen=true;true},CustomAccessibilityAction(narrationAction){narrationOpen=true;true})
+  }
  }.testTag("settings-gesture")){
-  Scaffold(containerColor=Paper){padding->
+  if(shopOpen){
+   BookshopScreen(
+    state=state,
+    api=api,
+    accountId=accountId,
+    wallet=wallet,
+    freeRemaining=freeRemaining,
+    ownedIds=model.ownedIds(),
+    memberIds=model.memberIds(),
+    onBack={shopOpen=false},
+    onSignIn=::signIn,
+    onRefreshAccount={task{refreshWallet();refreshAccess()}},
+    onGetCredits={openCreditsFromShop=true;hubOpen=true},
+    onDismissMessage={model.message(null)},
+    onRead={book->shopOpen=false;model.open(book)},
+    onDownload={book->task{api.download(book,model.store);model.reload()}},
+    onClaim={book,download->task{
+     api.claim(book.id)
+     refreshAccess()
+     if(download){api.download(book,model.store);model.reload()}
+    }},
+    onRedeem={book->task{
+     api.redeem(book)
+     refreshAccess()
+     refreshWallet()
+    }}
+   )
+  }else Scaffold(containerColor=Paper,bottomBar={
+   if(state.opened==null)BookshopEntry { shopOpen=true }
+  }){padding->
    Column(Modifier.fillMaxSize().padding(padding)){
     if(state.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-    state.message?.let{message->Row(Modifier.fillMaxWidth().background(Lamp.copy(alpha=.45f)).padding(horizontal=16.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){Text(message,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium);TextButton(onClick={model.message(null)}){Text(stringResource(R.string.dismiss))}}}
+    state.message?.let{message->ReaderMessage(message){model.message(null)}}
     val opened=state.opened
     if(opened!=null)Reader(model,state,opened)
-    else LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(24.dp),verticalArrangement=Arrangement.spacedBy(20.dp)){
+    else LazyColumn(Modifier.fillMaxSize(),state=libraryScroll,contentPadding=PaddingValues(24.dp),verticalArrangement=Arrangement.spacedBy(20.dp)){
      item(key="narrivoy-brand"){NarrivoyBrand()}
-     items(state.installed.filter{it.book.editions.containsKey(state.settings.language)},key={it.book.id}){book->
+     val books=state.installed.filter{it.book.editions.containsKey(state.settings.language)}
+     items(books,key={it.book.id}){book->
       ElevatedCard(onClick={model.open(book)},colors=CardDefaults.elevatedCardColors(containerColor=Color(0xfffdfaf3)),elevation=CardDefaults.elevatedCardElevation(defaultElevation=1.dp)){
        val cover=remember(book.directory){BitmapFactory.decodeFile(File(book.directory,book.book.cover).path)?.asImageBitmap()}
        cover?.let{Image(it,book.book.editions.getValue(state.settings.language).title,Modifier.fillMaxWidth().aspectRatio(1.8f),contentScale=ContentScale.Crop)}
@@ -200,26 +277,27 @@ class MainActivity:ComponentActivity(){
        }
       }
      }
-     if(state.installed.isEmpty())item{
-      Text(stringResource(R.string.empty_library),style=MaterialTheme.typography.bodyLarge)
-      TextButton(onClick={hubOpen=true}){Text(stringResource(R.string.shop))}
-     }
+     if(books.isEmpty())item{Text(stringResource(R.string.empty_library),style=MaterialTheme.typography.bodyLarge)}
     }
    }
   }
-  SettingsSwipeHint(state.settings.reducedMotion,Modifier.align(Alignment.CenterEnd))
-  AnimatedVisibility(visible=hubOpen,enter=slideInHorizontally(tween(if(state.settings.reducedMotion)0 else 240)){if(hubFromLeft)-it else it},exit=slideOutHorizontally(tween(if(state.settings.reducedMotion)0 else 200)){if(hubFromLeft)-it else it}){
-   BooksFamilyScreen(model,api,billing,accountId,freeRemaining,wallet,onRefreshWallet={refreshWallet()},onRestore={task{handlePurchases(billing.restore(),true)}},onSignIn={task{
-    val id=api.signIn()
-    if(accountId!=id)wallet=null
-    accountId=id;model.account(id);refreshWallet();model.ownership(api.ownership());freeRemaining=api.request("/me").getInt("freeRemaining")
-    handlePurchases(billing.restore(),false)
-   }},onDeleteAccount={
-    api.deleteAccount()
-    clearAccount()
-    hubOpen=false
-    model.message(activity.getString(R.string.account_deleted))
-   },onClose={hubOpen=false})
+  if(!shopOpen)SettingsSwipeHint(state.settings.reducedMotion,Modifier.align(Alignment.CenterEnd))
+  AnimatedVisibility(visible=hubOpen,enter=slideInHorizontally(tween(if(state.settings.reducedMotion||shopOpen)0 else 240)){if(hubFromLeft)-it else it},exit=slideOutHorizontally(tween(if(state.settings.reducedMotion||shopOpen)0 else 200)){if(hubFromLeft)-it else it}){
+   BooksFamilyScreen(
+    model,api,billing,accountId,wallet,
+    startAtCredits=openCreditsFromShop,
+    onRefreshWallet={refreshWallet()},
+    onRefreshAccess={refreshAccess()},
+    onRestore={task{handlePurchases(billing.restore(),true)}},
+    onSignIn=::signIn,
+    onDeleteAccount={
+     api.deleteAccount()
+     clearAccount()
+     closeSettings()
+     model.message(activity.getString(R.string.account_deleted))
+    },
+    onClose=::closeSettings
+   )
   }
  }
  if(narrationOpen)NarrationPanel(model,state){narrationOpen=false}

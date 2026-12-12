@@ -1,6 +1,30 @@
 <resources>
- <string name="books_family">Libros y familia</string>
+ <string name="books_family">Ajustes</string>
  <string name="shop">Librería</string>
+ <string name="shop_back_books">Volver a Mis libros</string>
+ <string name="shop_edition">Libros en %1$s</string>
+ <string name="shop_offline_title">Edición sin conexión</string>
+ <string name="shop_load_failed">No pudimos cargar el catálogo de libros.</string>
+ <string name="shop_retry">Volver a intentar</string>
+ <string name="shop_search">Buscar por título o autor</string>
+ <string name="shop_clear_search">Borrar</string>
+ <string name="shop_all_audiences">Todos los públicos</string>
+ <string name="shop_audience_kids">Para niños</string>
+ <string name="shop_audience_teens">Para adolescentes</string>
+ <string name="shop_audience_adults">Para adultos</string>
+ <string name="shop_all_types">Todos los tipos</string>
+ <string name="shop_type_short_stories">Cuentos</string>
+ <string name="shop_type_novels">Novelas</string>
+ <string name="shop_type_nonfiction">No ficción</string>
+ <string name="shop_clear_filters">Quitar filtros</string>
+ <string name="shop_no_results">No se encontraron libros.</string>
+ <string name="shop_preview">Vista previa</string>
+ <string name="shop_back_catalog">Volver a la librería</string>
+ <string name="shop_excerpt_unavailable">Este libro no tiene un fragmento de muestra disponible.</string>
+ <string name="shop_free_price">Precio: gratis</string>
+ <string name="shop_read_book">Leer libro</string>
+ <string name="shop_get_credits">Conseguir créditos en Ajustes</string>
+ <string name="credits_title">Créditos</string>
  <string name="family">Familia</string>
  <string name="preferences">Preferencias</string>
  <string name="back_reading">Volver a leer</string>
@@ -20,7 +44,7 @@
  <string name="forward">Avanzar 10 segundos</string>
  <string name="position">Posición de narración</string>
  <string name="open_narration">Abrir controles de narración</string>
- <string name="open_books_family">Abrir libros y familia</string>
+ <string name="open_books_family">Abrir ajustes</string>
  <string name="open_book_first">Abre un libro para controlar la narración.</string>
  <string name="done">Listo</string>
  <string name="dismiss">Cerrar</string>
@@ -30,10 +54,9 @@
  <string name="buy">Comprar en Google Play</string>
  <string name="download">Descargar</string>
  <string name="choose_free">Elegir gratis</string>
- <string name="in_library">En tu biblioteca</string>
  <string name="free_choices">Quedan %1$d elecciones gratis</string>
- <string name="shop_empty">No hay más libros disponibles ahora.</string>
- <string name="shop_offline">La librería no está disponible en esta edición sin conexión.</string>
+ <string name="shop_empty">No hay libros disponibles ahora.</string>
+ <string name="shop_offline">El catálogo en línea no está disponible en esta edición.</string>
  <string name="account_offline">Las compras y los libros compartidos requieren una cuenta conectada. No están disponibles en esta edición sin conexión.</string>
  <string name="shared_family">Una familia, una biblioteca compartida</string>
  <string name="family_help">Crea una familia o únete con un código de invitación. Los libros adquiridos estarán disponibles para toda la familia; el progreso de lectura es personal.</string>
@@ -67,7 +90,7 @@
  <string name="credit_balance">Saldo de créditos: %1$d</string>
  <string name="buy_credits">Comprar %1$d créditos por %2$s</string>
  <string name="membership_title">Suscripción</string>
- <string name="membership_back_shop">Volver a la tienda</string>
+ <string name="membership_back_shop">Volver a la librería</string>
  <string name="membership_back_preferences">Volver a preferencias</string>
  <string name="membership_credit_plan">%1$d créditos al mes</string>
  <string name="membership_free">Cuenta gratuita</string>
@@ -91,16 +114,16 @@
  <string name="membership_switch_free_help">Cancela en Google Play para detener la renovación. Tendrás acceso hasta que termine el período pagado y conservarás los libros canjeados y los créditos sin usar.</string>
  <string name="membership_cancel_play">Cancelar suscripción en Google Play</string>
  <string name="membership_manage_play">Gestionar en Google Play</string>
- <string name="membership_checkout_refresh">Es posible que tu suscripción haya cambiado. Restaura las compras en la tienda y vuelve a intentarlo.</string>
+ <string name="membership_checkout_refresh">Es posible que tu suscripción haya cambiado. Restaura las compras en la sección Créditos de Ajustes e inténtalo de nuevo.</string>
  <string name="included_membership">Incluido en la suscripción</string>
- <string name="redeem_confirm_action">Quedarme con el libro</string>
- <plurals name="redeem_book">
-  <item quantity="one">Quedármelo por %1$d crédito</item>
-  <item quantity="other">Quedármelo por %1$d créditos</item>
+ <string name="redeem_confirm_action">Comprar libro</string>
+ <plurals name="shop_credit_price">
+  <item quantity="one">Precio: %1$d crédito</item>
+  <item quantity="other">Precio: %1$d créditos</item>
  </plurals>
  <plurals name="redeem_confirm">
-  <item quantity="one">Usa %1$d crédito para quedarte con este libro en tu biblioteca.</item>
-  <item quantity="other">Usa %1$d créditos para quedarte con este libro en tu biblioteca.</item>
+  <item quantity="one">Usa %1$d crédito para añadir este libro a tu biblioteca.</item>
+  <item quantity="other">Usa %1$d créditos para añadir este libro a tu biblioteca.</item>
  </plurals>
  <string name="delete_account">Eliminar cuenta</string>
  <string name="delete_account_confirm">¿Eliminar permanentemente tu cuenta de Narrivoy, tus créditos, el acceso a tu biblioteca y tus datos familiares? Si eres titular de una familia, sus miembros perderán el acceso compartido. Gestiona por separado cualquier suscripción activa en Google Play.</string>

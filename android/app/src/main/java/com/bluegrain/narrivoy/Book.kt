@@ -19,7 +19,20 @@ data class Edition(val language:String,val title:String,val audio:String,val dur
   return copy(audio=selected.audio,duration=selected.duration,passages=passages.map{p->p.copy(words=p.words.map{w->val t=timings.getValue(w.id);w.copy(start=t.start,end=t.end)})})
  }
 }
-data class Book(val id:String,val version:Int,val author:String,val cover:String,val scenes:List<Scene>,val editions:Map<String,Edition>){
+data class BookClassification(val audiences:Set<String> = emptySet(),val type:String?=null){
+ companion object {
+  fun parse(book:JSONObject):BookClassification {
+   val classification=book.optJSONObject("classification")?:return BookClassification()
+   val audiences=classification.optJSONArray("audiences")?.let{values->
+    (0 until values.length()).mapNotNull{values.optString(it).takeIf(String::isNotBlank)}.toSet()
+   }.orEmpty()
+   val type=classification.optString("type").takeIf{!classification.isNull("type")&&it.isNotBlank()}
+   return BookClassification(audiences,type)
+  }
+ }
+}
+data class Book(val id:String,val version:Int,val author:String,val cover:String,val scenes:List<Scene>,val editions:Map<String,Edition>,
+ val classification:BookClassification=BookClassification()){
  companion object {
   fun parse(json:JSONObject):Book {
    require(json.getInt("formatVersion")==1){"Unsupported book format"}
@@ -52,7 +65,7 @@ data class Book(val id:String,val version:Int,val author:String,val cover:String
     require(cues.size==json.getJSONArray("beats").length());edition
    }
    scenes.forEach{s->require(s.layers.map{it.id}.distinct().size==s.layers.size);s.layers.forEach{l->require(l.x in 0f..1f&&l.y in 0f..1f&&l.width>0&&l.width<=2)}}
-   return Book(json.getString("id").also{require(it.matches(Regex("[a-z0-9][a-z0-9_-]{0,95}")))},json.getInt("version").also{require(it>0)},json.getString("author"),json.getString("cover"),scenes,editions)
+   return Book(json.getString("id").also{require(it.matches(Regex("[a-z0-9][a-z0-9_-]{0,95}")))},json.getInt("version").also{require(it>0)},json.getString("author"),json.getString("cover"),scenes,editions,BookClassification.parse(json))
   }
  }
  fun assets():Set<String> = setOf(cover)+scenes.flatMap{listOf(it.background)+it.layers.map{l->l.asset}}+editions.values.flatMap{e->listOf(e.audio)+e.narrations.map{it.audio}}

@@ -19,13 +19,14 @@ async function publish(){
  const publication=publicationSchema.parse(JSON.parse(bytes.toString()));
  const [metadata]=await bucket.file(publication.object).getMetadata();
  if(Number(metadata.size)!==publication.size)throw new Error('Published package size mismatch');
- const directory=await mkdtemp(join(tmpdir(),'faro-publication-'));
+ const directory=await mkdtemp(join(tmpdir(),'narrivoy-publication-'));
  try{
   const path=join(directory,'book.bookpack');
   await bucket.file(publication.object,{generation:metadata.generation}).download({destination:path});
   if(hash(await readFile(path))!==publication.sha256)throw new Error('Published package checksum mismatch');
-  const book=validateContents(await readPackage(path));
-  console.log('Published',await registerPublication(book,publication));
+  const files=await readPackage(path);
+  const book=validateContents(files);
+  console.log('Published',await registerPublication(book,publication,files));
  }finally{await rm(directory,{recursive:true,force:true});}
 }
 

@@ -1,7 +1,31 @@
 <resources>
  <string name="app_name" translatable="false">Narrivoy</string>
- <string name="books_family">Books &amp; family</string>
+ <string name="books_family">Settings</string>
  <string name="shop">Bookshop</string>
+ <string name="shop_back_books">Back to Books</string>
+ <string name="shop_edition">Books in %1$s</string>
+ <string name="shop_offline_title">Offline edition</string>
+ <string name="shop_load_failed">We couldn’t load the book catalog.</string>
+ <string name="shop_retry">Try again</string>
+ <string name="shop_search">Search by title or author</string>
+ <string name="shop_clear_search">Clear</string>
+ <string name="shop_all_audiences">All audiences</string>
+ <string name="shop_audience_kids">For kids</string>
+ <string name="shop_audience_teens">For teens</string>
+ <string name="shop_audience_adults">For adults</string>
+ <string name="shop_all_types">All types</string>
+ <string name="shop_type_short_stories">Short stories</string>
+ <string name="shop_type_novels">Novels</string>
+ <string name="shop_type_nonfiction">Nonfiction</string>
+ <string name="shop_clear_filters">Clear filters</string>
+ <string name="shop_no_results">No matching books.</string>
+ <string name="shop_preview">Preview</string>
+ <string name="shop_back_catalog">Back to Bookshop</string>
+ <string name="shop_excerpt_unavailable">A reading sample is unavailable for this book.</string>
+ <string name="shop_free_price">Price: Free</string>
+ <string name="shop_read_book">Read book</string>
+ <string name="shop_get_credits">Get credits in Settings</string>
+ <string name="credits_title">Credits</string>
  <string name="family">Family</string>
  <string name="preferences">Preferences</string>
  <string name="back_reading">Back to reading</string>
@@ -21,7 +45,7 @@
  <string name="forward">Forward 10 seconds</string>
  <string name="position">Narration position</string>
  <string name="open_narration">Open narration controls</string>
- <string name="open_books_family">Open books and family</string>
+ <string name="open_books_family">Open settings</string>
  <string name="open_book_first">Open a book to control narration.</string>
  <string name="done">Done</string>
  <string name="dismiss">Dismiss</string>
@@ -31,10 +55,9 @@
  <string name="buy">Buy on Google Play</string>
  <string name="download">Download</string>
  <string name="choose_free">Choose free</string>
- <string name="in_library">In your library</string>
  <string name="free_choices">%1$d free choices left</string>
- <string name="shop_empty">No additional books are available right now.</string>
- <string name="shop_offline">The bookshop is unavailable in this offline edition.</string>
+ <string name="shop_empty">No books are available right now.</string>
+ <string name="shop_offline">The online catalog is unavailable in this edition.</string>
  <string name="account_offline">Purchases and family sharing need a connected account. They are unavailable in this offline edition.</string>
  <string name="shared_family">One family, a shared library</string>
  <string name="family_help">Create a family or join with an invitation code. Owned books become available to everyone in the family; reading progress stays personal.</string>
@@ -68,7 +91,7 @@
  <string name="credit_balance">Credit balance: %1$d</string>
  <string name="buy_credits">Buy %1$d credits for %2$s</string>
  <string name="membership_title">Membership</string>
- <string name="membership_back_shop">Back to Shop</string>
+ <string name="membership_back_shop">Back to Bookshop</string>
  <string name="membership_back_preferences">Back to Preferences</string>
  <string name="membership_credit_plan">%1$d credits per month</string>
  <string name="membership_free">Free account</string>
@@ -92,16 +115,16 @@
  <string name="membership_switch_free_help">Cancel in Google Play to stop renewal. You’ll keep membership access through the paid period, plus your redeemed books and unused credits.</string>
  <string name="membership_cancel_play">Cancel membership in Google Play</string>
  <string name="membership_manage_play">Manage in Google Play</string>
- <string name="membership_checkout_refresh">Your membership may have changed. Restore purchases from the Shop and try again.</string>
+ <string name="membership_checkout_refresh">Your membership may have changed. Restore purchases in Settings under Credits and try again.</string>
  <string name="included_membership">Included with membership</string>
- <string name="redeem_confirm_action">Keep this book</string>
- <plurals name="redeem_book">
-  <item quantity="one">Keep for %1$d credit</item>
-  <item quantity="other">Keep for %1$d credits</item>
+ <string name="redeem_confirm_action">Buy book</string>
+ <plurals name="shop_credit_price">
+  <item quantity="one">Price: %1$d credit</item>
+  <item quantity="other">Price: %1$d credits</item>
  </plurals>
  <plurals name="redeem_confirm">
-  <item quantity="one">Spend %1$d credit to keep this book in your library.</item>
-  <item quantity="other">Spend %1$d credits to keep this book in your library.</item>
+  <item quantity="one">Spend %1$d credit to add this book to your library.</item>
+  <item quantity="other">Spend %1$d credits to add this book to your library.</item>
  </plurals>
  <string name="delete_account">Delete account</string>
  <string name="delete_account_confirm">Permanently delete your Narrivoy account, credits, library access and family data? If you own a family, its members will lose shared access. Manage any active subscription separately in Google Play.</string>

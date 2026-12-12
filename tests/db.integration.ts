@@ -10,6 +10,7 @@ const {pool}=await import('../server/db.js');
 const {claimFree,ensureReader,recordPurchase,owned,accountId,reconcile}=await import('../server/ownership.js');
 const {createStudioApp:createApp}=await import('../generation/studio.js');
 import type {PlayProvider,VerifiedPurchase} from '../server/ownership.js';
+import {validateBook} from '../shared/book.js';
 import {fixture} from './fixture.js';
 const {registerPublication}=await import('../server/publication.js');
 const existingReader=(id:string)=>pool.query('INSERT INTO readers(id) VALUES($1)',[id]);
@@ -39,6 +40,38 @@ test('PostgreSQL ownership and HTTP integration',async t=>{
    book.version=1;
    await assert.rejects(registerPublication(book,publication),/Increase book version/);
    await assert.rejects(registerPublication(book,{...publication,object:publication.object.replace(book.id,'other-book')}),/does not match/);
+  });
+  await t.test('catalog lists title prices, classification and public previews while the package stays gated',async()=>{
+   const book=validateBook({...fixture(),id:prefix+'-preview',classification:{audiences:['kids','teens'],type:'novel'}});
+   const sha256='c'.repeat(64);
+   const cover=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jgpgAAAAASUVORK5CYII=','base64');
+   const publication={object:`packages/${book.id}/v1/${sha256}.bookpack`,sha256,size:10};
+   await registerPublication(book,publication);
+   let catalog=(await app.inject({url:'/catalog?language=en'})).json().books;
+   assert.equal(catalog.find((entry:any)=>entry.id===book.id).hasCover,false);
+   await registerPublication(book,publication,new Map([[book.cover,cover]]));
+   await pool.query('UPDATE books SET credit_price=3 WHERE id=$1',[book.id]);
+   const coverUrl=`/books/${book.id}/cover?sha256=${sha256}`;
+   const image=await app.inject({url:coverUrl});
+   assert.equal(image.statusCode,200);
+   assert.equal(image.headers['content-type'],'image/png');
+   assert.deepEqual(image.rawPayload,cover);
+   assert.equal((await app.inject({url:coverUrl.replace(sha256,'d'.repeat(64))})).statusCode,404);
+   for(const language of ['en','ru'] as const){
+    catalog=(await app.inject({url:`/catalog?language=${language}`})).json().books;
+    const entry=catalog.find((row:any)=>row.id===book.id);
+    const first=book.editions[language].passages[0];
+    assert.equal(entry.creditPrice,3);
+    assert.equal(entry.hasCover,true);
+    assert.deepEqual(entry.excerpt,{title:first.title,text:first.text});
+    assert.deepEqual(entry.classification,{audiences:['kids','teens'],type:'novel'});
+    const unclassified=catalog.find((row:any)=>row.id===books[0]);
+    assert.equal(unclassified.creditPrice,1);
+    assert.equal(unclassified.classification,null);
+   }
+   assert.equal((await app.inject({url:`/books/${book.id}/package`})).statusCode,401);
+   await pool.query('UPDATE books SET published=false WHERE id=$1',[book.id]);
+   assert.equal((await app.inject({url:coverUrl})).statusCode,404);
   });
   await t.test('20 concurrent distinct claims grant exactly three permanent slots',async()=>{const results=await Promise.allSettled(Array.from({length:20},(_,i)=>claimFree(reader,books[i%books.length])));assert.ok(results.some(r=>r.status==='fulfilled'));const rows=(await pool.query('SELECT * FROM free_claims WHERE reader_id=$1',[reader])).rows;assert.equal(rows.length,3);assert.deepEqual(rows.map(r=>r.slot).sort(),[1,2,3]);await claimFree(reader,rows[0].book_id);assert.equal((await pool.query('SELECT * FROM free_claims WHERE reader_id=$1',[reader])).rowCount,3);});
   const paid=(await pool.query('SELECT id FROM books WHERE id=ANY($1) AND id NOT IN (SELECT book_id FROM free_claims WHERE reader_id=$2)',[books,reader])).rows[0].id;
