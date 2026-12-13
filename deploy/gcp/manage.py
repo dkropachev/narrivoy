@@ -101,6 +101,8 @@ def source_hash():
     files = [ROOT / name for name in ['Dockerfile', '.dockerignore', 'Cargo.toml', 'Cargo.lock',
                                       'rust-toolchain.toml', 'server/schema.sql']]
     files += [p for p in (ROOT / 'server' / 'src').glob('*.rs') if p.name != 'tests.rs']
+    files += [p for p in (ROOT / 'generation' / 'admin').iterdir() if p.suffix in
+              {'.css', '.html', '.js', '.png', '.webmanifest'} and p.is_file()]
     digest = hashlib.sha256()
     for path in sorted(files):
         digest.update(str(path.relative_to(ROOT)).encode() + b'\0' + path.read_bytes() + b'\0')
@@ -274,12 +276,20 @@ def release_preflight():
     except subprocess.CalledProcessError as error:
         raise RuntimeError('Production infrastructure is unavailable. Finish Google OAuth setup and run the initial manage.py deploy with the project owner before automated releases.') from error
     containers = service['spec']['template']['spec']['containers']
-    settings = {item['name']: item.get('value', '') for item in containers[0].get('env', [])}
+    environment = {item['name']: item for item in containers[0].get('env', [])}
+    settings = {name: item.get('value', '') for name, item in environment.items()}
     client_id = settings.get('GOOGLE_CLIENT_ID', '')
     if not re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com', client_id):
         raise RuntimeError('The production service has no valid Google OAuth web client ID')
     if not valid_privacy_contact(settings.get('PRIVACY_CONTACT_EMAIL', '')):
         raise RuntimeError('The production service has no valid PRIVACY_CONTACT_EMAIL')
+    worker = urllib.parse.urlsplit(settings.get('NARRIVOY_STUDIO_WORKER_URL', ''))
+    if (worker.scheme != 'https' or not worker.hostname or worker.path != '/narrivoy-worker/'
+            or worker.username or worker.password or worker.query or worker.fragment):
+        raise RuntimeError('Configure the production HTTPS workstation worker URL before deploying')
+    token = environment.get('NARRIVOY_STUDIO_WORKER_TOKEN', {}).get('valueFrom', {}).get('secretKeyRef', {})
+    if not token.get('name') or not str(token.get('key', '')).isdigit():
+        raise RuntimeError('Configure a pinned Secret Manager version for the workstation worker token')
     return service
 
 
@@ -289,7 +299,8 @@ def smoke(url, attempts=6):
         raise RuntimeError('Expected the deployed HTTPS service origin')
     checks = [('/health', 200), ('/catalog?language=en', 200), ('/privacy', 200),
               ('/account-deletion', 200), ('/me', 401),
-              ('/books/deployment-probe/package', 401), ('/admin/', 404), ('/admin/sales/', 404)]
+              ('/books/deployment-probe/package', 401), ('/admin/', 200), ('/admin/auth/config', 200),
+              ('/admin/api/onboarding', 401), ('/admin/api/sales', 401)]
     for attempt in range(attempts):
         try:
             for path, expected in checks:

@@ -135,6 +135,7 @@ fn app(db: PgPool, root: &TempDir, play: Arc<MockPlay>) -> Router {
         identity: play,
         packages: Store::Local(root.path().into()),
         android_package: "com.bluegrain.narrivoy".into(),
+        studio_worker: None,
     })
 }
 
@@ -186,21 +187,23 @@ async fn assert_json(response: Response, expected: StatusCode) -> Value {
 }
 
 #[tokio::test]
-async fn reader_excludes_studio_routes_and_requires_identity() {
+async fn reader_serves_one_backoffice_and_requires_identity() {
     let db = PgPoolOptions::new()
         .connect_lazy("postgres://localhost/books")
         .unwrap();
     let root = TempDir::new().unwrap();
     let app = app(db, &root, Arc::default());
     for (method, url, status) in [
-        (Method::GET, "/admin/", 404),
-        (Method::GET, "/admin/api/books", 404),
-        (Method::GET, "/admin/onboarding.html", 404),
-        (Method::GET, "/admin/api/onboarding", 404),
-        (Method::GET, "/admin/sales/", 404),
+        (Method::GET, "/admin/no-such-asset", 404),
+        (Method::GET, "/admin/api/books", 401),
+        (Method::GET, "/admin/onboarding.html", 303),
+        (Method::GET, "/admin/api/onboarding", 401),
+        (Method::GET, "/admin/sales/", 303),
         (Method::GET, "/admin/sales/api", 401),
-        (Method::POST, "/admin/api/books/test-book/generate", 404),
-        (Method::PUT, "/admin/api/books/test-book/scenes", 404),
+        (Method::GET, "/admin/api/sales", 401),
+        (Method::POST, "/admin/auth/profile", 401),
+        (Method::POST, "/admin/api/books/test-book/generate", 401),
+        (Method::PUT, "/admin/api/books/test-book/scenes", 401),
         (Method::GET, "/me", 401),
         (Method::GET, "/books/test-book/package", 401),
         (Method::GET, "/catalog?language=de", 400),
@@ -213,6 +216,28 @@ async fn reader_excludes_studio_routes_and_requires_identity() {
         );
         assert_eq!(response.headers()["referrer-policy"], "no-referrer");
     }
+    let html = request(&app, Method::GET, "/admin/", None, None, &[]).await;
+    assert_eq!(html.status(), StatusCode::OK);
+    assert_eq!(html.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(
+        html.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap()
+            .contains("frame-ancestors 'none'")
+    );
+    let html = to_bytes(html.into_body(), 16384).await.unwrap();
+    assert!(
+        std::str::from_utf8(&html)
+            .unwrap()
+            .contains("<title>Narrivoy back office</title>")
+    );
+    let redirect = request(&app, Method::GET, "/admin/sales/", None, None, &[]).await;
+    assert_eq!(redirect.headers()[header::LOCATION], "/admin/#sales");
+    let script = request(&app, Method::GET, "/admin/app.js", None, None, &[]).await;
+    assert_eq!(
+        script.headers()[header::CONTENT_TYPE],
+        "text/javascript; charset=utf-8"
+    );
 }
 
 #[tokio::test]
@@ -997,6 +1022,30 @@ async fn postgres_administrators_can_share_grants_without_charges() {
         for book in ["first", "second"] {
             seed_book(&db, book, 4).await;
         }
+        let invite = "admin@example.test";
+        crate::ownership::ensure_reader(&db, "invite-reader")
+            .await
+            .unwrap();
+        crate::admin::redeem_invite(&db, "invite-reader", invite)
+            .await
+            .unwrap();
+        assert!(
+            crate::account::is_admin(&db, "invite-reader")
+                .await
+                .unwrap()
+        );
+        sqlx::query("UPDATE readers SET is_admin = false WHERE id = 'invite-reader'")
+            .execute(&db)
+            .await
+            .unwrap();
+        crate::admin::redeem_invite(&db, "invite-reader", invite)
+            .await
+            .unwrap();
+        assert!(
+            !crate::account::is_admin(&db, "invite-reader")
+                .await
+                .unwrap()
+        );
         let sales = "/admin/sales/api";
         assert_eq!(
             get(&app, sales, administrator).await.status(),

@@ -68,6 +68,35 @@ on `main`. The staging identity can write to the candidate registry and create
 objects in the release bucket. Production deploy credentials and runtime data
 stay separate.
 
+## Connect the workstation to the hosted back office
+
+Production serves **Back office** from the existing reader at
+`https://faro-api-187757930898.us-east1.run.app/admin/`. Keep the generation
+runtime, its credentials, and its working directories on the workstation.
+
+1. Create a 64-character hexadecimal worker token and keep the workstation copy
+   in a private file with mode `0600`. Set `NARRIVOY_STUDIO_WORKER_TOKEN_FILE`
+   to that file in the workstation studio environment. The worker listens on
+   loopback port 13004 by default.
+2. Mount only the worker listener under `/narrivoy-worker` on the workstation’s
+   HTTPS proxy. The listener requires the worker token and the account ID from
+   the production reader. The existing studio web listener stays on loopback.
+   Verify unauthenticated HTTPS requests return 401.
+3. Store the same token in Secret Manager in `narrivoy` and grant the existing
+   `faro-api` runtime identity access to that secret. Update the existing
+   service template with `NARRIVOY_STUDIO_WORKER_URL` ending in
+   `/narrivoy-worker/` and pin `NARRIVOY_STUDIO_WORKER_TOKEN` to a numeric secret
+   version. Use `--no-traffic` to stage configuration before promotion.
+4. Set `NARRIVOY_ADMIN_INVITE_EMAIL` to a specific Gmail address only when
+   inviting an administrator. The matching verified Google account can redeem
+   the invite once by signing in to the hosted back office. Role management
+   after that uses the usual account ID command.
+
+The `prod` workflow preserves the worker settings. Book editing and onboarding
+require the workstation to be online. The existing **Publish to the local
+catalog** action targets the workstation catalog. Publishing a finished package
+to the live reader uses the production publication job.
+
 ## Deploy to production
 
 The production target is the existing `faro-api` Cloud Run service in project

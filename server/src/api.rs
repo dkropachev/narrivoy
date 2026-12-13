@@ -22,7 +22,7 @@ use sqlx::{PgPool, Row};
 use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::{
-    account, account_pages, admin, commerce,
+    account, account_pages, admin, backoffice, commerce,
     db::{Error, Result},
     family,
     google::{Identity, Play},
@@ -38,11 +38,13 @@ pub struct App {
     pub identity: Arc<dyn Identity>,
     pub packages: Store,
     pub android_package: String,
+    pub studio_worker: Option<crate::studio_worker::StudioWorker>,
 }
 
 pub fn router(app: App) -> Router {
     Router::new()
         .merge(admin::routes())
+        .merge(backoffice::routes())
         .route("/health", get(health))
         .route("/catalog", get(catalog))
         .route("/privacy", get(account_pages::privacy))
@@ -81,7 +83,7 @@ fn header_text(headers: &HeaderMap, key: HeaderName) -> Option<&str> {
     headers.get(key).and_then(|header| header.to_str().ok())
 }
 
-fn bearer(headers: &HeaderMap) -> &str {
+pub(crate) fn bearer(headers: &HeaderMap) -> &str {
     header_text(headers, header::AUTHORIZATION)
         .and_then(|value| value.strip_prefix("Bearer "))
         .unwrap_or_default()

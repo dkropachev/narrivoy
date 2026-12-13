@@ -1,0 +1,144 @@
+use axum::{
+    Json, Router,
+    extract::Path,
+    http::{HeaderName, header},
+    response::{IntoResponse, Redirect, Response},
+    routing::get,
+};
+use serde_json::json;
+
+use crate::{
+    api::App,
+    db::{Error, Result, setting},
+    studio_worker,
+};
+
+const CSP: &str = concat!(
+    "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; ",
+    "script-src 'self' https://accounts.google.com/gsi/client; ",
+    "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; ",
+    "connect-src 'self' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; ",
+    "img-src 'self' data: blob:; media-src blob:; manifest-src 'self'",
+);
+
+pub fn routes() -> Router<App> {
+    Router::new()
+        .route("/admin", get(|| async { Redirect::to("/admin/") }))
+        .route("/admin/", get(index))
+        .route("/admin/auth/config", get(config))
+        .route(
+            "/admin/api/{*path}",
+            get(studio_worker::forward)
+                .post(studio_worker::forward)
+                .put(studio_worker::forward),
+        )
+        .route("/admin/{asset}", get(asset))
+        .route(
+            "/admin/onboarding.html",
+            get(|| async { Redirect::to("/admin/#onboarding") }),
+        )
+        .route(
+            "/admin/sales",
+            get(|| async { Redirect::to("/admin/#sales") }),
+        )
+        .route(
+            "/admin/sales/",
+            get(|| async { Redirect::to("/admin/#sales") }),
+        )
+}
+
+async fn index() -> Response {
+    page(
+        "text/html; charset=utf-8",
+        include_bytes!("../../generation/admin/index.html"),
+    )
+}
+
+async fn config() -> impl IntoResponse {
+    let client_id = setting("GOOGLE_CLIENT_ID", "");
+    let client_id = (!client_id.is_empty()).then_some(client_id);
+    (
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(json!({"clientId": client_id, "hosted": true})),
+    )
+}
+
+fn page(content_type: &'static str, body: &'static [u8]) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::CONTENT_SECURITY_POLICY, CSP),
+            (header::REFERRER_POLICY, "strict-origin-when-cross-origin"),
+            (
+                HeaderName::from_static("cross-origin-opener-policy"),
+                "same-origin-allow-popups",
+            ),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+async fn asset(Path(name): Path<String>) -> Result<Response> {
+    let response = match name.as_str() {
+        "app.js" => page(
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../generation/admin/app.js"),
+        ),
+        "auth.js" => page(
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../generation/admin/auth.js"),
+        ),
+        "codex-panel.js" => page(
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../generation/admin/codex-panel.js"),
+        ),
+        "library.js" => page(
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../generation/admin/library.js"),
+        ),
+        "narrivoy-icon-180.png" => page(
+            "image/png",
+            include_bytes!("../../generation/admin/narrivoy-icon-180.png"),
+        ),
+        "narrivoy-icon-192.png" => page(
+            "image/png",
+            include_bytes!("../../generation/admin/narrivoy-icon-192.png"),
+        ),
+        "narrivoy-icon-512.png" => page(
+            "image/png",
+            include_bytes!("../../generation/admin/narrivoy-icon-512.png"),
+        ),
+        "narrivoy-icon.png" => page(
+            "image/png",
+            include_bytes!("../../generation/admin/narrivoy-icon.png"),
+        ),
+        "onboarding.css" => page(
+            "text/css; charset=utf-8",
+            include_bytes!("../../generation/admin/onboarding.css"),
+        ),
+        "onboarding.js" => page(
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../generation/admin/onboarding.js"),
+        ),
+        "sales.css" => page(
+            "text/css; charset=utf-8",
+            include_bytes!("../../generation/admin/sales.css"),
+        ),
+        "sales.js" => page(
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../generation/admin/sales.js"),
+        ),
+        "site.webmanifest" => page(
+            "application/manifest+json",
+            include_bytes!("../../generation/admin/site.webmanifest"),
+        ),
+        "style.css" => page(
+            "text/css; charset=utf-8",
+            include_bytes!("../../generation/admin/style.css"),
+        ),
+        _ => return Err(Error::http(404, "Route not found")),
+    };
+    Ok(response)
+}

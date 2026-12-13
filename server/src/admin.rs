@@ -1,9 +1,9 @@
 use axum::{
     Json, Router,
     extract::State,
-    http::header,
+    http::{HeaderMap, header},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
 };
 use serde::Serialize;
 use serde_json::json;
@@ -11,12 +11,54 @@ use sqlx::{PgPool, Row};
 
 use crate::{
     account,
-    api::{App, Subject, valid_hash},
-    db::{Error, Result},
+    api::{App, Subject, bearer, valid_hash},
+    db::{Error, Result, setting},
+    ownership,
 };
 
 pub fn routes() -> Router<App> {
-    Router::new().route("/admin/sales/api", get(sales))
+    Router::new()
+        .route("/admin/sales/api", get(sales))
+        .route("/admin/api/sales", get(sales))
+        .route("/admin/auth/profile", post(profile))
+}
+
+async fn profile(
+    State(app): State<App>,
+    Subject(reader): Subject,
+    headers: HeaderMap,
+) -> Result<Response> {
+    ownership::ensure_reader(&app.db, &reader).await?;
+    let invite = setting("NARRIVOY_ADMIN_INVITE_EMAIL", "").to_ascii_lowercase();
+    if invite.ends_with("@gmail.com")
+        && let Some(email) = app.identity.verified_email(bearer(&headers)).await?
+        && email.eq_ignore_ascii_case(&invite)
+    {
+        redeem_invite(&app.db, &reader, &invite).await?;
+    }
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(json!({
+            "accountId": ownership::hash(&reader),
+            "isAdmin": account::is_admin(&app.db, &reader).await?,
+        })),
+    )
+        .into_response())
+}
+
+pub(crate) async fn redeem_invite(db: &PgPool, reader: &str, email: &str) -> Result<()> {
+    sqlx::query(
+        "WITH claim AS (
+        INSERT INTO admin_invite_redemptions(email_hash) VALUES ($1)
+        ON CONFLICT DO NOTHING RETURNING email_hash
+    )
+    UPDATE readers SET is_admin = true WHERE id = $2 AND EXISTS(SELECT 1 FROM claim)",
+    )
+    .bind(ownership::hash(email))
+    .bind(reader)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -69,7 +111,7 @@ async fn sales(State(app): State<App>, Subject(reader): Subject) -> Result<Respo
         .fetch_all(&app.db).await?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Json(json!({"books": books})),
+        Json(json!({"books": books, "source": "production"})),
     )
         .into_response())
 }

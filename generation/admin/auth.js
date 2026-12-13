@@ -33,7 +33,7 @@ export function adminSession({signIn,signOut,status,onSignIn,onSignOut}) {
   accountId=undefined;
   status.textContent='Checking administrator access…';
   try {
-   const profile=await (await request('/me',{method:'POST'})).json();
+   const profile=await (await request(configuration.hosted?'/admin/auth/profile':'/me',{method:'POST'})).json();
    if(credential!==token) return;
    accountId=profile.accountId;
    if(!profile.isAdmin) {

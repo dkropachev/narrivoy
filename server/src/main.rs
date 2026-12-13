@@ -2,6 +2,7 @@ mod account;
 mod account_pages;
 mod admin;
 mod api;
+mod backoffice;
 mod bookpack;
 mod commerce;
 mod db;
@@ -10,6 +11,7 @@ mod google;
 mod jobs;
 mod ownership;
 mod packages;
+mod studio_worker;
 #[cfg(test)]
 mod tests;
 mod wallet;
@@ -79,6 +81,7 @@ async fn serve(local_reconciliation: bool) -> Result<()> {
         android_package: google.package.clone(),
         play: Arc::new(google.clone()),
         identity: Arc::new(google),
+        studio_worker: studio_worker::StudioWorker::configured()?,
     });
     let host = db::setting("HOST", "127.0.0.1");
     let port: u16 = db::setting("PORT", "3000").parse()?;

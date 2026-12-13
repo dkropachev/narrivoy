@@ -49,9 +49,11 @@ Local PC: generation + studio + narration skill
 Android --> Cloud Run reader API --> private package bytes
 ```
 
-Cloud Run exposes reader, authenticated Play notification, and authenticated
-sales data routes. Open the back office on the studio machine to view sales and
-manage books. Downloads pass through ownership checks
+Cloud Run serves the Narrivoy back office at `/admin/` on the existing reader
+service. It serves sales directly and forwards authenticated book and onboarding
+operations to the studio worker on the workstation. Manuscripts, generated
+assets, Codex sessions, and narration credentials are stored on the workstation.
+Downloads pass through ownership checks
 and preserve range requests; Cloud Storage objects remain private. Object
 versions are pinned while streaming. Cloud Run's temporary filesystem is not
 used for durable books. This follows the [Cloud Run runtime contract](https://docs.cloud.google.com/run/docs/container-contract).
@@ -218,7 +220,7 @@ of a pinned older object version, then deletes the test versions. Package
 acceptance validates the supplied Spanish, English and Russian book.
 
 After deployment, check `/health`, `/catalog?language=en`, anonymous download
-rejection, and `/admin/` returning 404. Exercise actual Google sign-in on a signed
+rejection, the back-office sign-in page, and anonymous back-office API rejection. Exercise actual Google sign-in on a signed
 Android build, then complete a test purchase/refund with a Play license tester.
 Local provider tests and private bucket tests do not establish live OAuth or
 Play billing readiness. The Cloud SQL and Cloud Run deployment stage cannot be

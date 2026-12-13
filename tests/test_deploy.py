@@ -66,7 +66,10 @@ class ReleaseTests(unittest.TestCase):
         p = patch.object(deploy, 'source_hash', return_value='matching-source'); p.start(); self.addCleanup(p.stop)
         self.old = {'spec': {'template': {'spec': {'containers': [{'env': [
             {'name': 'GOOGLE_CLIENT_ID', 'value': 'test.apps.googleusercontent.com'},
-            {'name': 'PRIVACY_CONTACT_EMAIL', 'value': 'privacy@example.com'}]}]}}},
+            {'name': 'PRIVACY_CONTACT_EMAIL', 'value': 'privacy@example.com'},
+            {'name': 'NARRIVOY_STUDIO_WORKER_URL', 'value': 'https://workstation.example.com/narrivoy-worker/'},
+            {'name': 'NARRIVOY_STUDIO_WORKER_TOKEN',
+             'valueFrom': {'secretKeyRef': {'name': 'studio-worker-token', 'key': '1'}}}]}]}}},
             'status': {'latestReadyRevisionName': 'previous', 'traffic': [{'revisionName': 'previous', 'percent': 100}],
                        'url': 'https://example.run.app'}}
         self.new = {'status': {'latestReadyRevisionName': 'previous', 'latestCreatedRevisionName': 'candidate',
@@ -88,7 +91,7 @@ class ReleaseTests(unittest.TestCase):
             gc.assert_not_called()
 
     def test_missing_privacy_contact_fails_before_mutation(self):
-        self.old['spec']['template']['spec']['containers'][0]['env'].pop()
+        self.old['spec']['template']['spec']['containers'][0]['env'].pop(1)
         with patch.object(deploy, 'query', return_value=self.old), patch.object(deploy, 'gc') as gc:
             with self.assertRaisesRegex(RuntimeError, 'PRIVACY_CONTACT_EMAIL'):
                 deploy.release()

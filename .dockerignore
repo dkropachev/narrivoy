@@ -8,3 +8,10 @@
 !server/src/
 !server/src/*.rs
 server/src/tests.rs
+!generation/
+!generation/admin/
+!generation/admin/*.html
+!generation/admin/*.css
+!generation/admin/*.js
+!generation/admin/*.png
+!generation/admin/*.webmanifest

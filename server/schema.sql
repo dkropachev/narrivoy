@@ -46,6 +46,11 @@ ALTER TABLE readers ADD COLUMN IF NOT EXISTS free_claim_limit smallint NOT NULL 
 ALTER TABLE readers ADD COLUMN IF NOT EXISTS is_admin boolean NOT NULL DEFAULT false;
 CREATE UNIQUE INDEX IF NOT EXISTS readers_play_account ON readers(play_account_id);
 
+CREATE TABLE IF NOT EXISTS admin_invite_redemptions (
+ email_hash text PRIMARY KEY,
+ redeemed_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS admin_book_grants (
  reader_id text NOT NULL REFERENCES readers ON DELETE CASCADE,
  book_id text NOT NULL REFERENCES books ON DELETE CASCADE,

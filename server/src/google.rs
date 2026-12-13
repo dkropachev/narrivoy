@@ -41,6 +41,9 @@ pub trait Play: Send + Sync {
 #[async_trait]
 pub trait Identity: Send + Sync {
     async fn reader(&self, token: &str) -> Result<String>;
+    async fn verified_email(&self, _token: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
     async fn notification(&self, token: &str) -> Result<()>;
 }
 
@@ -271,6 +274,14 @@ impl Identity for Google {
             .await
             .map(|claims| claims.sub)
             .map_err(|_| Error::http(401, "Invalid or expired Google ID token"))
+    }
+
+    async fn verified_email(&self, token: &str) -> Result<Option<String>> {
+        let claims = self
+            .claims(token, &self.client_id)
+            .await
+            .map_err(|_| Error::http(401, "Invalid or expired Google ID token"))?;
+        Ok(claims.email.filter(|_| claims.email_verified == Some(true)))
     }
 
     async fn notification(&self, token: &str) -> Result<()> {

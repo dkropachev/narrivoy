@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {createStudioApp} from '../generation/studio.js';
+import {studioWorkerServer} from '../generation/studio-worker.js';
 
 test('the studio serves admin routes and streams reader requests through the Rust API proxy',async()=>{
  const requests:Array<{url:string|undefined;authorization:string|undefined;body:string}>=[];
@@ -100,4 +101,43 @@ test('studio requires a local admin and forwards only the sales request to the c
  productionAccess=true;
  assert.deepEqual((await sales('Bearer admin')).json(),{books:[],source:'production'});
  assert.equal(salesCalls,2);
+});
+
+
+test('the workstation worker accepts only authenticated studio API requests', async t => {
+ const token='1'.repeat(64);
+ const account='b'.repeat(64);
+ const received:Array<{path:string|undefined; headers:unknown}>=[];
+ const studio=createServer((req,res)=>{
+  received.push({path:req.url,headers:req.headers});
+  res.writeHead(200,{'content-type':'application/json','set-cookie':'private=ignored'});
+  res.end('{"runs":[]}');
+ });
+ studio.listen(0,'127.0.0.1');
+ await once(studio,'listening');
+ t.after(()=>new Promise<void>(resolve=>studio.close(()=>resolve())));
+ const address=studio.address();
+ assert.ok(address&&typeof address==='object');
+ const worker=studioWorkerServer(address.port,token);
+ worker.listen(0,'127.0.0.1');
+ await once(worker,'listening');
+ t.after(()=>new Promise<void>(resolve=>worker.close(()=>resolve())));
+ const workerAddress=worker.address();
+ assert.ok(workerAddress&&typeof workerAddress==='object');
+ const origin='http://127.0.0.1:'+workerAddress.port;
+ const auth={'x-narrivoy-worker-token':token,'x-narrivoy-account-id':account};
+ assert.equal((await fetch(origin+'/narrivoy-worker/onboarding')).status,401);
+ assert.equal((await fetch(origin+'/narrivoy-worker/onboarding',{headers:{...auth,'x-narrivoy-worker-token':'2'.repeat(64)}})).status,401);
+ assert.equal((await fetch(origin+'/narrivoy-worker/sales',{headers:auth})).status,404);
+ assert.equal(received.length,0);
+ const response=await fetch(origin+'/narrivoy-worker/onboarding/test-run/asset?path=source.txt',{
+  headers:{...auth,authorization:'Bearer browser-credential',cookie:'browser=cookie'},
+ });
+ assert.deepEqual(await response.json(),{runs:[]});
+ assert.equal(response.headers.get('set-cookie'),null);
+ assert.equal(received.length,1);
+ assert.equal(received[0].path,'/admin/api/onboarding/test-run/asset?path=source.txt');
+ assert.deepEqual(received[0].headers,{
+  ...auth,host:'127.0.0.1:'+address.port,connection:'keep-alive',
+ });
 });

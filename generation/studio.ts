@@ -7,6 +7,7 @@ import {mkdir,rename} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import Fastify from 'fastify';
 import {readerProxy} from './reader-proxy.js';
+import {workerAccount} from './studio-worker.js';
 import {pool,HttpError,transaction} from './db.js';
 import {catalogMetadata,saveCatalogPreview} from './catalog-preview.js';
 import {atomicJson,readJson} from '../shared/io.js';
@@ -27,7 +28,7 @@ function productionSalesUrl(origin:string|undefined){
  return new URL('/admin/sales/api',parsed);
 }
 
-export function createStudioApp(options:{bookRoot?:string;packageRoot?:string;readerPort?:number}={}){
+export function createStudioApp(options:{bookRoot?:string;packageRoot?:string;readerPort?:number;workerToken?:string}={}){
  const productionSales=productionSalesUrl(process.env.BACKOFFICE_SALES_ORIGIN);
  const app=Fastify({logger:false,bodyLimit:2*1024*1024,serverFactory:options.readerPort===undefined?undefined:readerProxy(options.readerPort)});
  app.setErrorHandler((err:any,_req,reply)=>{
@@ -41,6 +42,13 @@ export function createStudioApp(options:{bookRoot?:string;packageRoot?:string;re
  app.register(async api=>{
   const identity=new WeakMap<object,string>();
   api.addHook('preHandler',async(req,reply)=>{
+   if(req.headers['x-narrivoy-worker-token']!==undefined){
+    const account=workerAccount(req.headers,options.workerToken);
+    if(!account)throw new HttpError(401,'Unauthorized worker request');
+    identity.set(req,account);
+    reply.header('Cache-Control','no-store');
+    return;
+   }
    const authorization=req.headers.authorization;
    if(!authorization?.startsWith('Bearer '))throw new HttpError(401,'Sign in to continue');
    if(options.readerPort===undefined)throw new HttpError(503,'Reader API is unavailable');
@@ -57,6 +65,7 @@ export function createStudioApp(options:{bookRoot?:string;packageRoot?:string;re
   api.get('/codex',async req=>codex.status(identity.get(req)!));
   api.post('/codex',async req=>codex.start(identity.get(req)!));
   api.get('/sales',async req=>{
+   if(!req.headers.authorization)throw new HttpError(401,'Sign in with an administrator account');
    const url=productionSales??`http://127.0.0.1:${options.readerPort}/admin/sales/api`;
    const response=await fetch(url,{
     headers:{authorization:req.headers.authorization!},redirect:'error',signal:AbortSignal.timeout(15000),
