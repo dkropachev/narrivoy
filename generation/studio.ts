@@ -4,18 +4,23 @@ import {timingSafeEqual,randomUUID} from 'node:crypto';
 import {resolve,join} from 'node:path';
 import {mkdir,rename} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
-import {createApp,type AppOptions} from '../server/app.js';
-import {pool,HttpError,transaction} from '../server/db.js';
-import {saveCatalogPreview} from '../server/catalog-preview.js';
-import {catalogMetadata} from '../server/publication.js';
+import Fastify from 'fastify';
+import {readerProxy} from './reader-proxy.js';
+import {pool,HttpError,transaction} from './db.js';
+import {catalogMetadata,saveCatalogPreview} from './catalog-preview.js';
 import {atomicJson,readJson} from '../shared/io.js';
 import {validateContents,readPackage} from '../shared/package.js';
 import {pack} from './pack.js';
 import {bookClassificationSchema,bookSchema,language,assetPath,normalized} from '../shared/book.js';
 const ident=z.string().regex(/^[a-z0-9][a-z0-9-]{0,95}$/);
 const jobStage=z.enum(['text','speech','align','all']);
-export function createStudioApp(options:AppOptions & {adminToken?:string;bookRoot?:string}={}){
- const app=createApp(options);
+export function createStudioApp(options:{adminToken?:string;bookRoot?:string;packageRoot?:string;readerPort?:number}={}){
+ const app=Fastify({logger:false,bodyLimit:2*1024*1024,serverFactory:options.readerPort===undefined?undefined:readerProxy(options.readerPort)});
+ app.setErrorHandler((err:any,_req,reply)=>{
+  const status=err instanceof z.ZodError?400:err.statusCode||500;
+  return reply.code(status).send({error:status<500||status===503?err.message:'Operation failed; inspect server configuration and retry'});
+ });
+ app.addHook('onSend',async(_req,reply,payload)=>{reply.header('X-Content-Type-Options','nosniff').header('Referrer-Policy','no-referrer');return payload;});
  const admin=options.adminToken||process.env.ADMIN_TOKEN||'';
  const root=resolve(options.bookRoot||process.env.BOOK_ROOT||'books'),packages=resolve(options.packageRoot||process.env.PACKAGE_ROOT||'artifacts');
  async function administrator(req:any){const token=req.headers.authorization?.startsWith('Bearer ')?req.headers.authorization.slice(7):'';if(admin.length<24)throw new HttpError(503,'Admin access is not configured');const a=Buffer.from(admin),b=Buffer.from(token);if(a.length!==b.length||!timingSafeEqual(a,b))throw new HttpError(401,'Administrator authentication required');}

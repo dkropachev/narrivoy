@@ -25,3 +25,11 @@ export async function saveCatalogPreview(db:PoolClient,book:Book,sha256:string,f
   package_sha256=excluded.package_sha256,cover_type=excluded.cover_type,cover=excluded.cover,excerpts=excluded.excerpts`,
   [book.id,sha256,contentType,contentType?cover:null,excerpts]);
 }
+
+export function catalogMetadata(book:Book){
+ return {
+  titles:Object.fromEntries(Object.entries(book.editions).map(([language,edition])=>[language,edition.title])),
+  author:book.author,
+  classification:book.classification,
+ };
+}

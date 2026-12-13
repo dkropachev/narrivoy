@@ -27,12 +27,12 @@ registry digest and source checksum in `deploy/gcp/image.json`.
 | `server/.agents/skills/backend-deploy/` | Backend preparation, deployment and completed-package publication instructions | No |
 | `generation/` | Local studio UI and API, generation worker, text and speech adapters, alignment, package creation | No |
 | `generation/.agents/skills/book-narration/` | Local narration instructions | No |
-| `shared/` | Book schemas, completed-package validation and file helpers | Yes |
+| `shared/` | TypeScript book schemas, local package validation and file helpers | No |
 | `books/`, `artifacts/`, `.runtime/` | Local authoring inputs, generated books, tools, checkpoints and credentials | No |
 
-The backend has no imports from generation. Generation can use shared contracts
-and the backend database types for the local studio. The reader schema excludes
-generation job tables; `generation/migrate.ts` adds those only to the local studio
+The reader API and Cloud Run jobs use a single Rust binary. The local studio
+uses the same reader schema and proxies reader routes to the Rust API. The reader
+schema excludes generation job tables; `generation/migrate.ts` adds those only to the local studio
 database. Local studio and worker configuration lives in `generation/.env`.
 
 ```text
@@ -80,14 +80,13 @@ See [Google's Credential Manager integration guide](https://developer.android.co
 
 ## Preparation and image updates
 
-Requirements: Node 24+, Python 3, authenticated gcloud, and Podman or Docker for
-local image builds. The image targets Linux amd64, pins its Node base image,
-runs as a non-root user, and contains production dependencies and compiled API
-code. All skills, generation code, books and local credentials are excluded by
+Local deployment uses Python 3, authenticated gcloud, and Podman or Docker.
+Local publication also uses Rust to validate the package before upload. The
+Linux amd64 image builds with a pinned Rust toolchain and runs the compiled
+reader binary as a non-root user. All skills, generation code, books and local credentials are excluded by
 the Docker build context and final image copy rules.
 
 ```sh
-npm ci
 python3 deploy/gcp/manage.py prepare
 python3 deploy/gcp/manage.py image
 ```
@@ -198,7 +197,8 @@ cd android
 
 ```sh
 npm run typecheck
-npm run build
+cargo build --locked --release
+cargo test --locked
 npm test
 # Start a disposable PostgreSQL instance, then use its explicit URL:
 TEST_DATABASE_URL=postgres://books:books@127.0.0.1:55433/books npm run test:db

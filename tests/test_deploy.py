@@ -136,6 +136,10 @@ class ReleaseTests(unittest.TestCase):
         with patch.object(deploy, 'release_preflight', return_value=self.old), patch.object(deploy, 'query', side_effect=[self.new, self.candidate]), patch.object(deploy, 'gc', side_effect=lambda *a, **k: calls.append(a)), patch.object(deploy, 'smoke', side_effect=lambda url: calls.append(('smoke', url))):
             deploy.release()
         smoke_index = next(i for i, c in enumerate(calls) if c[0] == 'smoke')
+        for command in ['migrate', 'publish', 'reconcile']:
+            job = next(c for c in calls if c[:4] == ('run', 'jobs', 'update', 'faro-' + command))
+            self.assertIn('--command=/usr/local/bin/narrivoy-api', job)
+            self.assertIn('--args=' + command, job)
         for job in ['faro-publish', 'faro-reconcile']:
             self.assertGreater(next(i for i, c in enumerate(calls) if c[:4] == ('run', 'jobs', 'update', job)), smoke_index)
         self.assertTrue(any('--no-traffic' in c for c in calls))

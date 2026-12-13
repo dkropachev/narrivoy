@@ -1,18 +1,17 @@
-FROM docker.io/library/node:24-bookworm-slim@sha256:987aaf3d2df4ec9686fff519d7a4f88b30843b1eed8576c14a045db49fcced96 AS build
+FROM docker.io/library/rust:1.94.1-slim-bookworm@sha256:cf9dd0ec73e75f827fe59123fff9dc65af1a1c8363c3c31ee8d7f8ad0b6a5fb2 AS build
 WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts
-COPY tsconfig.json tsconfig.build.json ./
-COPY server/ ./server/
-COPY shared/ ./shared/
-RUN npm run build && npm prune --omit=dev --ignore-scripts
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY server/schema.sql server/schema.sql
+COPY server/src/ server/src/
+RUN cargo build --locked --release
 
-FROM docker.io/library/node:24-bookworm-slim@sha256:987aaf3d2df4ec9686fff519d7a4f88b30843b1eed8576c14a045db49fcced96
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080
+FROM docker.io/library/debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+ENV HOST=0.0.0.0 PORT=8080
 WORKDIR /app
-COPY --from=build --chown=node:node /app/node_modules ./node_modules
-COPY --from=build --chown=node:node /app/package.json ./package.json
-COPY --from=build --chown=node:node /app/dist ./dist
-USER node
+COPY --from=build /app/target/release/narrivoy-api /usr/local/bin/narrivoy-api
+USER 65532:65532
 EXPOSE 8080
-CMD ["node","dist/server/main.js"]
+ENTRYPOINT ["/usr/local/bin/narrivoy-api"]
+CMD ["serve"]

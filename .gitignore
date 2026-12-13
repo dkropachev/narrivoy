@@ -36,3 +36,5 @@ artifacts/verification/*
 !artifacts/verification/narrivoy/
 artifacts/verification/narrivoy/*
 !artifacts/verification/narrivoy/*.png
+
+/target/

@@ -98,10 +98,9 @@ def prepare():
 
 
 def source_hash():
-    files = [ROOT / name for name in ['Dockerfile', '.dockerignore', 'package.json', 'package-lock.json',
-                                      'tsconfig.json', 'tsconfig.build.json']]
-    files += [p for directory in ['server', 'shared'] for p in (ROOT / directory).rglob('*')
-              if p.is_file() and p.suffix in ('.ts', '.sql')]
+    files = [ROOT / name for name in ['Dockerfile', '.dockerignore', 'Cargo.toml', 'Cargo.lock',
+                                      'rust-toolchain.toml', 'server/schema.sql']]
+    files += [p for p in (ROOT / 'server' / 'src').glob('*.rs') if p.name != 'tests.rs']
     digest = hashlib.sha256()
     for path in sorted(files):
         digest.update(str(path.relative_to(ROOT)).encode() + b'\0' + path.read_bytes() + b'\0')
@@ -197,6 +196,10 @@ def create_database_user(instance, password):
     gc('sql', 'operations', 'wait', operation['name'])
 
 
+def job_runtime(image, command):
+    return ('--image=' + image, '--command=/usr/local/bin/narrivoy-api', '--args=' + command)
+
+
 def deploy(client_id):
     if not re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com', client_id or ''):
         raise RuntimeError('Supply --google-client-id with the Google OAuth web client ID')
@@ -214,8 +217,8 @@ def deploy(client_id):
     for name, command in [('faro-migrate', 'migrate'), ('faro-publish', 'publish'), ('faro-reconcile', 'reconcile')]:
         exists = any(job['metadata']['name'] == name for job in query('run', 'jobs', 'list', '--region=' + REGION))
         gc('run', 'jobs', 'update' if exists else 'create', name, '--region=' + REGION,
-           '--image=' + pinned, '--service-account=' + email('faro-jobs'), '--command=node',
-           '--args=dist/server/jobs.js,' + command, '--set-env-vars=' + env,
+           *job_runtime(pinned, command), '--service-account=' + email('faro-jobs'),
+           '--set-env-vars=' + env,
            '--set-secrets=' + secrets_flag, '--set-cloudsql-instances=' + connection,
            '--memory=2Gi' if command == 'publish' else '--memory=512Mi', '--cpu=1',
            '--tasks=1', '--parallelism=1', '--max-retries=1', '--task-timeout=1800s')
@@ -321,7 +324,7 @@ def release():
         raise RuntimeError('Production has no serving revision to retain for recovery')
     # Move only the migration job before migration succeeds. Other jobs keep the
     # old image until the service passes its release checks.
-    gc('run', 'jobs', 'update', 'faro-migrate', '--region=' + REGION, '--image=' + pinned)
+    gc('run', 'jobs', 'update', 'faro-migrate', '--region=' + REGION, *job_runtime(pinned, 'migrate'))
     gc('run', 'jobs', 'execute', 'faro-migrate', '--region=' + REGION, '--wait')
     gc('run', 'services', 'update', CONFIG['service'], '--region=' + REGION,
        '--image=' + pinned, '--no-traffic')
@@ -342,8 +345,8 @@ def release():
         gc('run', 'services', 'update-traffic', CONFIG['service'], '--region=' + REGION,
            '--to-revisions=' + previous)
         raise
-    for job in ['faro-publish', 'faro-reconcile']:
-        gc('run', 'jobs', 'update', job, '--region=' + REGION, '--image=' + pinned)
+    for command in ['publish', 'reconcile']:
+        gc('run', 'jobs', 'update', 'faro-' + command, '--region=' + REGION, *job_runtime(pinned, command))
     print('Released API:', url)
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
@@ -378,7 +381,7 @@ def publish(path, upload_only=False):
     with tempfile.TemporaryDirectory(prefix='faro-publication-') as directory:
         snapshot = Path(directory) / 'book.bookpack'
         shutil.copyfile(path, snapshot)
-        output = run(['node', '--import', 'tsx', 'server/inspect-package.ts', str(snapshot)], capture=True)
+        output = run(['cargo', 'run', '--locked', '--quiet', '--', 'inspect-package', str(snapshot)], capture=True)
         publication = json.loads(output)
         package_object = publication['object']
         manifest_object = package_object.replace('packages/', 'publications/', 1).replace('.bookpack', '.json')
