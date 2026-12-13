@@ -2,7 +2,8 @@ import {test} from 'node:test';
 import {Readable} from 'node:stream';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {mkdtemp,writeFile,rm,readFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,writeFile,rm,readFile} from 'node:fs/promises';
+import {setTimeout as delay} from 'node:timers/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 process.env.DATABASE_URL=process.env.TEST_DATABASE_URL||process.env.DATABASE_URL||'postgres://books:books@localhost:55432/books';
@@ -12,6 +13,9 @@ const {createStudioApp:createApp}=await import('../generation/studio.js');
 import type {PlayProvider,VerifiedPurchase} from '../server/ownership.js';
 import {validateBook} from '../shared/book.js';
 import {fixture} from './fixture.js';
+import {wav} from '../generation/narration.js';
+import {readPackage,validateContents} from '../shared/package.js';
+import {hash} from '../shared/io.js';
 const {registerPublication}=await import('../server/publication.js');
 const existingReader=(id:string)=>pool.query('INSERT INTO readers(id) VALUES($1)',[id]);
 
@@ -23,8 +27,152 @@ test('PostgreSQL ownership and HTTP integration',async t=>{
  for(const id of books)await pool.query('INSERT INTO books(id,product_id,published,metadata) VALUES($1,$1,true,$2)',[id,{titles:{en:id,ru:'Тест'},author:'Test'}]);
  let verified:VerifiedPurchase={state:'pending',accountId:accountId(reader),acknowledged:false},acks=0,ackFailure=false;
  const play:PlayProvider={verify:async()=>({...verified}),acknowledge:async()=>{acks++;if(ackFailure)throw Error('Temporary acknowledgement failure');}};
- const app=createApp({authenticate:async token=>token,play,adminToken:'a'.repeat(32),packageRoot:dir});
+ const previousRuns=process.env.BOOK_ONBOARD_RUNS_DIR;
+ process.env.BOOK_ONBOARD_RUNS_DIR=join(dir,'runs');
+ const app=createApp({authenticate:async token=>token,play,packageRoot:dir});
  try{
+  await t.test('studio sends the manuscript to the local workflow and publishes a validated reader package',async()=>{
+   const administrator=prefix+'-onboarding-admin';
+   const bookId=prefix+'-onboarding';
+   const id=`${bookId}-123`;
+   const folder=join(dir,'runs',id),bundle=join(folder,'bundle'),cli=join(dir,'bin');
+   const oldPath=process.env.PATH;
+   const headers={authorization:`Bearer ${administrator}`};
+   const request=(method:'GET'|'POST',route:string,payload?:object|Buffer,contentType?:string)=>
+    app.inject({method,url:'/admin/api/onboarding'+route,headers:contentType?{...headers,'content-type':contentType}:headers,payload});
+   await ensureReader(administrator);
+   await pool.query('UPDATE readers SET is_admin=true WHERE id=$1',[administrator]);
+   await mkdir(bundle,{recursive:true});
+   await mkdir(cli);
+   await writeFile(join(cli,'codex'),`#!/bin/sh\nif [ "$*" = 'login status' ]; then echo 'Logged in using ChatGPT'; else exit 1; fi\n`,{mode:0o700});
+   process.env.PATH=`${cli}:${oldPath}`;
+   try {
+    assert.equal((await app.inject('/admin/auth/config')).json().localStudio,true);
+    assert.equal((await app.inject('/admin/api/onboarding')).statusCode,401);
+    const {runs}= (await request('GET','')).json();
+    assert.deepEqual(runs,[]);
+    const clip='11111111-2222-4333-8444-555555555555';
+    const manuscript='Campana\n\nSonó la campana.';
+    const onboarding={bookId,sourceLanguage:'es',name:'campana.txt',manuscript:Buffer.from(manuscript).toString('base64')};
+    const take={language:'es',persona:'fixture-voice',reference:`https://suno.com/song/${clip}`};
+    assert.equal((await request('POST','',{...onboarding,narrations:[{...take,language:'ru'}]})).statusCode,400);
+    const launched=await request('POST','',{...onboarding,narrations:[take]});
+    assert.equal(launched.statusCode,202,launched.body);
+    const launchedId=launched.json().id;
+    let live;
+    for(let attempt=0;attempt<100;attempt++) {
+     const response=await request('GET',`/${launchedId}`);
+     assert.equal(response.statusCode,200,response.body);
+     live=response.json();
+     if(!live.running)break;
+     await delay(100);
+    }
+    assert.equal(live?.running,false);
+    assert.equal(live?.stages.find((stage:{name:string})=>stage.name==='extract')?.status,'complete');
+    assert.equal(await readFile(join(dir,'runs',launchedId,'input','manuscript.txt'),'utf8'),manuscript);
+    const wrongClip='99999999-2222-4333-8444-555555555555';
+    assert.equal((await request('POST',`/${launchedId}/resume`,{clip:wrongClip})).statusCode,409);
+
+    const artwork='0001-cover.png';
+    const script=manuscript;
+    const timings=[...script.matchAll(/[\p{L}]+/gu)].map((match,i)=>({
+     start:Buffer.byteLength(script.slice(0,match.index)),end:Buffer.byteLength(script.slice(0,match.index)+match[0]),
+     startMs:i*100,endMs:(i+1)*100,
+    }));
+    const audio=wav(Buffer.alloc(48000),24000,1);
+    const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=','base64');
+    const previewFiles:Record<string,string|Buffer>={'source.txt':script,'source-manifest.json':'{}','story.txt':script,
+     'production.json':JSON.stringify({sourceSections:[{source:{location:'Campana'},passages:[script]}]}),
+     [artwork]:image,'narration.wav':audio,'sound.wav':audio,'music.wav':audio,
+     'timeline.json':JSON.stringify({durationMs:1000,sound:[],music:[],
+      passages:[{section:1,passage:1,startMs:0,endMs:1000,clipId:clip,script,timings}],
+     }),
+    };
+    const bundleIndex=JSON.stringify({source:'source.txt',sourceManifest:'source-manifest.json',audioReview:'fixture',incompleteStories:[],
+     stories:[{id:'story-001',title:'Campana',source:'story.txt',metadata:'production.json',illustrations:[artwork],cueAssets:[],
+      narrations:[{language:'es',persona:'fixture-voice',narration:'narration.wav',sound:'sound.wav',music:'music.wav',timeline:'timeline.json'}],
+     }],
+    });
+    await writeFile(join(folder,'manifest.json'),JSON.stringify({runId:id,sourceName:'campana.txt',config:{bookId,sourceLanguage:'es'},stages:{
+     bundle:{status:'complete',output:{path:'bundle/index.json',sha256:hash(bundleIndex)},
+      artifacts:Object.entries(previewFiles).map(([path,body])=>({path:`bundle/${path}`,sha256:hash(body)})),
+     },
+    }}));
+    await writeFile(join(bundle,'index.json'),bundleIndex);
+    await Promise.all(Object.entries(previewFiles).map(([path,body])=>writeFile(join(bundle,path),body)));
+    assert.equal((await request('GET',`/${id}/asset?path=source.txt`)).body,manuscript);
+    assert.equal((await request('GET',`/${id}/asset?path=..%2Fmanifest.json`)).statusCode,404);
+    const archive=await request('GET',`/${id}/bundle`);
+    assert.equal(archive.statusCode,200);
+    assert.equal(archive.rawPayload.subarray(0,2).toString(),'PK');
+    await writeFile(join(bundle,'source.txt'),'changed');
+    assert.equal((await request('GET',`/${id}/bundle`)).statusCode,409);
+    await writeFile(join(bundle,'source.txt'),manuscript);
+    const details={author:'Test author',version:1};
+    const published=await request('POST',`/${id}/publish`,details);
+    assert.equal(published.statusCode,201,published.body);
+    const publication=published.json();
+    assert.equal(publication.id,bookId);
+    assert.equal((await request('GET',`/${id}`)).json().publication.id,bookId);
+    assert.deepEqual((await request('POST',`/${id}/publish`,details)).json(),publication);
+    assert.equal((await request('POST',`/${id}/publish`,{...details,author:'Changed author'})).statusCode,409);
+    const catalog=(await app.inject('/catalog?language=es')).json().books.find((book:{id:string})=>book.id===bookId);
+    assert.deepEqual(catalog.languages,['es']);
+    assert.equal(catalog.hasCover,true);
+    assert.deepEqual(catalog.excerpt,{title:'Campana',text:script});
+    assert.equal((await app.inject({method:'POST',url:`/books/${bookId}/claim`,headers})).statusCode,200);
+    const download=await app.inject({method:'GET',url:`/books/${bookId}/package`,headers});
+    assert.equal(download.statusCode,200);
+    assert.equal(hash(download.rawPayload),publication.sha256);
+    const archivePath=join(dir,'download.bookpack');
+    await writeFile(archivePath,download.rawPayload);
+    const installed=validateContents(await readPackage(archivePath));
+    assert.equal(installed.formatVersion,2);
+    assert.equal(installed.editions.es?.passages[0].words[1].text,'Sonó');
+    assert.equal(installed.editions.es?.passages[0].words[1].start,100);
+   } finally {
+    process.env.PATH=oldPath;
+    await pool.query('DELETE FROM books WHERE id=$1',[bookId]);
+   }
+  });
+  await t.test('administrators can claim any published book and share it without a purchase or wallet debit',async()=>{
+   const administrator=prefix+'-admin',member=prefix+'-admin-member';
+   await ensureReader(administrator);
+   await ensureReader(member);
+   const request=(subject:string, method:'GET'|'POST',url:string,payload?:object)=>app.inject({method,url,payload,headers:{authorization:'Bearer '+subject}});
+   for (const url of ['/admin/sales/api','/admin/api/books','/admin/api/codex']) {
+    assert.equal((await app.inject(url)).statusCode,401);
+    assert.equal((await request(member,'GET',url)).statusCode,403);
+   }
+   await pool.query('UPDATE readers SET is_admin=true WHERE id=$1',[administrator]);
+   const overview=await request(administrator,'GET','/admin/sales/api');
+   assert.equal(overview.statusCode,200);
+   assert.equal(overview.headers['cache-control'],'no-store');
+   assert.equal((await request(administrator,'GET','/admin/api/books')).statusCode,200);
+   assert.equal((await request(administrator,'GET','/me')).json().isAdmin,true);
+   const wallet=await request(administrator,'GET','/me/wallet');
+   assert.equal(wallet.json().isAdmin,true);
+   assert.deepEqual(wallet.json().creditPacks,[]);
+   assert.equal((await request(administrator,'POST','/me/family',{name:'Reading family',displayName:'Admin'})).statusCode,200);
+   const {code}=(await request(administrator,'POST','/me/family/invitations')).json();
+   assert.equal((await request(member,'POST','/me/family/join',{code,displayName:'Reader'})).statusCode,200);
+   const claims=await Promise.all(books.flatMap(id=>[
+    request(administrator,'POST',`/books/${id}/claim`,{}),request(administrator,'POST',`/books/${id}/redeem`,{creditPrice:99}),
+   ]));
+   assert.ok(claims.every(response=>response.statusCode===200));
+   assert.equal((await pool.query('SELECT 1 FROM admin_book_grants WHERE reader_id=$1',[administrator])).rowCount,books.length);
+   for(const table of ['free_claims','credit_spends','purchases']) assert.equal((await pool.query(`SELECT 1 FROM ${table} WHERE reader_id=$1`,[administrator])).rowCount,0);
+   assert.deepEqual((await request(administrator,'GET','/admin/sales/api')).json(),overview.json());
+   assert.equal((await request(administrator,'GET','/me/wallet')).json().balance,wallet.json().balance);
+   assert.deepEqual((await request(member,'GET','/me/ownership')).json().bookIds.sort(),[...books].sort());
+   await pool.query('UPDATE readers SET is_admin=false WHERE id=$1',[administrator]);
+   assert.equal((await request(administrator,'GET','/admin/sales/api')).statusCode,403);
+   assert.equal((await request(administrator,'GET','/admin/api/books')).statusCode,403);
+   await request(member,'POST','/me/family/leave');
+   assert.deepEqual((await request(member,'GET','/me/ownership')).json().bookIds,[]);
+   assert.deepEqual((await request(administrator,'GET','/me/ownership')).json().bookIds.sort(),[...books].sort());
+   await request(administrator,'POST','/me/family/leave');
+  });
   await t.test('publication retries preserve catalog identity and changed content needs a new version',async()=>{
    const book=fixture();book.id=prefix+'-publication';
    // Start with an unpublished source record, as used by the local studio.
@@ -60,7 +208,7 @@ test('PostgreSQL ownership and HTTP integration',async t=>{
    for(const language of ['en','ru'] as const){
     catalog=(await app.inject({url:`/catalog?language=${language}`})).json().books;
     const entry=catalog.find((row:any)=>row.id===book.id);
-    const first=book.editions[language].passages[0];
+    const first=book.editions[language]!.passages[0];
     assert.equal(entry.creditPrice,3);
     assert.equal(entry.hasCover,true);
     assert.deepEqual(entry.excerpt,{title:first.title,text:first.text});
@@ -437,7 +585,10 @@ test('PostgreSQL ownership and HTTP integration',async t=>{
    }
   });
  }finally{
-  await app.close();await pool.query('DELETE FROM families WHERE owner_id LIKE $1',[prefix+'%']);await pool.query('DELETE FROM purchases WHERE reader_id LIKE $1',[prefix+'%']);await pool.query('DELETE FROM free_claims WHERE reader_id LIKE $1',[prefix+'%']);
+  await app.close();
+  if(previousRuns===undefined)delete process.env.BOOK_ONBOARD_RUNS_DIR;
+  else process.env.BOOK_ONBOARD_RUNS_DIR=previousRuns;
+  await pool.query('DELETE FROM families WHERE owner_id LIKE $1',[prefix+'%']);await pool.query('DELETE FROM purchases WHERE reader_id LIKE $1',[prefix+'%']);await pool.query('DELETE FROM free_claims WHERE reader_id LIKE $1',[prefix+'%']);
   const deletedAccounts=['delete-owner','delete-member'].map(suffix=>'signup:'+accountId(prefix+'-'+suffix));
   await pool.query("DELETE FROM retired_credit_orders WHERE order_hash IN (SELECT encode(sha256(convert_to(value,'UTF8')),'hex') FROM unnest($1::text[]) AS value)",[[...deletedAccounts,prefix+'-delete-order']]);
   await pool.query('DELETE FROM credit_allocations WHERE spend_id IN (SELECT id FROM credit_spends WHERE reader_id LIKE $1)',[prefix+'%']);

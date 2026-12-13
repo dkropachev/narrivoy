@@ -23,6 +23,7 @@ import (
 
 const usage = `Usage:
   npm run book:onboard -- run MANUSCRIPT --config CONFIG [--plain-codex]
+  npm run book:onboard -- prepare MANUSCRIPT --config CONFIG [--plain-codex]
   npm run book:onboard -- status RUN_DIR
   npm run book:onboard -- resume RUN_DIR [--plain-codex] [--approve-download CLIP_ID ...]`
 
@@ -120,6 +121,12 @@ func newRun(project, manuscript, configPath string) (*runState, error) {
 		return nil, err
 	}
 	dir := filepath.Join(project, runtimeDirectory, "runs")
+	if override := os.Getenv("BOOK_ONBOARD_RUNS_DIR"); override != "" {
+		dir, err = filepath.Abs(override)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -237,7 +244,7 @@ func cli(ctx context.Context, args []string) (err error) {
 	var approvals approvalsList
 	var plain bool
 	switch action {
-	case "run":
+	case "run", "prepare":
 		flags.BoolVar(&plain, "plain-codex", false, "use the regular signed-in Codex profile")
 		flags.StringVar(&config, "config", "", "configuration JSON")
 	case "resume":
@@ -250,7 +257,7 @@ func cli(ctx context.Context, args []string) (err error) {
 	if err := flags.Parse(args[2:]); err != nil {
 		return err
 	}
-	if flags.NArg() > 0 || (action == "run" && config == "") {
+	if flags.NArg() > 0 || (action == "run" || action == "prepare") && config == "" {
 		return errors.New(usage)
 	}
 	if action == "status" {
@@ -275,13 +282,23 @@ func cli(ctx context.Context, args []string) (err error) {
 		return encode.Encode(state.data)
 	}
 	var state *runState
-	if action == "run" {
+	if action == "run" || action == "prepare" {
 		state, err = newRun(project, path, config)
 	} else {
 		state, err = loadRun(path)
 	}
 	if err != nil {
 		return err
+	}
+	if action == "prepare" {
+		if plain {
+			state.data.CodexTransport = "plain-codex"
+			if err := writeJSON(filepath.Join(state.root, "manifest.json"), state.data); err != nil {
+				return err
+			}
+		}
+		fmt.Println(state.root)
+		return nil
 	}
 	unlock, err := lockRun(state.root)
 	if err != nil {

@@ -12,10 +12,16 @@ test('reader API omits studio files, editing and generation routes',async()=>{
   for(const request of [
    {method:'GET' as const,url:'/admin/'},
    {method:'GET' as const,url:'/admin/api/books'},
+   {method:'GET' as const,url:'/admin/onboarding.html'},
+   {method:'GET' as const,url:'/admin/api/onboarding'},
    {method:'POST' as const,url:'/admin/api/books/test-book/generate',payload:{stage:'all'}},
    {method:'PUT' as const,url:'/admin/api/books/test-book/scenes',payload:[]},
   ])assert.equal((await app.inject(request)).statusCode,404);
   assert.equal((await app.inject({url:'/me'})).statusCode,401);
+  assert.equal((await app.inject({url:'/admin/sales/api'})).statusCode,401);
+  const sales=await app.inject({url:'/admin/sales/'});
+  assert.equal(sales.statusCode,200);
+  assert.match(sales.body,/<h1>Book sales<\/h1>/);
   assert.equal((await app.inject({url:'/books/test-book/package'})).statusCode,401);
  }finally{await app.close();}
 });

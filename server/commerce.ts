@@ -1,5 +1,6 @@
 import {HttpError, pool, transaction} from './db.js';
-import {accountId, familyReadersSql, permanentBooksSql} from './ownership.js';
+import {accountId, familyReadersSql, grantAdminBook, permanentBooksSql} from './ownership.js';
+import {isAdmin} from './account.js';
 import {creditBalance, grantCredits, lockWallet, spendCredits, voidCreditOrder} from './wallet.js';
 
 const offerCredits = [2,8];
@@ -39,20 +40,22 @@ export async function membershipAccess(reader:string) {
 }
 
 export async function wallet(reader:string) {
- const [balance, {rows:[subscription]}]=await Promise.all([
+ const [balance, {rows:[subscription]}, administrator]=await Promise.all([
   creditBalance(reader),
   pool.query(`SELECT product_id, status, next_product_id,
    CASE WHEN access_until>now() THEN access_until END AS until
    ${currentMembershipsSql}
    AND (access_until>now() OR status IN ('billing','pending'))
    ORDER BY (access_until>now()) DESC NULLS LAST, access_until DESC NULLS LAST, checked_at DESC LIMIT 1`, [reader]),
+  isAdmin(reader),
  ]);
  const memberUntil=subscription?.until ?? null;
  const plan=subscription && (membershipFor(subscription.product_id)??legacyMembership);
  const nextPlan=subscription?.next_product_id && membershipFor(subscription.next_product_id);
  const memberBooks=memberUntil ? await pool.query('SELECT id FROM books WHERE published AND membership_included') : null;
  return {
-  balance,memberUntil,memberBookIds:memberBooks?.rows.map(row=>row.id)??[],creditPacks,memberships,
+  balance,isAdmin:administrator,memberUntil,memberBookIds:memberBooks?.rows.map(row=>row.id)??[],
+  creditPacks:administrator?[]:creditPacks,memberships:administrator?[]:memberships,
   creditPackProductIds:recognizedPacks.map(pack=>pack.productId),
   membershipProductIds:recognizedMemberships.map(plan=>plan.productId),
   creditPack:legacyPack,membership:legacyMembership,
@@ -65,6 +68,10 @@ export async function redeemBook(reader:string, book:string, expectedPrice:numbe
   await lockWallet(db,reader);
   const {rows:[row]}=await db.query('SELECT credit_price FROM books WHERE id=$1 AND published', [book]);
   if (!row) throw new HttpError(404,'Book is not published');
+  if (await isAdmin(reader,db)) {
+   await grantAdminBook(db,reader,book);
+   return {balance:await creditBalance(reader,db)};
+  }
   const owned=await db.query(`WITH eligible AS (${familyReadersSql}) SELECT 1 FROM (${permanentBooksSql}) owned WHERE book_id=$2`, [reader,book]);
   if (!owned.rowCount) {
    if (row.credit_price!==expectedPrice) throw new HttpError(409,'The credit price changed. Refresh the shop and try again.');

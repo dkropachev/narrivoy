@@ -1,4 +1,14 @@
 import {pool, transaction, HttpError} from './db.js';
+import type {PoolClient} from 'pg';
+
+export async function isAdmin(id:string, db:PoolClient | typeof pool=pool) {
+ const {rows:[account]}=await db.query('SELECT is_admin FROM readers WHERE id=$1',[id]);
+ return account?.is_admin === true;
+}
+
+export async function requireAdmin(id:string) {
+ if (!await isAdmin(id)) throw new HttpError(403,'This Google account does not have administrator access');
+}
 
 export async function requireAccount(id:string) {
  const result=await pool.query('SELECT 1 FROM readers WHERE id=$1',[id]);

@@ -43,7 +43,14 @@ ALTER TABLE books ADD COLUMN IF NOT EXISTS credit_price integer NOT NULL DEFAULT
 ALTER TABLE books ADD COLUMN IF NOT EXISTS membership_included boolean NOT NULL DEFAULT true;
 ALTER TABLE readers ADD COLUMN IF NOT EXISTS play_account_id text;
 ALTER TABLE readers ADD COLUMN IF NOT EXISTS free_claim_limit smallint NOT NULL DEFAULT 3 CHECK(free_claim_limit BETWEEN 0 AND 3);
+ALTER TABLE readers ADD COLUMN IF NOT EXISTS is_admin boolean NOT NULL DEFAULT false;
 CREATE UNIQUE INDEX IF NOT EXISTS readers_play_account ON readers(play_account_id);
+
+CREATE TABLE IF NOT EXISTS admin_book_grants (
+ reader_id text NOT NULL REFERENCES readers ON DELETE CASCADE,
+ book_id text NOT NULL REFERENCES books ON DELETE CASCADE,
+ PRIMARY KEY(reader_id,book_id)
+);
 
 CREATE TABLE IF NOT EXISTS credit_pack_purchases (
  token text PRIMARY KEY, reader_id text NOT NULL REFERENCES readers,

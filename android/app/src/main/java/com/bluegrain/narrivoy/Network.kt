@@ -50,12 +50,16 @@ data class CurrentMembership(val productId:String,val credits:Int,val status:Str
 data class WalletStatus(
  val balance:Long,val memberUntil:Long,val memberBookIds:Set<String>,
  val creditPacks:List<ShopProduct>,val memberships:List<ShopProduct>,
- val creditPackProductIds:Set<String>,val membershipProductIds:Set<String>,val currentMembership:CurrentMembership?
+ val creditPackProductIds:Set<String>,val membershipProductIds:Set<String>,val currentMembership:CurrentMembership?,
+ val isAdmin:Boolean=false
 )
 data class FamilyMember(val id:String,val name:String,val isYou:Boolean,val isOwner:Boolean)
 data class FamilySummary(val id:String,val name:String,val isOwner:Boolean,val members:List<FamilyMember>)
 data class FamilyInvite(val code:String,val expiresAt:String)
 class BackendError(val status:Int,message:String):Exception(message)
+
+internal val localStudio = BuildConfig.DEBUG && BuildConfig.APPLICATION_ID.endsWith(".local")
+internal val canAuthenticate = BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()
 
 class BooksApi(private val activity:Activity){
  private val client=OkHttpClient.Builder().connectTimeout(20,TimeUnit.SECONDS).readTimeout(60,TimeUnit.SECONDS).build()
@@ -64,6 +68,14 @@ class BooksApi(private val activity:Activity){
  private var session=0
  suspend fun signIn(silent:Boolean=false):String{
   val previousSession=session
+  val credential=googleCredential(silent)
+  val profile=send("/me",if(silent)null else JSONObject(),credential,"GET")
+  if(previousSession!=session)throw CancellationException("Account session changed")
+  session++
+  token=credential
+  return profile.getString("accountId")
+ }
+ private suspend fun googleCredential(silent:Boolean):String{
   require(BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()){"Google sign-in needs a configured client ID"}
   val option=if(silent){
    GetGoogleIdOption.Builder().setServerClientId(BuildConfig.GOOGLE_WEB_CLIENT_ID)
@@ -76,14 +88,13 @@ class BooksApi(private val activity:Activity){
    if(silent)throw error
    throw IllegalStateException(activity.getString(R.string.google_account_unavailable),error)
   }
-  val credential=GoogleIdTokenCredential.createFrom(result.credential.data).idToken
-  val profile=send("/me",if(silent)null else JSONObject(),credential,"GET")
-  if(previousSession!=session)throw CancellationException("Account session changed")
-  session++
-  token=credential
-  return profile.getString("accountId")
+  return GoogleIdTokenCredential.createFrom(result.credential.data).idToken
  }
- private fun url(path:String):String {require(BuildConfig.BACKEND_URL.startsWith("https://")){"Connect this build to an HTTPS book backend"};return BuildConfig.BACKEND_URL.trimEnd('/')+path}
+ private fun url(path:String):String {
+  val backend=BuildConfig.BACKEND_URL
+  require(backend.startsWith("https://")||localStudio&&backend.startsWith("http://127.0.0.1:")){"Connect this build to an HTTPS book backend"}
+  return backend.trimEnd('/')+path
+ }
  suspend fun request(path:String,body:JSONObject?=null):JSONObject{
   val credential=token
   val result=send(path,body,credential,"GET")
@@ -146,7 +157,7 @@ class BooksApi(private val activity:Activity){
   }
   return WalletStatus(json.getLong("balance"),until,strings("memberBookIds").orEmpty(),packs,memberships,
    strings("creditPackProductIds") ?: packs.map{it.id}.toSet(),
-   strings("membershipProductIds") ?: memberships.map{it.id}.toSet(),current)
+   strings("membershipProductIds") ?: memberships.map{it.id}.toSet(),current,json.optBoolean("isAdmin"))
  }
  suspend fun redeem(book:CatalogBook){request("/books/${book.id}/redeem",JSONObject().put("creditPrice",book.creditPrice))}
  suspend fun verifyCredits(productId:String,token:String){request("/me/wallet/credit-packs",JSONObject().put("productId",productId).put("token",token))}

@@ -8,25 +8,27 @@ import {language} from '../shared/book.js';
 import {packageStore,type PackageStore} from './packages.js';
 import {creditPackFor,membershipAccess,reconcileCommerce,recordCreditPack,recordMembership,redeemBook,wallet,type CommercePlay} from './commerce.js';
 import {voidCreditOrder} from './wallet.js';
-import {deleteAccount,requireAccount} from './account.js';
+import {deleteAccount,isAdmin,requireAccount} from './account.js';
 import {registerAccountPages} from './account-pages.js';
+import {registerAdminPortal} from './admin-portal.js';
 
 const purchaseToken=z.string().min(5).max(8192);
 const ident=z.string().regex(/^[a-z0-9][a-z0-9-]{0,95}$/);
 const bearer=(header:string|undefined)=>header?.startsWith('Bearer ')?header.slice(7):'';
 export type AppOptions={authenticate?:(t:string)=>Promise<string>;play?:PlayProvider;commerce?:CommercePlay;packageRoot?:string;packages?:PackageStore};
+export async function authenticateRequest(req:FastifyRequest, auth=googleReader){
+ const token=bearer(req.headers.authorization);
+ if(!token)throw new HttpError(401,'Sign in to continue');
+ return auth(token);
+}
 export function createApp(options:AppOptions={}){
  const app=Fastify({logger:false,bodyLimit:2*1024*1024});
  const google=new GooglePlay();
  const auth=options.authenticate||googleReader,play=options.play||google,commerce=options.commerce||google;
  const packages=options.packages||packageStore(options.packageRoot);
- async function identity(req:FastifyRequest){
-  const token=bearer(req.headers.authorization);
-  if(!token)throw new HttpError(401,'Sign in to continue');
-  return auth(token);
- }
+ const identity=(req:FastifyRequest)=>authenticateRequest(req,auth);
  async function reader(req:FastifyRequest){const id=await identity(req);await requireAccount(id);return id;}
- async function profile(id:string){return {accountId:accountId(id),freeRemaining:await freeClaimsRemaining(id)};}
+ async function profile(id:string){return {accountId:accountId(id),freeRemaining:await freeClaimsRemaining(id),isAdmin:await isAdmin(id)};}
  app.setErrorHandler((err:any,_req,reply)=>{const status=err instanceof z.ZodError?400:err.statusCode||500;reply.code(status).send({error:status<500?err.message:status===503?err.message:'Operation failed; inspect server configuration and retry'});});
  app.addHook('onSend',async(_req,reply,payload)=>{
   reply.header('X-Content-Type-Options','nosniff');
@@ -35,6 +37,7 @@ export function createApp(options:AppOptions={}){
  });
  app.get('/health',async()=>{await pool.query('SELECT 1');return {ok:true};});
  registerAccountPages(app);
+ registerAdminPortal(app,identity);
  app.get('/catalog',async req=>{
   const lang=language.parse((req.query as any).language||'en');
   const {rows}=await pool.query(`SELECT b.id,b.metadata,b.version,b.product_id,b.package_sha256,b.package_size,

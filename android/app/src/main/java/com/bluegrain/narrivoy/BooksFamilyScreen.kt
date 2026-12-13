@@ -45,7 +45,7 @@ fun BooksFamilyScreen(
  var familyLoaded by remember(accountId){mutableStateOf(accountId==null)}
  var invite by remember{mutableStateOf<FamilyInvite?>(null)}
  var refresh by remember{mutableIntStateOf(0)}
- val online=BuildConfig.BACKEND_URL.isNotBlank()&&BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()
+ val online=BuildConfig.BACKEND_URL.isNotBlank()&&canAuthenticate
  val enabled=online&&!busy&&!state.busy
  fun back(){
   error=null
@@ -122,7 +122,7 @@ fun BooksFamilyScreen(
      onChoose={plan->
       if(accountId!=null && wallet!=null)task{
        val latest=api.wallet()
-       if(latest.currentMembership!=wallet.currentMembership || (latest.currentMembership==null && latest.memberUntil>0)){
+       if(latest.isAdmin || latest.currentMembership!=wallet.currentMembership || (latest.currentMembership==null && latest.memberUntil>0)){
         onRefreshWallet()
         error=context.getString(R.string.membership_checkout_refresh)
        }else billing.buyMembership(plan,accountId,latest)
@@ -172,10 +172,13 @@ fun BooksFamilyScreen(
      }else{
       Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(20.dp)){
        if(!BuildConfig.DEMO||online){
-        OutlinedButton(onClick={error=null;page=SettingsPage.Credits}){Text(stringResource(R.string.credits_title))}
+        if(wallet?.isAdmin!=true)OutlinedButton(onClick={error=null;page=SettingsPage.Credits}){Text(stringResource(R.string.credits_title))}
         if(!BuildConfig.DEMO){
-         OutlinedButton(onClick={error=null;page=SettingsPage.Membership}){Text(stringResource(R.string.membership_title))}
+         if(wallet?.isAdmin!=true||wallet.currentMembership!=null)OutlinedButton(onClick={error=null;page=SettingsPage.Membership}){Text(stringResource(R.string.membership_title))}
          if(online){
+          if(wallet?.isAdmin==true)TextButton(onClick={task{uriHandler.openUri(BuildConfig.BACKEND_URL.trimEnd('/')+"/admin/sales/")}}){
+           Text(stringResource(R.string.admin_book_sales))
+          }
           TextButton(onClick={task{uriHandler.openUri(BuildConfig.BACKEND_URL.trimEnd('/')+"/privacy")}}){Text(stringResource(R.string.privacy_policy))}
           if(accountId!=null)TextButton(onClick={confirmDeletion=true},enabled=!busy&&!state.busy){
            Text(stringResource(R.string.delete_account),color=MaterialTheme.colorScheme.error)

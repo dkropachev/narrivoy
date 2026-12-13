@@ -3,6 +3,7 @@ import java.security.MessageDigest
 
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 fun setting(name:String)=providers.gradleProperty(name).orElse(providers.environmentVariable(name)).getOrElse("")
+val localBuild=setting("NARRIVOY_LOCAL_BUILD")=="true"
 val bundledBook=rootProject.file("../artifacts/la-luz-del-faro-v6.bookpack")
 fun quoted(s:String)="\""+s.replace("\\","\\\\").replace("\"","\\\"")+"\""
 val uploadSigning = listOf("ANDROID_UPLOAD_KEYSTORE", "ANDROID_UPLOAD_STORE_PASSWORD",
@@ -43,7 +44,15 @@ android {
    if (uploadConfig != null) signingConfig = uploadConfig
   }
  }
- buildTypes {release{isMinifyEnabled=false}}
+ buildTypes {
+  debug {
+   if(localBuild){
+    applicationIdSuffix=".local"
+    resValue("string","app_name","Narrivoy Local")
+   }
+  }
+  release{isMinifyEnabled=false}
+ }
  bundle { language { enableSplit=false } }
  buildFeatures {compose=true;buildConfig=true}
  compileOptions {sourceCompatibility=JavaVersion.VERSION_17;targetCompatibility=JavaVersion.VERSION_17}

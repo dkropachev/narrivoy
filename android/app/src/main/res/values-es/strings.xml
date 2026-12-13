@@ -138,4 +138,7 @@
  <string name="play_voice_preview">Escuchar a %1$s</string>
  <string name="stop_voice_preview">Detener la muestra de %1$s</string>
  <string name="voice_preview_failed">No se pudo reproducir la muestra. Toca Escuchar para volver a intentarlo.</string>
+ <string name="admin_add_book">Añadir a la biblioteca</string>
+ <string name="admin_book_access">Como administrador, puedes añadir libros sin gastar créditos.</string>
+ <string name="admin_book_sales">Ventas de libros</string>
 </resources>

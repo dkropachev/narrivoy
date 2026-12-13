@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>Book onboarding | Narrivoy</title>
+ <link rel="stylesheet" href="/admin/style.css">
+ <link rel="stylesheet" href="/admin/onboarding.css">
+ <script type="module" src="/admin/onboarding.js"></script>
+</head>
+<body>
+ <header>
+  <a href="/admin/" class="brand"><img src="/admin/narrivoy-icon.png" alt="" width="36" height="36">Narrivoy</a>
+  <nav class="credentials" aria-label="Administration">
+   <a href="/admin/">Book studio</a><a href="/admin/sales/">Book sales</a><div id="sign-in"></div><button id="sign-out" hidden>Sign out</button>
+  </nav>
+ </header>
+ <main class="onboarding">
+  <h1>Book onboarding</h1>
+  <p id="notice" role="status">Loading Google sign-in…</p>
+  <section id="onboarding" hidden>
+   <section id="codex-sign-in" aria-label="Codex account" hidden>
+    <p id="codex-status" role="status"></p><button id="codex-connect" hidden>Sign in to Codex</button>
+    <div id="codex-device" hidden><p>Enter <strong id="codex-code"></strong> in your browser.</p><a href="https://auth.openai.com/codex/device" target="_blank" rel="noopener noreferrer">Open Codex sign-in</a></div>
+   </section>
+   <div class="onboarding-grid">
+    <section class="onboard-create">
+     <h2>New manuscript</h2>
+     <form id="manuscript-form">
+      <label>Manuscript <input id="manuscript" type="file" accept=".txt,.md,.markdown,.epub,.pdf" required></label>
+      <p class="form-note">Text, Markdown, EPUB or searchable PDF, up to 12 MB.</p>
+      <div class="form-pair">
+       <label>Book ID <input id="book-id" required pattern="[a-z0-9]+(?:\x2d[a-z0-9]+)*" maxlength="96" placeholder="the-little-red-hen"></label>
+       <label>Source language <select id="source-language"><option value="es">Spanish</option><option value="en">English</option><option value="ru">Russian</option></select></label>
+      </div>
+      <fieldset><legend>Narrations</legend><div id="narrations"></div><button id="add-narration" type="button">Add narration</button></fieldset>
+      <button id="start-onboarding" class="primary" type="submit">Start onboarding</button>
+     </form>
+    </section>
+    <section class="onboard-runs" aria-labelledby="runs-title">
+     <div class="run-header"><h2 id="runs-title">Onboarding runs</h2><button id="refresh-runs" type="button">Refresh</button></div>
+     <label>Manuscript run <select id="run-select"><option value="">Choose a run</option></select></label>
+     <div id="run-detail" hidden>
+      <h3 id="run-title"></h3><p id="run-state" role="status"></p>
+      <div class="actions"><button id="resume-run" hidden>Resume run</button><button id="stop-run" hidden>Stop run</button><button id="export-run" hidden>Download bundle</button></div>
+      <section id="download-approval" hidden><h4>Suno download approval</h4><p>Listen to a take before spending one download credit.</p><div id="pending-clips"></div></section>
+      <details id="run-stages"><summary>Stage details</summary><ul id="stage-list"></ul></details>
+      <details id="log-details" hidden><summary>Latest run log</summary><pre id="run-log"></pre></details>
+      <section id="run-bundle" hidden><h4>Review the bundle</h4><p id="bundle-status"></p><div id="bundle-stories"></div></section>
+      <details id="publish-run" hidden>
+       <summary>Publish to the local catalog</summary>
+       <p>Build a reader package from this run and make it available in Bookshop.</p>
+       <form id="publish-form">
+        <label>Author <input id="book-author" maxlength="160" autocomplete="off" required></label>
+        <div class="form-pair">
+         <label>Catalog title <input id="catalog-title" maxlength="160" placeholder="Use the story title"></label>
+         <label>Version <input id="package-version" type="number" min="1" max="2147483647" value="1" required></label>
+        </div>
+        <label><input id="confirm-publication" type="checkbox" required> I reviewed the bundle and am ready to publish this package.</label>
+        <button id="publish-package" class="primary" type="submit">Build and publish</button>
+       </form>
+       <p id="publication-state" role="status"></p>
+      </details>
+     </div>
+    </section>
+   </div>
+  </section>
+ </main>
+</body>
+</html>

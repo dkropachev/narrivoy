@@ -1,10 +1,12 @@
 import staticFiles from '@fastify/static';
 import {z} from 'zod';
-import {timingSafeEqual,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import {resolve,join} from 'node:path';
 import {mkdir,rename} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
-import {createApp,type AppOptions} from '../server/app.js';
+import {authenticateRequest,createApp,type AppOptions} from '../server/app.js';
+import {requireAdmin} from '../server/account.js';
+import {adminPageHeaders} from '../server/admin-portal.js';
 import {pool,HttpError,transaction} from '../server/db.js';
 import {saveCatalogPreview} from '../server/catalog-preview.js';
 import {catalogMetadata} from '../server/publication.js';
@@ -12,15 +14,26 @@ import {atomicJson,readJson} from '../shared/io.js';
 import {validateContents,readPackage} from '../shared/package.js';
 import {pack} from './pack.js';
 import {bookClassificationSchema,bookSchema,language,assetPath,normalized} from '../shared/book.js';
+import {studioCodexSignIn} from './studio-codex.js';
+import {registerStudioOnboarding} from './studio-onboarding.js';
 const ident=z.string().regex(/^[a-z0-9][a-z0-9-]{0,95}$/);
 const jobStage=z.enum(['text','speech','align','all']);
-export function createStudioApp(options:AppOptions & {adminToken?:string;bookRoot?:string}={}){
+export function createStudioApp(options:AppOptions & {bookRoot?:string}={}){
  const app=createApp(options);
- const admin=options.adminToken||process.env.ADMIN_TOKEN||'';
+ const codex=studioCodexSignIn();
  const root=resolve(options.bookRoot||process.env.BOOK_ROOT||'books'),packages=resolve(options.packageRoot||process.env.PACKAGE_ROOT||'artifacts');
- async function administrator(req:any){const token=req.headers.authorization?.startsWith('Bearer ')?req.headers.authorization.slice(7):'';if(admin.length<24)throw new HttpError(503,'Admin access is not configured');const a=Buffer.from(admin),b=Buffer.from(token);if(a.length!==b.length||!timingSafeEqual(a,b))throw new HttpError(401,'Administrator authentication required');}
+ app.addHook('onClose',async()=>{codex.close();});
  app.register(async api=>{
-  api.addHook('preHandler',administrator);
+  const identity=new WeakMap<object,string>();
+  api.addHook('preHandler',async(req,reply)=>{
+   const id=await authenticateRequest(req,options.authenticate);
+   await requireAdmin(id);
+   identity.set(req,id);
+   reply.header('Cache-Control','no-store');
+  });
+  api.get('/codex',async req=>codex.status(identity.get(req)!));
+  api.post('/codex',async req=>codex.start(identity.get(req)!));
+  registerStudioOnboarding(api,async()=> (await codex.status('')).status==='signed-in',packages);
   api.get('/books',async()=>({books:(await pool.query('SELECT * FROM books ORDER BY id')).rows}));
   api.post('/books/import',async req=>{
    const source=z.object({id:ident,title:z.string().min(1),author:z.string().min(1),classification:bookClassificationSchema.optional(),language:z.literal('es'),version:z.number().int().positive(),passages:z.array(z.object({id:ident,title:z.string(),text:z.string().min(1),beats:z.array(z.object({id:ident,layerId:ident,action:z.enum(['drift','flicker','open','sweep']),phrase:z.string().min(1)})).length(1)})).length(6)}).parse(req.body);
@@ -68,6 +81,9 @@ export function createStudioApp(options:AppOptions & {adminToken?:string;bookRoo
    return {published:true,sha256:result.sha256,size:result.size};
   });
  },{prefix:'/admin/api'});
- app.register(staticFiles,{root:resolve('generation/admin'),prefix:'/admin/',index:'index.html'});
+ app.register(async ui=>{
+  ui.addHook('onSend',async(_req,reply,payload)=>{adminPageHeaders(reply);return payload;});
+  await ui.register(staticFiles,{root:resolve('generation/admin'),prefix:'/admin/',index:'index.html'});
+ });
  return app;
 }

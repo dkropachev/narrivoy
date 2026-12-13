@@ -123,7 +123,7 @@ internal fun BookshopScreen(
 ) {
     val language = state.settings.language
     val online = BuildConfig.BACKEND_URL.isNotBlank()
-    val canSignIn = BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()
+    val canSignIn = canAuthenticate
     var catalog by remember(language) { mutableStateOf<List<CatalogBook>?>(null) }
     var failed by remember(language) { mutableStateOf(false) }
     var loading by remember(language) { mutableStateOf(online) }
@@ -508,6 +508,7 @@ private fun ShopBookActions(
     onClaim: (CatalogBook, Boolean) -> Unit,
     onBuy: (CatalogBook) -> Unit
 ) {
+    val administrator = signedIn && wallet?.isAdmin == true
     val freeClaim = signedIn && freeRemaining > 0
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (included) {
@@ -516,7 +517,7 @@ private fun ShopBookActions(
                 color = Sea, style = MaterialTheme.typography.labelLarge
             )
         }
-        if (book != null && !owned) {
+        if (book != null && !owned && !administrator) {
             val price = if (freeClaim) stringResource(R.string.shop_free_price)
                 else pluralStringResource(R.plurals.shop_credit_price, book.creditPrice, book.creditPrice)
             Text(price, style = MaterialTheme.typography.titleSmall)
@@ -540,10 +541,10 @@ private fun ShopBookActions(
             }
             if (book != null && !owned && signedIn) {
                 when {
-                    freeClaim -> FilledTonalButton(
+                    administrator || freeClaim -> FilledTonalButton(
                         onClick = { onClaim(book, installed == null) }, enabled = canAcquire,
                         modifier = Modifier.heightIn(min = 48.dp)
-                    ) { Text(stringResource(R.string.choose_free)) }
+                    ) { Text(stringResource(if(administrator)R.string.admin_add_book else R.string.choose_free)) }
                     wallet != null && wallet.balance < book.creditPrice -> TextButton(
                         onClick = onGetCredits, enabled = canAcquire, modifier = Modifier.heightIn(min = 48.dp)
                     ) { Text(stringResource(R.string.shop_get_credits)) }
