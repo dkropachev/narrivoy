@@ -1,6 +1,6 @@
 import {execFile,spawn,type ChildProcess} from 'node:child_process';
 import {promisify} from 'node:util';
-import {HttpError} from '../server/db.js';
+import {HttpError} from './db.js';
 
 const exec=promisify(execFile);
 const verificationUrl='https://auth.openai.com/codex/device';

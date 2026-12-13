@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {join,resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
-import {pool,transaction} from '../server/db.js';
+import {pool,transaction} from './db.js';
 import {generate} from './generate.js';
 const owner=randomUUID();let stopping=false;let active:AbortController|undefined;
 process.once('SIGINT',()=>{stopping=true;active?.abort();});process.once('SIGTERM',()=>{stopping=true;active?.abort();});

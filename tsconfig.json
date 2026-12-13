@@ -13,7 +13,6 @@
   },
   "include": [
     "shared/**/*.ts",
-    "server/**/*.ts",
     "generation/*.ts",
     "tests/**/*.ts"
   ],

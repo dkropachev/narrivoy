@@ -8,16 +8,16 @@ The Narrivoy icon is an open book shaped like a sail, with an amber bookmark sug
 
 The approved masters live in `branding/narrivoy/`. Run `python3 branding/narrivoy/export-assets.py` (requires ffmpeg) to refresh Android launcher/library resources, studio favicon/touch/shortcut icons, store and OAuth artwork, and the downloadable icon kit. Android's launch screen and task switcher use the launcher identity; the library header uses the same mark. The reading surface keeps its focus on the book.
 
-Native Android story reader, Fastify/PostgreSQL book studio, and a reusable Codex generation pipeline. The first original story is **La luz del faro**, in Spanish, English and Russian, across six illustrated scenes. Reading language and explanation language are independent. A single ownership record unlocks every edition.
+Native Android story reader, Rust reader API, TypeScript book studio, and a reusable Codex generation pipeline. The first original story is **La luz del faro**, in Spanish, English and Russian, across six illustrated scenes. Reading language and explanation language are independent. A single ownership record unlocks every edition.
 
 ## Code and skill boundaries
 
-- `server/` owns the reader API, identity, families, purchases, storage and publication jobs. Its deployment skill is `server/.agents/skills/backend-deploy/`.
+- `server/` owns the Rust/Axum reader API, identity, families, purchases, storage and publication jobs. Its deployment skill is `server/.agents/skills/backend-deploy/`.
 - `generation/` owns the local studio UI/API, generation worker, text/speech adapters and alignment. Its narration skill is `generation/.agents/skills/book-narration/`.
-- `shared/` owns book schemas, package validation and common file helpers. It imports neither application.
+- `shared/` owns the TypeScript book schemas, package validation and file helpers used by local generation.
 - `books/`, `artifacts/` and `.runtime/` remain local content, outputs and tool state. They are excluded from the API image along with all skills and generation code.
 
-`npm run dev` starts only the reader API. `npm run studio` starts the local studio with reader routes. Use a separate local database and `generation/.env` for the studio and worker; only validated finished `.bookpack` files cross into the hosted backend through the publication job.
+`cargo run --locked -- serve` starts the reader API. The local studio starts the same Rust API on loopback and forwards reader requests to it. Use a separate local database and `generation/.env` for the studio and worker; only validated finished `.bookpack` files cross into the hosted backend through the publication job.
 
 Google Cloud preparation and deployment commands are in [deploy/gcp/README.md](deploy/gcp/README.md). The target is a dedicated personal-account project using Cloud Run, Cloud SQL and private Cloud Storage. Account, project and billing settings stay in ignored local configuration.
 
@@ -35,9 +35,21 @@ The demo is signed with a development certificate. Production Google identity, P
 
 To publish the finished book in a fresh local studio, seed it, start the backend, open it in the studio and select **Publish**. Generation credentials are required only for generating or replacing content.
 
+## Run the reader API
+
+Install Rust with rustup. The toolchain file selects Rust 1.94.1.
+
+```sh
+docker compose up -d postgres
+cargo run --locked -- migrate
+cargo run --locked -- serve
+```
+
+The API defaults to `http://127.0.0.1:3000` and the local PostgreSQL connection from `.env.example`. Export environment settings before starting it.
+
 ## Run the studio
 
-Requires Node 24+, Docker, Java 17, Android SDK 36, and an authenticated Codex App Server runtime supporting the selected model and realtime speech.
+Requires Rust, Node 24+, Docker, Java 17, Android SDK 36, and an authenticated Codex App Server runtime supporting the selected model and realtime speech.
 
 ```sh
 npm ci
@@ -347,6 +359,7 @@ covers the public links and cloud setup.
 ```sh
 npm run typecheck
 npm test
+cargo test --locked
 npm run test:db
 node --env-file=generation/.env --import tsx generation/probe.ts --speech
 node --import tsx tests/acceptance.ts

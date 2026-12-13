@@ -7,12 +7,12 @@ import {promisify} from 'node:util';
 import type {FastifyInstance} from 'fastify';
 import yazl from 'yazl';
 import {z} from 'zod';
-import {HttpError} from '../server/db.js';
+import {HttpError} from './db.js';
 import {language as readerLanguage} from '../shared/book.js';
 import {atomicJson,hash,readJson} from '../shared/io.js';
 import {readPackage,validateContents} from '../shared/package.js';
 import {bundleIndex,packageOnboarding,publicationInput} from './onboarding-package.js';
-import {registerPublication} from '../server/publication.js';
+import {registerPublication} from './catalog-preview.js';
 
 const exec=promisify(execFile);
 const slug=z.string().max(96).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);

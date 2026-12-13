@@ -53,6 +53,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: cargo test --locked
       - name: Install FFmpeg for book packaging tests
         run: |
           sudo apt-get update
@@ -62,23 +63,21 @@ jobs:
       - run: npm run build
       - run: npm run book:pack
       - run: npm run book:validate
+      - run: target/release/narrivoy-api inspect-package artifacts/la-luz-del-faro-v6.bookpack
       - run: node --import tsx tests/acceptance.ts
       - name: Build isolated reader API image
         run: docker build --platform=linux/amd64 --tag narrivoy-api:check .
       - name: Check access boundaries in the reader API image
         run: |
-          docker run --rm -i --entrypoint node narrivoy-api:check --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          import { readdir } from 'node:fs/promises';
-          import { createApp } from './dist/server/app.js';
-          assert.deepEqual((await readdir('/app')).sort(), ['dist', 'node_modules', 'package.json']);
-          assert.deepEqual((await readdir('/app/dist')).sort(), ['server', 'shared']);
-          const app = createApp();
-          try {
-            assert.equal((await app.inject('/admin/')).statusCode, 404);
-            assert.equal((await app.inject('/admin/api/books')).statusCode, 404);
-            assert.equal((await app.inject('/me')).statusCode, 401);
-          } finally {
-            await app.close();
-          }
-          JS
+          docker run --rm --network host -e DATABASE_URL="$TEST_DATABASE_URL" narrivoy-api:check migrate
+          api=$(docker run -d --network host -e DATABASE_URL="$TEST_DATABASE_URL" -e HOST=127.0.0.1 -e PORT=3300 narrivoy-api:check)
+          trap 'docker logs "$api"; docker rm -f "$api" >/dev/null' EXIT
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3300/health
+          for path in /admin/ /admin/api/books /admin/onboarding.html /admin/api/onboarding; do
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:3300$path")" = 404
+          done
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3300/me)" = 401
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3300/admin/sales/api)" = 401
+          curl -fsS http://127.0.0.1:3300/admin/sales/ | grep -F '<h1>Book sales</h1>'
+          curl -fsS http://127.0.0.1:3300/privacy >/dev/null
+          curl -fsS http://127.0.0.1:3300/account-deletion >/dev/null

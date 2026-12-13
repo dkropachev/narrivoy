@@ -1,6 +1,6 @@
 import {chromium} from '@playwright/test';
 import assert from 'node:assert/strict';
-import {mkdir} from 'node:fs/promises';
+import {mkdir,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createStudioApp} from '../generation/studio.js';
 
@@ -12,6 +12,14 @@ try {
  const address=await app.listen({host:'127.0.0.1',port:0});
  const page=await browser.newPage({viewport:{width:1440,height:900}});
  page.on('pageerror',error=>errors.push(error.message));
+ for(const [path,file,contentType] of [
+  ['/admin/sales/','index.html','text/html'],
+  ['/admin/sales/style.css','style.css','text/css'],
+  ['/admin/sales/app.js','app.js','text/javascript'],
+  ['/admin/auth.js','auth.js','text/javascript'],
+ ]){
+  await page.route(`**${path}`,async route=>route.fulfill({contentType,body:await readFile(new URL(`../server/admin/${file}`,import.meta.url))}));
+ }
  await page.route('**/admin/auth/config',route=>route.fulfill({json:{clientId:'example.apps.googleusercontent.com',localStudio:true}}));
  await page.route('https://accounts.google.com/gsi/client',route=>route.fulfill({contentType:'text/javascript',body:`
   window.google={accounts:{id:{

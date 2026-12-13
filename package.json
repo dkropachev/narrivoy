@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx server/main.ts",
+    "dev": "cargo run --locked -- serve",
     "worker": "tsx generation/worker.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
@@ -14,19 +14,17 @@
     "book:ambience": "tsx generation/ambience.ts",
     "book:pack": "tsx generation/pack.ts",
     "book:validate": "tsx generation/pack.ts --validate",
-    "db:migrate": "tsx server/migrate.ts",
-    "test:db": "tsx --test tests/db.integration.ts",
+    "db:migrate": "cargo run --locked -- migrate",
+    "test:db": "cargo test --locked postgres_ -- --ignored && tsx --test tests/studio.integration.ts",
     "studio": "tsx generation/studio-main.ts",
-    "admin:role": "tsx server/admin-role.ts",
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp server/schema.sql dist/server/schema.sql && cp -R server/admin dist/server/admin",
-    "start": "node dist/server/main.js",
+    "admin:role": "cargo run --locked -- admin-role",
+    "build": "cargo build --locked --release",
+    "start": "cargo run --locked --release -- serve",
     "studio:migrate": "tsx generation/migrate.ts",
-    "test:storage": "tsx --test tests/storage.integration.ts"
+    "test:storage": "cargo test --locked private_gcs_generations_and_ranges -- --ignored"
   },
   "dependencies": {
-    "@google-cloud/storage": "9.0.0",
     "fastify": "5.12.9",
-    "google-auth-library": "11.4.0",
     "pg": "8.16.3",
     "yauzl": "3.4.0",
     "zod": "4.6.7"

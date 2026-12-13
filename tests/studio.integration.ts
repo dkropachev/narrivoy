@@ -1,0 +1,150 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {mkdir,mkdtemp,writeFile,rm,readFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {setTimeout as delay} from 'node:timers/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {promisify} from 'node:util';
+import {Client} from 'pg';
+import {wav} from '../generation/narration.js';
+import {readPackage,validateContents} from '../shared/package.js';
+import {hash} from '../shared/io.js';
+
+const exec=promisify(execFile);
+
+test('studio sends a manuscript to the local workflow and publishes a package the Rust reader accepts',async t=>{
+ const connectionString=process.env.TEST_DATABASE_URL||process.env.DATABASE_URL||'postgres://books:books@localhost:55432/books';
+ const db=new Client({connectionString});
+ await db.connect();
+ const schema='studio_'+randomUUID().replaceAll('-','');
+ await db.query(`CREATE SCHEMA ${schema}`);
+ t.after(async()=>{
+  try{await db.query(`DROP SCHEMA ${schema} CASCADE`);}
+  finally{await db.end();}
+ });
+ const url=new URL(connectionString);
+ url.searchParams.set('options',`-c search_path=${schema}`);
+ process.env.DATABASE_URL=url.href;
+ const {pool}=await import('../generation/db.js');
+ t.after(()=>pool.end());
+ for(const file of ['../server/schema.sql','../generation/schema.sql'])await pool.query(await readFile(new URL(file,import.meta.url),'utf8'));
+ const dir=await mkdtemp(join(tmpdir(),'narrivoy-onboarding-'));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ process.env.BOOK_ONBOARD_RUNS_DIR=join(dir,'runs');
+ const reader=createServer((request,reply)=>{
+  assert.equal(request.url,'/me');
+  const isAdmin=request.headers.authorization==='Bearer sample-administrator';
+  reply.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({isAdmin,accountId:'a'.repeat(64)}));
+ });
+ reader.listen(0,'127.0.0.1');
+ await once(reader,'listening');
+ t.after(()=>{reader.closeAllConnections();reader.close();});
+ const address=reader.address();
+ assert.ok(address&&typeof address==='object');
+ const {createStudioApp}=await import('../generation/studio.js');
+ const app=createStudioApp({readerPort:address.port,packageRoot:dir});
+ t.after(()=>app.close());
+ const bookId='studio-onboarding';
+ const id=`${bookId}-123`;
+ const folder=join(dir,'runs',id),bundle=join(folder,'bundle'),cli=join(dir,'bin');
+ const oldPath=process.env.PATH;
+ const headers={authorization:'Bearer sample-administrator'};
+ const request=(method:'GET'|'POST',route:string,payload?:object|Buffer,contentType?:string)=>
+  app.inject({method,url:'/admin/api/onboarding'+route,headers:contentType?{...headers,'content-type':contentType}:headers,payload});
+ await mkdir(bundle,{recursive:true});
+ await mkdir(cli);
+ await writeFile(join(cli,'codex'),`#!/bin/sh\nif [ "$*" = 'login status' ]; then echo 'Logged in using ChatGPT'; else exit 1; fi\n`,{mode:0o700});
+ process.env.PATH=`${cli}:${oldPath}`;
+ try {
+  assert.equal((await app.inject('/admin/auth/config')).json().localStudio,true);
+  assert.equal((await app.inject('/admin/api/onboarding')).statusCode,401);
+  assert.equal((await app.inject({url:'/admin/api/onboarding',headers:{authorization:'Bearer sample-reader'}})).statusCode,403);
+  const {runs}= (await request('GET','')).json();
+  assert.deepEqual(runs,[]);
+  const clip='11111111-2222-4333-8444-555555555555';
+  const manuscript='Campana\n\nSonó la campana.';
+  const onboarding={bookId,sourceLanguage:'es',name:'campana.txt',manuscript:Buffer.from(manuscript).toString('base64')};
+  const take={language:'es',persona:'fixture-voice',reference:`https://suno.com/song/${clip}`};
+  assert.equal((await request('POST','',{...onboarding,narrations:[{...take,language:'ru'}]})).statusCode,400);
+  const launched=await request('POST','',{...onboarding,narrations:[take]});
+  assert.equal(launched.statusCode,202,launched.body);
+  const launchedId=launched.json().id;
+  let live;
+  for(let attempt=0;attempt<100;attempt++) {
+   const response=await request('GET',`/${launchedId}`);
+   assert.equal(response.statusCode,200,response.body);
+   live=response.json();
+   if(!live.running)break;
+   await delay(100);
+  }
+  assert.equal(live?.running,false);
+  assert.equal(live?.stages.find((stage:{name:string})=>stage.name==='extract')?.status,'complete');
+  assert.equal(await readFile(join(dir,'runs',launchedId,'input','manuscript.txt'),'utf8'),manuscript);
+  const wrongClip='99999999-2222-4333-8444-555555555555';
+  assert.equal((await request('POST',`/${launchedId}/resume`,{clip:wrongClip})).statusCode,409);
+
+  const artwork='0001-cover.png';
+  const script=manuscript;
+  const timings=[...script.matchAll(/[\p{L}]+/gu)].map((match,i)=>({
+   start:Buffer.byteLength(script.slice(0,match.index)),end:Buffer.byteLength(script.slice(0,match.index)+match[0]),
+   startMs:i*100,endMs:(i+1)*100,
+  }));
+  const audio=wav(Buffer.alloc(48000),24000,1);
+  const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=','base64');
+  const previewFiles:Record<string,string|Buffer>={'source.txt':script,'source-manifest.json':'{}','story.txt':script,
+   'production.json':JSON.stringify({sourceSections:[{source:{location:'Campana'},passages:[script]}]}),
+   [artwork]:image,'narration.wav':audio,'sound.wav':audio,'music.wav':audio,
+   'timeline.json':JSON.stringify({durationMs:1000,sound:[],music:[],
+    passages:[{section:1,passage:1,startMs:0,endMs:1000,clipId:clip,script,timings}],
+   }),
+  };
+  const bundleIndex=JSON.stringify({source:'source.txt',sourceManifest:'source-manifest.json',audioReview:'fixture',incompleteStories:[],
+   stories:[{id:'story-001',title:'Campana',source:'story.txt',metadata:'production.json',illustrations:[artwork],cueAssets:[],
+    narrations:[{language:'es',persona:'fixture-voice',narration:'narration.wav',sound:'sound.wav',music:'music.wav',timeline:'timeline.json'}],
+   }],
+  });
+  await writeFile(join(folder,'manifest.json'),JSON.stringify({runId:id,sourceName:'campana.txt',config:{bookId,sourceLanguage:'es'},stages:{
+   bundle:{status:'complete',output:{path:'bundle/index.json',sha256:hash(bundleIndex)},
+    artifacts:Object.entries(previewFiles).map(([path,body])=>({path:`bundle/${path}`,sha256:hash(body)})),
+   },
+  }}));
+  await writeFile(join(bundle,'index.json'),bundleIndex);
+  await Promise.all(Object.entries(previewFiles).map(([path,body])=>writeFile(join(bundle,path),body)));
+  assert.equal((await request('GET',`/${id}/asset?path=source.txt`)).body,manuscript);
+  assert.equal((await request('GET',`/${id}/asset?path=..%2Fmanifest.json`)).statusCode,404);
+  const archive=await request('GET',`/${id}/bundle`);
+  assert.equal(archive.statusCode,200);
+  assert.equal(archive.rawPayload.subarray(0,2).toString(),'PK');
+  await writeFile(join(bundle,'source.txt'),'changed');
+  assert.equal((await request('GET',`/${id}/bundle`)).statusCode,409);
+  await writeFile(join(bundle,'source.txt'),manuscript);
+  const details={author:'Test author',version:1};
+  const published=await request('POST',`/${id}/publish`,details);
+  assert.equal(published.statusCode,201,published.body);
+  const publication=published.json();
+  assert.equal(publication.id,bookId);
+  assert.equal((await request('GET',`/${id}`)).json().publication.id,bookId);
+  assert.deepEqual((await request('POST',`/${id}/publish`,details)).json(),publication);
+  assert.equal((await request('POST',`/${id}/publish`,{...details,author:'Changed author'})).statusCode,409);
+  const saved=(await pool.query(`SELECT b.metadata,b.package_path,p.excerpts,p.cover_type
+   FROM books b JOIN book_catalog_previews p ON p.book_id=b.id WHERE b.id=$1 AND b.published`,[bookId])).rows[0];
+  assert.deepEqual(Object.keys(saved.metadata.titles),['es']);
+  assert.equal(saved.cover_type,'image/png');
+  assert.deepEqual(saved.excerpts.es,{title:'Campana',text:script});
+  const archivePath=join(dir,saved.package_path);
+  assert.equal(hash(await readFile(archivePath)),publication.sha256);
+  const inspected=JSON.parse((await exec('cargo',['run','--locked','--quiet','--','inspect-package',archivePath])).stdout);
+  assert.equal(inspected.sha256,publication.sha256);
+  const installed=validateContents(await readPackage(archivePath));
+  assert.equal(installed.formatVersion,2);
+  assert.equal(installed.editions.es?.passages[0].words[1].text,'Sonó');
+  assert.equal(installed.editions.es?.passages[0].words[1].start,100);
+ } finally {
+  process.env.PATH=oldPath;
+  await pool.query('DELETE FROM books WHERE id=$1',[bookId]);
+ }
+});
