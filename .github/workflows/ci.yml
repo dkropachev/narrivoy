@@ -54,12 +54,21 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
-      - run: cargo test --locked
-      - name: Install FFmpeg for book packaging tests
+      - name: Run Rust tests while installing FFmpeg
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
+          (
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+          ) > "$RUNNER_TEMP/ffmpeg-install.log" 2>&1 &
+          ffmpeg_install_pid=$!
+
+          rust_status=0
+          cargo test --locked || rust_status=$?
+
+          ffmpeg_status=0
+          wait "$ffmpeg_install_pid" || ffmpeg_status=$?
+          cat "$RUNNER_TEMP/ffmpeg-install.log"
+          test "$rust_status" -eq 0 && test "$ffmpeg_status" -eq 0
+      - run: npm test
       - run: npm run test:db
       - run: python3 -m unittest discover -s tests -p 'test_deploy.py' -v
 
