@@ -5,7 +5,7 @@ import {validateBook,narrationEdition,sceneState,type Book} from '../shared/book
 import {validateContents} from '../shared/package.js';
 import {hash} from '../shared/io.js';
 import {wav} from '../generation/narration.js';
-function variant(book:Book){const base=book.editions.ru;return {id:'another',title:'Another narrator',audio:'audio/ru-another.wav',duration:base.duration*2,alignment:'mfa' as const,transcriptVerified:true as const,words:base.passages.flatMap(p=>p.words.map(w=>({id:w.id,start:w.start*2,end:w.end*2})))}}
+function variant(book:Book){const base=book.editions.ru!;return {id:'another',title:'Another narrator',audio:'audio/ru-another.wav',duration:base.duration*2,alignment:'mfa' as const,transcriptVerified:true as const,words:base.passages.flatMap(p=>p.words.map(w=>({id:w.id,start:w.start*2,end:w.end*2})))}}
 test('each narration uses its own word clock with identical text and scene cues',()=>{
  const book=fixture();book.editions.ru.narrations=[variant(book)];validateBook(book);
  const selected=narrationEdition(book.editions.ru,'another');
@@ -37,7 +37,7 @@ test('an edition can give its primary recording a choice ID distinct from its ot
  edition.narrator='Primary voice';
  edition.narratorId='primary';
  edition.narrations=[variant(book)];
- assert.equal(validateBook(book).editions.ru.narratorId,'primary');
+ assert.equal(validateBook(book).editions.ru?.narratorId,'primary');
  assert.equal(narrationEdition(edition,'primary'),edition);
  edition.narratorId='another';
  assert.throws(()=>validateBook(book),/Duplicate narration/);

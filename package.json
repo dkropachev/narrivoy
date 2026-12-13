@@ -17,7 +17,8 @@
     "db:migrate": "tsx server/migrate.ts",
     "test:db": "tsx --test tests/db.integration.ts",
     "studio": "tsx generation/studio-main.ts",
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp server/schema.sql dist/server/schema.sql",
+    "admin:role": "tsx server/admin-role.ts",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp server/schema.sql dist/server/schema.sql && cp -R server/admin dist/server/admin",
     "start": "node dist/server/main.js",
     "studio:migrate": "tsx generation/migrate.ts",
     "test:storage": "tsx --test tests/storage.integration.ts"

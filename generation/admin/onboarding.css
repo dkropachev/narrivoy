@@ -1,0 +1,35 @@
+.onboarding{margin:auto;max-width:85rem}
+.onboarding h1{font-size:2rem;margin:0 0 .5rem}
+.onboarding h2{font-size:1.35rem;margin:0}
+.onboarding h3,.onboarding h4{margin:1rem 0 .5rem}
+.onboarding-grid{display:grid;grid-template-columns:minmax(17rem,1fr) minmax(0,1.45fr);gap:2rem}
+.onboard-create{border-inline-end:1px solid var(--sand);padding-inline-end:2rem}
+.onboarding label,.form-note{color:#455e5b;font-size:.9rem}
+.onboarding #notice:not(.error){color:#455e5b}
+.onboarding form{margin-top:1rem;display:grid;gap:1rem}
+.onboarding input,.onboarding select{width:100%;min-height:2.75rem}
+.onboarding input[type=checkbox]{width:auto;min-height:0}
+.onboarding input[type=file]{padding:.5rem;background:var(--sheet)}
+.onboarding input::file-selector-button{padding:.45rem;margin-inline-end:.5rem;color:var(--sea);border:1px solid var(--sand);border-radius:.25rem;background:var(--sheet)}
+.form-note{margin:-.7rem 0 0}
+.form-pair{display:grid;grid-template-columns:1fr 1fr;gap:.75rem}
+.onboarding fieldset{border:1px solid var(--sand);margin:0;padding:.75rem;min-inline-size:0}
+.onboarding legend{font-size:.95rem;font-weight:600;color:var(--ink)}
+.narration-pair{padding-bottom:.75rem;margin-bottom:.75rem;border-bottom:1px solid var(--sand)}
+.narration-pair>label{margin-top:.65rem}
+.narration-pair button{margin-top:.65rem}
+.run-header,.clip-row{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
+.run-header{margin-bottom:.75rem}
+#run-detail{margin-top:1rem;border-top:1px solid var(--sand);overflow-wrap:anywhere}
+#pending-clips a,.onboarding .media-link{color:var(--sea);text-underline-offset:.2em}
+.clip-row{border-bottom:1px solid var(--sand);padding:.6rem 0}
+.clip-row a{font-size:.85rem}
+#stage-list{padding-inline-start:1.2rem;display:grid;gap:.5rem}
+#run-log{white-space:pre-wrap;overflow-wrap:anywhere;padding:.75rem;background:var(--sheet);font-size:.8rem}
+#bundle-stories details{margin-top:.5rem}
+.bundle-media{display:grid;gap:.65rem;margin-block:.65rem}
+.bundle-media img{max-width:100%;height:auto}
+.bundle-media audio{margin:0}
+.bundle-media pre{white-space:pre-wrap;max-height:22rem;overflow:auto}
+@media(max-width:54rem){.onboarding-grid{grid-template-columns:1fr}.onboard-create{border-inline-end:0;padding-inline-end:0;border-bottom:1px solid var(--sand);padding-bottom:1.5rem}}
+@media(max-width:27rem){.form-pair{grid-template-columns:1fr}}

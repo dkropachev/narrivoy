@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {transaction,pool,HttpError} from './db.js';
+import type {PoolClient} from 'pg';
 export const accountId=(subject:string)=>createHash('sha256').update(subject).digest('hex');
 export async function ensureReader(id:string){
  const playAccount=accountId(id);
@@ -26,7 +27,11 @@ export async function freeClaimsRemaining(reader:string){
 export const familyReadersSql=`SELECT $1::text AS reader_id UNION SELECT peer.reader_id FROM family_members me JOIN family_members peer ON peer.family_id=me.family_id WHERE me.reader_id=$1`;
 export const permanentBooksSql=`SELECT book_id FROM free_claims WHERE reader_id IN (SELECT reader_id FROM eligible)
  UNION SELECT book_id FROM purchases WHERE reader_id IN (SELECT reader_id FROM eligible) AND state='purchased'
+ UNION SELECT book_id FROM admin_book_grants WHERE reader_id IN (SELECT reader_id FROM eligible)
  UNION SELECT reference_id AS book_id FROM credit_spends WHERE reader_id IN (SELECT reader_id FROM eligible) AND purpose='book' AND NOT revoked`;
+export async function grantAdminBook(db:PoolClient,reader:string,book:string) {
+ await db.query('INSERT INTO admin_book_grants(reader_id,book_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[reader,book]);
+}
 export async function ownedBookIds(reader:string){
  const r=await pool.query(`WITH eligible AS (${familyReadersSql}) ${permanentBooksSql}`,[reader]);
  return r.rows.map(x=>x.book_id as string);
@@ -39,12 +44,13 @@ export async function reconcileFamily(play:PlayProvider,reader:string){
 export async function claimFree(reader:string,book:string){
  return transaction(async db=>{
   // The reader row serializes every distinct claim, including concurrent devices.
-  const {rows:[account]}=await db.query('SELECT free_claim_limit FROM readers WHERE id=$1 FOR UPDATE',[reader]);
+  const {rows:[account]}=await db.query('SELECT free_claim_limit,is_admin FROM readers WHERE id=$1 FOR UPDATE',[reader]);
   if (!account) throw new HttpError(404,'Narrivoy account not found');
   const b=await db.query('SELECT id FROM books WHERE id=$1 AND published=true',[book]);if(!b.rowCount)throw new HttpError(404,'Book is not published');
   const claims=await db.query('SELECT book_id,slot FROM free_claims WHERE reader_id=$1',[reader]);
   const shared=await db.query(`WITH eligible AS (${familyReadersSql}) SELECT 1 FROM (${permanentBooksSql}) owned WHERE book_id=$2`,[reader,book]);
   const remaining=account.free_claim_limit-claims.rows.length;
+  if(account.is_admin){await grantAdminBook(db,reader,book);return {owned:true,freeRemaining:remaining};}
   if(shared.rowCount)return {owned:true,freeRemaining:remaining};
   if(remaining<=0)throw new HttpError(402,'No free book claims available');
   const slot=[1,2,3].find(x=>!claims.rows.some(c=>c.slot===x));

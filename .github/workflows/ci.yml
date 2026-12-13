@@ -53,6 +53,10 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Install FFmpeg for book packaging tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
       - run: npm run test:db
       - run: python3 -m unittest discover -s tests -p 'test_deploy.py' -v
       - run: npm run build

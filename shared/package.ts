@@ -12,7 +12,7 @@ export function validateContents(files:Map<string,Buffer>){
  for(const path of references(book))if(!files.has(path)||!checks[path])throw new Error('Missing required package file: '+path);
  if(!files.get('source.json')!.length)throw new Error('Missing original source');
  const source=JSON.parse(files.get('source.json')!.toString());
- if(source.language!=='es'||normalized(source.passages.map((p:any)=>p.text).join(' ')).join(' ')!==normalized(book.editions.es.passages.map(p=>p.text).join(' ')).join(' '))throw new Error('Spanish edition differs from original source');
+ if(source.language!==book.sourceLanguage||normalized(source.passages.map((p:any)=>p.text).join(' ')).join(' ')!==normalized(book.editions[book.sourceLanguage]!.passages.map(p=>p.text).join(' ')).join(' '))throw new Error('Source edition differs from original source');
  const evidence=JSON.parse(files.get('narration.json')!.toString());
  for(const [lang,base] of Object.entries(book.editions))for(const narrationId of ['default',...(base.narrations||[]).map(n=>n.id)]){
   const edition=narrationEdition(base,narrationId);
