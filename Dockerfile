@@ -2,6 +2,7 @@ FROM docker.io/library/rust:1.94.1-slim-bookworm@sha256:cf9dd0ec73e75f827fe59123
 WORKDIR /app
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY server/schema.sql server/schema.sql
+COPY server/admin/ server/admin/
 COPY server/src/ server/src/
 RUN cargo build --locked --release
 

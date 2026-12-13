@@ -111,7 +111,12 @@ class ReaderModel(app:Application):AndroidViewModel(app){
  private fun loadEdition(){
   val state=mutable.value
   val opened=state.opened?:return
-  val base=opened.book.editions[state.settings.language]?:return
+  val base=opened.book.editions[state.settings.language]
+  if(base==null){
+   player.clearMediaItems()
+   mutable.value=state.copy(opened=null,edition=null,narrationId="default",lookup=null,playing=false,position=0,visiblePassage=null,voiceSetupBook=null)
+   return
+  }
   val selected=savedVoice(opened,base)
   val edition=base.narration(selected?:"default")
   player.setMediaItem(MediaItem.fromUri(Uri.fromFile(store.asset(opened,edition.audio))))

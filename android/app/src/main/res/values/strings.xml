@@ -139,4 +139,7 @@
  <string name="play_voice_preview">Listen to %1$s</string>
  <string name="stop_voice_preview">Stop preview of %1$s</string>
  <string name="voice_preview_failed">Couldn’t play the preview. Tap Listen to try again.</string>
+ <string name="admin_add_book">Add to library</string>
+ <string name="admin_book_access">Administrator access lets you add books without spending credits.</string>
+ <string name="admin_book_sales">Book sales</string>
 </resources>

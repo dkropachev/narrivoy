@@ -142,4 +142,7 @@
  <string name="play_voice_preview">Послушать, как читает %1$s</string>
  <string name="stop_voice_preview">Остановить чтение: %1$s</string>
  <string name="voice_preview_failed">Не удалось воспроизвести отрывок. Нажмите «Слушать» ещё раз.</string>
+ <string name="admin_add_book">Добавить в библиотеку</string>
+ <string name="admin_book_access">Администраторы могут добавлять книги без списания кредитов.</string>
+ <string name="admin_book_sales">Продажи книг</string>
 </resources>

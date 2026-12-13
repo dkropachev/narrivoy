@@ -159,7 +159,7 @@ class MainActivity:ComponentActivity(){
     accountId=id;model.account(id);refreshWallet()
    }
    refreshAccess()
-   handlePurchases(billing.restore(),false)
+   if(!localStudio)handlePurchases(billing.restore(),false)
   }catch(e:CancellationException){throw e}catch(e:BackendError){
    if(e.status==404)clearAccount()
   }catch(_:Exception){/* Keep the last verified offline ownership until reconnect succeeds. */}
@@ -176,7 +176,7 @@ class MainActivity:ComponentActivity(){
    model.account(id)
    refreshWallet()
    refreshAccess()
-   handlePurchases(billing.restore(),false)
+   if(!localStudio)handlePurchases(billing.restore(),false)
   }
  }
  fun closeSettings(){
@@ -355,14 +355,14 @@ fun duration(ms:Long)="%d:%02d".format(ms/60000,(ms/1000)%60)
  LaunchedEffect(e.language,state.narrationId,silent){if(silent){val restored=e.passages.indexOfFirst{it.id==state.visiblePassage}.coerceAtLeast(0);list.scrollToItem(restored);snapshotFlow{val info=list.layoutInfo;val center=(info.viewportStartOffset+info.viewportEndOffset)/2;info.visibleItemsInfo.find{it.offset<=center&&it.offset+it.size>center}?.index?:list.firstVisibleItemIndex}.collect{index->e.passages.getOrNull(index)?.let{model.visible(it.id)}}}}
  Column(Modifier.fillMaxSize()){
   SceneCanvas(opened,visual,state.settings.reducedMotion,Modifier.fillMaxWidth().height(208.dp))
-  Row(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=10.dp),horizontalArrangement=Arrangement.SpaceBetween){Text("${e.passages.indexOf(visual.passage)+1} / 6  ·  ${visual.passage.title}",fontSize=11.sp,color=Sea,modifier=Modifier.weight(1f));Text(stringResource(if(silent)R.string.read_pace else R.string.explore_word),fontSize=9.sp,letterSpacing=.8.sp,color=Sea)}
+  Row(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=10.dp),horizontalArrangement=Arrangement.SpaceBetween){Text("${e.passages.indexOf(visual.passage)+1} / ${e.passages.size}  ·  ${visual.passage.title}",fontSize=11.sp,color=Sea,modifier=Modifier.weight(1f));if(silent||visual.passage.words.any{it.meanings.isNotEmpty()})Text(stringResource(if(silent)R.string.read_pace else R.string.explore_word),fontSize=9.sp,letterSpacing=.8.sp,color=Sea)}
   LazyColumn(state=list,modifier=Modifier.weight(1f).fillMaxWidth().testTag("passages"),contentPadding=PaddingValues(horizontal=24.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(28.dp)){
    items(e.passages,key={it.id}){p->
     val requester=remember{BringIntoViewRequester()};var layout by remember{mutableStateOf<TextLayoutResult?>(null)}
     val offsets=remember(p){buildMap{var at=0;for(w in p.words){put(w.id,at);at+=w.text.length+1}}}
     val annotated=buildAnnotatedString{for(w in p.words){pushStringAnnotation("word",w.id);withStyle(SpanStyle(background=if(visual.activeWord==w.id)Lamp else Color.Transparent)){append(w.text)};pop();append(" ")}}
     LaunchedEffect(visual.activeWord,layout,state.settings.autoScroll){if(state.settings.autoScroll&&!silent){val offset=offsets[visual.activeWord];if(offset!=null)layout?.let{requester.bringIntoView(it.getBoundingBox(offset))}}}
-    ClickableText(annotated,modifier=Modifier.fillMaxWidth().bringIntoViewRequester(requester).semantics{contentDescription=p.text},style=TextStyle(color=Ink,fontFamily=FontFamily.Serif,fontSize=22.sp,lineHeight=34.sp),onTextLayout={layout=it},onClick={offset->annotated.getStringAnnotations("word",offset,offset).firstOrNull()?.let{tag->model.lookup(p.words.single{it.id==tag.item})}})
+    ClickableText(annotated,modifier=Modifier.fillMaxWidth().bringIntoViewRequester(requester).semantics{contentDescription=p.text},style=TextStyle(color=Ink,fontFamily=FontFamily.Serif,fontSize=22.sp,lineHeight=34.sp),onTextLayout={layout=it},onClick={offset->annotated.getStringAnnotations("word",offset,offset).firstOrNull()?.let{tag->p.words.find{it.id==tag.item&&it.meanings.isNotEmpty()}?.let(model::lookup)}})
    }
   }
 

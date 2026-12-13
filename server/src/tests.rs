@@ -195,6 +195,9 @@ async fn reader_excludes_studio_routes_and_requires_identity() {
     for (method, url, status) in [
         (Method::GET, "/admin/", 404),
         (Method::GET, "/admin/api/books", 404),
+        (Method::GET, "/admin/onboarding.html", 404),
+        (Method::GET, "/admin/api/onboarding", 404),
+        (Method::GET, "/admin/sales/api", 401),
         (Method::POST, "/admin/api/books/test-book/generate", 404),
         (Method::PUT, "/admin/api/books/test-book/scenes", 404),
         (Method::GET, "/me", 401),
@@ -209,6 +212,21 @@ async fn reader_excludes_studio_routes_and_requires_identity() {
         );
         assert_eq!(response.headers()["referrer-policy"], "no-referrer");
     }
+    let sales = request(&app, Method::GET, "/admin/sales/", None, None, &[]).await;
+    assert_eq!(sales.status(), StatusCode::OK);
+    assert_eq!(sales.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(
+        sales.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap()
+            .contains("frame-ancestors 'none'")
+    );
+    let html = to_bytes(sales.into_body(), 16384).await.unwrap();
+    assert!(
+        std::str::from_utf8(&html)
+            .unwrap()
+            .contains("<h1>Book sales</h1>")
+    );
 }
 
 #[tokio::test]
@@ -974,4 +992,110 @@ async fn postgres_reconciliation_reverses_missed_refunds_and_retries_failed_page
         assert!(sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM play_voided_purchase_checkpoint)")
             .fetch_one(&db).await.unwrap());
     }).await;
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL"]
+async fn postgres_administrators_can_share_grants_without_charges() {
+    with_postgres(|db| async move {
+        let root = TempDir::new().unwrap();
+        let app = app(db.clone(), &root, Arc::default());
+        let administrator = "administrator";
+        let member = "family-member";
+        for reader in [administrator, member] {
+            assert_eq!(
+                post(&app, "/me", reader, json!({})).await.status(),
+                StatusCode::OK
+            );
+        }
+        for book in ["first", "second"] {
+            seed_book(&db, book, 4).await;
+        }
+        let sales = "/admin/sales/api";
+        assert_eq!(
+            get(&app, sales, administrator).await.status(),
+            StatusCode::FORBIDDEN
+        );
+        crate::admin::change_role(&db, "grant", &hash(administrator))
+            .await
+            .unwrap();
+        let overview = assert_json(get(&app, sales, administrator).await, StatusCode::OK).await;
+        assert_eq!(overview["books"][0]["creditsSpent"], 0);
+        assert_eq!(
+            json_body(get(&app, "/me", administrator).await).await["isAdmin"],
+            true
+        );
+        let wallet = json_body(get(&app, "/me/wallet", administrator).await).await;
+        assert_eq!(wallet["isAdmin"], true);
+        assert_eq!(wallet["creditPacks"], json!([]));
+        assert_eq!(wallet["memberships"], json!([]));
+
+        assert_eq!(
+            post(
+                &app,
+                "/me/family",
+                administrator,
+                json!({"name":"Readers","displayName":"Admin"})
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        let invitation =
+            json_body(post(&app, "/me/family/invitations", administrator, json!({})).await).await;
+        assert_eq!(
+            post(
+                &app,
+                "/me/family/join",
+                member,
+                json!({"code":invitation["code"],"displayName":"Reader"})
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            post(&app, "/books/first/claim", administrator, json!({}))
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            json_body(
+                post(
+                    &app,
+                    "/books/second/redeem",
+                    administrator,
+                    json!({"creditPrice":99})
+                )
+                .await
+            )
+            .await["balance"],
+            wallet["balance"]
+        );
+        assert_eq!(
+            json_body(get(&app, sales, administrator).await).await,
+            overview
+        );
+        let mut owned: Vec<String> = serde_json::from_value(
+            json_body(get(&app, "/me/ownership", member).await).await["bookIds"].clone(),
+        )
+        .unwrap();
+        owned.sort_unstable();
+        assert_eq!(owned, ["first", "second"]);
+        crate::admin::change_role(&db, "revoke", &hash(administrator))
+            .await
+            .unwrap();
+        assert_eq!(
+            get(&app, sales, administrator).await.status(),
+            StatusCode::FORBIDDEN
+        );
+        let mut owned: Vec<String> = serde_json::from_value(
+            json_body(get(&app, "/me/ownership", administrator).await).await["bookIds"].clone(),
+        )
+        .unwrap();
+        owned.sort_unstable();
+        assert_eq!(owned, ["first", "second"]);
+    })
+    .await;
 }

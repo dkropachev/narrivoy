@@ -101,6 +101,7 @@ def source_hash():
     files = [ROOT / name for name in ['Dockerfile', '.dockerignore', 'Cargo.toml', 'Cargo.lock',
                                       'rust-toolchain.toml', 'server/schema.sql']]
     files += [p for p in (ROOT / 'server' / 'src').glob('*.rs') if p.name != 'tests.rs']
+    files += [p for p in (ROOT / 'server' / 'admin').glob('*') if p.is_file()]
     digest = hashlib.sha256()
     for path in sorted(files):
         digest.update(str(path.relative_to(ROOT)).encode() + b'\0' + path.read_bytes() + b'\0')

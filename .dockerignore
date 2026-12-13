@@ -5,6 +5,8 @@
 !rust-toolchain.toml
 !server/
 !server/schema.sql
+!server/admin/
+!server/admin/*
 !server/src/
 !server/src/*.rs
 server/src/tests.rs

@@ -1,6 +1,6 @@
 import staticFiles from '@fastify/static';
 import {z} from 'zod';
-import {timingSafeEqual,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import {resolve,join} from 'node:path';
 import {mkdir,rename} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
@@ -12,20 +12,39 @@ import {atomicJson,readJson} from '../shared/io.js';
 import {validateContents,readPackage} from '../shared/package.js';
 import {pack} from './pack.js';
 import {bookClassificationSchema,bookSchema,language,assetPath,normalized} from '../shared/book.js';
+import {studioCodexSignIn} from './studio-codex.js';
+import {registerStudioOnboarding} from './studio-onboarding.js';
 const ident=z.string().regex(/^[a-z0-9][a-z0-9-]{0,95}$/);
 const jobStage=z.enum(['text','speech','align','all']);
-export function createStudioApp(options:{adminToken?:string;bookRoot?:string;packageRoot?:string;readerPort?:number}={}){
+export function createStudioApp(options:{bookRoot?:string;packageRoot?:string;readerPort?:number}={}){
  const app=Fastify({logger:false,bodyLimit:2*1024*1024,serverFactory:options.readerPort===undefined?undefined:readerProxy(options.readerPort)});
  app.setErrorHandler((err:any,_req,reply)=>{
   const status=err instanceof z.ZodError?400:err.statusCode||500;
   return reply.code(status).send({error:status<500||status===503?err.message:'Operation failed; inspect server configuration and retry'});
  });
  app.addHook('onSend',async(_req,reply,payload)=>{reply.header('X-Content-Type-Options','nosniff').header('Referrer-Policy','no-referrer');return payload;});
- const admin=options.adminToken||process.env.ADMIN_TOKEN||'';
+ const codex=studioCodexSignIn();
  const root=resolve(options.bookRoot||process.env.BOOK_ROOT||'books'),packages=resolve(options.packageRoot||process.env.PACKAGE_ROOT||'artifacts');
- async function administrator(req:any){const token=req.headers.authorization?.startsWith('Bearer ')?req.headers.authorization.slice(7):'';if(admin.length<24)throw new HttpError(503,'Admin access is not configured');const a=Buffer.from(admin),b=Buffer.from(token);if(a.length!==b.length||!timingSafeEqual(a,b))throw new HttpError(401,'Administrator authentication required');}
+ app.addHook('onClose',async()=>{codex.close();});
  app.register(async api=>{
-  api.addHook('preHandler',administrator);
+  const identity=new WeakMap<object,string>();
+  api.addHook('preHandler',async(req,reply)=>{
+   const authorization=req.headers.authorization;
+   if(!authorization?.startsWith('Bearer '))throw new HttpError(401,'Sign in to continue');
+   if(options.readerPort===undefined)throw new HttpError(503,'Reader API is unavailable');
+   const profile=await fetch(`http://127.0.0.1:${options.readerPort}/me`,{headers:{authorization},redirect:'error'})
+    .catch(()=>{throw new HttpError(503,'Reader API is unavailable');});
+   if(profile.status===401)throw new HttpError(401,'Sign in to continue');
+   if(profile.status===404)throw new HttpError(403,'This Google account does not have administrator access');
+   if(!profile.ok)throw new HttpError(503,'Reader API is unavailable');
+   const {isAdmin,accountId:id}=z.object({isAdmin:z.boolean(),accountId:z.string().regex(/^[a-f0-9]{64}$/)}).parse(await profile.json());
+   if(!isAdmin)throw new HttpError(403,'This Google account does not have administrator access');
+   identity.set(req,id);
+   reply.header('Cache-Control','no-store');
+  });
+  api.get('/codex',async req=>codex.status(identity.get(req)!));
+  api.post('/codex',async req=>codex.start(identity.get(req)!));
+  registerStudioOnboarding(api,async()=> (await codex.status('')).status==='signed-in',packages);
   api.get('/books',async()=>({books:(await pool.query('SELECT * FROM books ORDER BY id')).rows}));
   api.post('/books/import',async req=>{
    const source=z.object({id:ident,title:z.string().min(1),author:z.string().min(1),classification:bookClassificationSchema.optional(),language:z.literal('es'),version:z.number().int().positive(),passages:z.array(z.object({id:ident,title:z.string(),text:z.string().min(1),beats:z.array(z.object({id:ident,layerId:ident,action:z.enum(['drift','flicker','open','sweep']),phrase:z.string().min(1)})).length(1)})).length(6)}).parse(req.body);
@@ -73,6 +92,23 @@ export function createStudioApp(options:{adminToken?:string;bookRoot?:string;pac
    return {published:true,sha256:result.sha256,size:result.size};
   });
  },{prefix:'/admin/api'});
- app.register(staticFiles,{root:resolve('generation/admin'),prefix:'/admin/',index:'index.html'});
+ app.get('/admin/auth/config',async(_req,reply)=>{
+  const clientId=process.env.GOOGLE_CLIENT_ID??'';
+  return reply.header('Cache-Control','no-store').send({clientId:/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId)?clientId:null,localStudio:true});
+ });
+ app.register(async ui=>{
+  ui.addHook('onSend',async(_req,reply,payload)=>{
+   reply.header('Cache-Control','no-store').header('Cross-Origin-Opener-Policy','same-origin-allow-popups')
+    .header('Referrer-Policy','strict-origin-when-cross-origin').header('Content-Security-Policy',[
+     "default-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'none'",
+     "script-src 'self' https://accounts.google.com/gsi/client",
+     "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
+     "connect-src 'self' https://accounts.google.com/gsi/", 'frame-src https://accounts.google.com/gsi/',
+     "img-src 'self' data: blob:", 'media-src blob:', "manifest-src 'self'",
+    ].join('; '));
+   return payload;
+  });
+  await ui.register(staticFiles,{root:resolve('generation/admin'),prefix:'/admin/',index:'index.html'});
+ });
  return app;
 }

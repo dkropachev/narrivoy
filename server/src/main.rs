@@ -1,5 +1,6 @@
 mod account;
 mod account_pages;
+mod admin;
 mod api;
 mod bookpack;
 mod commerce;
@@ -22,26 +23,35 @@ use google::Google;
 async fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let command = match args.as_slice() {
+        [command, operation, id] if command == "admin-role" => {
+            return admin::change_role(&db::pool()?, operation, id).await;
+        }
         [command, path] if command == "inspect-package" => return jobs::inspect(path).await,
         [command, flag] if command == "serve" && flag == "--local-reconciliation" => {
             return serve(true).await;
         }
         [] => return serve(false).await,
         [command] => command.as_str(),
-        _ => bail!("Expected serve, migrate, publish, reconcile or inspect-package PATH"),
+        _ => bail!(
+            "Expected serve, migrate, publish, reconcile, inspect-package PATH or admin-role grant|revoke ID"
+        ),
     };
     if command == "serve" {
         return serve(false).await;
     }
     if matches!(command, "help" | "--help" | "-h") {
-        println!("narrivoy-api [serve|migrate|publish|reconcile|inspect-package PATH]");
+        println!(
+            "narrivoy-api [serve|migrate|publish|reconcile|inspect-package PATH|admin-role grant|revoke ID]"
+        );
         return Ok(());
     }
     match command {
         "migrate" => jobs::migrate(&db::pool()?).await,
         "publish" => jobs::publish(&db::pool()?, &Google::new()?).await,
         "reconcile" => jobs::reconcile(&db::pool()?, &Google::new()?).await,
-        _ => bail!("Expected serve, migrate, publish, reconcile or inspect-package PATH"),
+        _ => bail!(
+            "Expected serve, migrate, publish, reconcile, inspect-package PATH or admin-role grant|revoke ID"
+        ),
     }
 }
 

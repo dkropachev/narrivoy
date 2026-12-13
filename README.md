@@ -56,7 +56,7 @@ npm ci
 docker compose up -d postgres
 cp generation/.env.example generation/.env
 chmod 600 generation/.env
-# Set ADMIN_TOKEN to a random secret of at least 24 characters.
+# Set GOOGLE_CLIENT_ID to the Narrivoy Google OAuth web client ID.
 # Set generation API credentials locally; do not commit generation/.env.
 node --env-file=generation/.env --import tsx generation/migrate.ts
 node --env-file=generation/.env --import tsx generation/seed.ts
@@ -65,9 +65,41 @@ node --env-file=generation/.env --import tsx generation/studio-main.ts
 node --env-file=generation/.env --import tsx generation/worker.ts
 ```
 
-Open <http://localhost:3000/admin/>. Enter `ADMIN_TOKEN`, select the book, preview editions/scenes, inspect jobs, edit translated passages and scene-layer JSON, generate, retry/cancel, and publish. Source import accepts the shape in `books/la-luz-del-faro/source.json`. The API binds stable passage/word IDs to scene actions. Translation edits require text, narration and alignment regeneration; source edits should create a new book version. Publication uses a complete validated `book.json`, never the draft preview. Public catalog contains published metadata only; package downloads require ownership.
+Open <http://localhost:3000/admin/> and sign in with your Narrivoy Google account. Mark that account as an administrator in the local database using the command below. The studio checks Codex when the workspace opens. If needed, select **Sign in to Codex**, open the browser sign-in link and enter the device code. ChatGPT device-code sign-in must be enabled for that account. Select a book to preview editions and scenes, inspect jobs, edit translations, generate, or publish. Source import accepts the shape in `books/la-luz-del-faro/source.json`. Translation edits require text, narration and alignment regeneration. Use a new book version for source edits.
+
+## Admin access and book sales
+
+The reader API serves the admin sales dashboard at `/admin/sales/`. Use the same Google account as in Narrivoy. Add the studio and dashboard web origins to the authorized JavaScript origins on the configured Google OAuth client. Apply `server/schema.sql` before granting any roles.
+
+Sign in once to register the account. If it needs administrator access, the portal displays its Narrivoy account ID. From a trusted shell configured for the intended database, run `npm run admin:role -- grant ACCOUNT_ID` or `npm run admin:role -- revoke ACCOUNT_ID`. Local studio and hosted reader databases have their own roles.
+
+The dashboard shows verified direct Google Play purchases, credit redemptions and reversals per title. Some redemptions use starter credits. For revenue and settlement amounts, use Play Console. Administrators can add any published book to their library without a wallet debit. These entitlements share with their family and stay in their library after role removal.
 
 The server binds loopback by default. For deployment, use TLS and a reverse proxy, set `HOST` deliberately, keep PostgreSQL private, provision secrets separately, and run both server and worker under a process supervisor. Back up PostgreSQL, `books/`, and the package directory together. No data is published to an external host by local build commands.
+
+### Connect an Android debug build to the local studio
+
+Use the same Google OAuth web client ID for the local server and Android
+build. Register the browser's HTTPS hostname as an authorized JavaScript
+origin in Google Auth Platform. Google also supports localhost for development.
+
+For a USB-connected test device, run these commands from the repository root
+after starting the studio on port 3000 and configuring Java 17 and the
+Android SDK.
+
+```sh
+export BACKEND_URL=http://127.0.0.1:3000
+export GOOGLE_WEB_CLIENT_ID=your-web-client.apps.googleusercontent.com
+export NARRIVOY_LOCAL_BUILD=true
+adb reverse tcp:3000 tcp:3000
+cd android
+./gradlew :app:assembleProductionDebug
+adb install -r app/build/outputs/apk/production/debug/app-production-debug.apk
+```
+
+**Narrivoy Local** has its own application ID. To sign in from that build,
+register `com.bluegrain.narrivoy.local` and its debug signing certificate as
+an Android OAuth client in the same Google project.
 
 ## Generate the book
 
@@ -95,6 +127,27 @@ Checkpoints bind input content, model settings and generation revision; complete
 Illustrations live in `books/la-luz-del-faro/assets/`. Their generation prompts and provenance are in `books/la-luz-del-faro/illustrations.json`. Transparent clouds, lamp glow, door and lighthouse beam are stored separately from six backgrounds. Scene coordinates and cues travel inside the package; they can be adjusted in the studio without recompiling Android.
 
 ## Onboard a manuscript locally
+
+In the local studio, open **Book onboarding** (`/admin/onboarding.html`). Sign
+in with your administrator account and connect Codex if prompted. Upload the
+manuscript, select the source language, and enter the target languages,
+personas, and approved Suno references. The run starts on the studio machine.
+You can return to it from **Onboarding runs** to check progress, stop or resume
+it, and approve a specific Suno download after listening to the take.
+
+Review the extracted text, production notes, illustrations, narration, and
+sound and music stems in the browser. You can also download the review bundle as
+a ZIP. Open **Publish to the local catalog**, enter the author and version, and
+select **Build and publish**. For a collection, enter a catalog title. The
+studio packages the verified takes, synchronizes the words and artwork, mixes
+the audio stems, and registers the book with cover art and excerpts. The next
+Bookshop refresh picks it up in each available reading language. The browser
+workflow supports Spanish, English, and Russian and requires a narration in the
+manuscript language.
+
+The browser uses the regular Codex profile described below. It checks Suno
+through that profile. Set `BOOK_ONBOARD_ASR_PYTHON` or `BOOK_ONBOARD_ASR_MODEL`
+in the studio environment to use a specific interpreter or local model.
 
 `book:onboard` accepts UTF-8 text or Markdown, EPUB in spine order, and
 searchable PDF. It detects story boundaries, retains source provenance, and
@@ -218,7 +271,7 @@ add `--output NEW_DIR` to render a separate WAV and its timing manifest.
 
 ## Book package
 
-`.bookpack` is a versioned ZIP with `book.json`, original `source.json`, `narration.json`, three complete WAV tracks, shared PNG layers, cover, and `checksums.json`. Text, contextual explanations in all three languages, stable word IDs, millisecond word timings, cross-edition story-beat references and animation instructions are embedded in `book.json`. Runtime scene state is a pure function of the edition and playback position. Silent reading uses the visible passage's final composition. Reduced motion uses static compositions. Animation never advances on a separate wall clock.
+A `.bookpack` includes `book.json`, `source.json`, `narration.json`, WAV audio, artwork, and `checksums.json`. The original package format uses six scenes, three editions, MFA timing, and word explanations. The onboarding portal builds format 2 packages for the updated reader. They contain the available editions, Whisper word timings, and artwork for the manuscript's passages. Onboarding currently publishes without contextual word explanations. Runtime scene state is a pure function of the edition and playback position. Silent reading uses the visible passage's final composition. Reduced motion uses static compositions. Animation never advances on a separate wall clock.
 
 Validation checks schemas, language/word coverage, unique IDs, timing order, beat and cue references, source preservation, audio hashes and duration, transcript evidence, archive paths, byte limits, and every file checksum. Publication creates an immutable content-addressed package and records its SHA-256 in the catalog. The Android installer verifies the catalog hash, all file checksums and references in staging, then switches an installation pointer. Interrupted downloads retain a `.partial` file and resume with HTTP Range and If-Range; incomplete packages never replace a working installation.
 

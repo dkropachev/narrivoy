@@ -7,9 +7,10 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 
 use crate::{
+    account,
     db::{Error, Result, timestamp},
     google::Play,
-    ownership::{PurchaseState, hash, owns_book},
+    ownership::{PurchaseState, grant_admin_book, hash, owns_book},
     wallet,
 };
 
@@ -114,6 +115,7 @@ pub async fn get_wallet(db: &PgPool, reader: &str) -> Result<Value> {
         .fetch_optional(db)
         .await?;
     let balance = wallet::balance(db, reader).await?;
+    let admin = account::is_admin(db, reader).await?;
     let until = subscription
         .as_ref()
         .and_then(|row| row.get::<Option<DateTime<Utc>>, _>("until"));
@@ -132,7 +134,8 @@ pub async fn get_wallet(db: &PgPool, reader: &str) -> Result<Value> {
     });
     Ok(
         json!({"balance": balance, "memberUntil": until.map(timestamp), "memberBookIds": books,
-        "creditPacks": PACKS[..2], "memberships": MEMBERSHIPS[..2],
+        "isAdmin": admin, "creditPacks": if admin { &[] } else { &PACKS[..2] },
+        "memberships": if admin { &[] } else { &MEMBERSHIPS[..2] },
         "creditPackProductIds": PACKS.map(|pack| pack.product_id),
         "membershipProductIds": MEMBERSHIPS.map(|plan| plan.product_id),
         "creditPack": PACKS[2], "membership": MEMBERSHIPS[2], "currentMembership": current}),
@@ -147,7 +150,9 @@ pub async fn redeem(db: &PgPool, reader: &str, book: &str, expected: i64) -> Res
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| Error::http(404, "Book is not published"))?;
-    if !owns_book(&mut *tx, reader, book).await? {
+    if account::is_admin(&mut *tx, reader).await? {
+        grant_admin_book(&mut tx, reader, book).await?;
+    } else if !owns_book(&mut *tx, reader, book).await? {
         if i64::from(price) != expected {
             return Err(Error::http(
                 409,

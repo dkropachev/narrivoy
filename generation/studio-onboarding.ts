@@ -1,0 +1,297 @@
+import {execFile,spawn,type ChildProcess} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {createReadStream} from 'node:fs';
+import {access,link,mkdir,mkdtemp,open,readFile,readdir,realpath,rm,stat,writeFile} from 'node:fs/promises';
+import {basename,dirname,extname,join,resolve} from 'node:path';
+import {promisify} from 'node:util';
+import type {FastifyInstance} from 'fastify';
+import yazl from 'yazl';
+import {z} from 'zod';
+import {HttpError} from './db.js';
+import {language as readerLanguage} from '../shared/book.js';
+import {atomicJson,hash,readJson} from '../shared/io.js';
+import {readPackage,validateContents} from '../shared/package.js';
+import {bundleIndex,packageOnboarding,publicationInput} from './onboarding-package.js';
+import {registerPublication} from './catalog-preview.js';
+
+const exec=promisify(execFile);
+const slug=z.string().max(96).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+const language=z.string().max(27).regex(/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/);
+const clipId=z.uuid();
+const runId=z.string().max(112).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*-\d+$/);
+const uploadLimit=12*1024*1024;
+const artifact=z.object({path:z.string(),sha256:z.string().regex(/^[a-f0-9]{64}$/)});
+const upload=z.object({
+ bookId:slug,sourceLanguage:readerLanguage,
+ narrations:z.array(z.object({language:readerLanguage,persona:slug,reference:z.string().regex(/^https:\/\/suno\.com\/song\/[a-f\d-]{36}$/i)
+  .refine(value=>clipId.safeParse(value.slice(-36)).success,'Enter an approved Suno song URL')})).min(1).max(12),
+ name:z.string().min(1).max(160).refine(name=>name===basename(name)&&!/[/\\\x00-\x1f\x7f]/.test(name),'Invalid manuscript filename'),
+ manuscript:z.base64().max(Math.ceil(uploadLimit/3)*4),
+}).superRefine(({narrations,sourceLanguage},ctx)=>{
+ if(!narrations.some(pair=>pair.language===sourceLanguage)){
+  ctx.addIssue({code:'custom',path:['narrations'],message:'Add a narration in the manuscript language'});
+ }
+ if(new Set(narrations.map(pair=>`${pair.language}/${pair.persona}`)).size!==narrations.length) {
+  ctx.addIssue({code:'custom',path:['narrations'],message:'Each narration language and persona pair must be unique'});
+ }
+});
+const recordedStage=z.object({status:z.string(),findings:z.array(z.string()).optional(),error:z.string().optional(),
+ pendingSunoDownloadIds:z.array(clipId).optional(),providerIds:z.array(z.string()).optional(),
+ artifacts:z.array(artifact).optional(),output:artifact.optional(),
+ downloadApproval:z.object({clipId,reason:z.string()}).optional()});
+const manifest=z.object({runId,sourceName:z.string(),config:z.object({bookId:slug,sourceLanguage:language}),stages:z.record(z.string(),recordedStage)});
+const contentTypes:Record<string,string>={'.json':'application/json; charset=utf-8','.txt':'text/plain; charset=utf-8','.png':'image/png','.wav':'audio/wav'};
+
+async function optionalJSON(path:string) {
+ try {return await readJson(path) as unknown;}
+ catch(error) {if((error as NodeJS.ErrnoException).code==='ENOENT')return undefined;throw error;}
+}
+
+async function locked(file:string) {
+ try{await access(file);}
+ catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return false;throw error;}
+ try{await exec('flock',['-n','-E','75',file,'true']);return false;}
+ catch(error){if((error as {code?:number}).code===75)return true;throw error;}
+}
+
+function bundleFiles(index:z.infer<typeof bundleIndex>) {
+ return new Set(['index.json',index.source,index.sourceManifest,...index.stories.flatMap(story=>[
+  story.source,story.metadata,...(story.illustrations??[]),...(story.cueAssets??[]),
+  ...(story.narrations??[]).flatMap(take=>[take.narration,take.sound,take.music,take.timeline]),
+ ])]);
+}
+
+async function bundleFile(dir:string,path:string) {
+ const bundle=join(dir,'bundle');
+ if (!contentTypes[extname(path)]||path.split('/').some(part=>!part||part==='.'||part==='..')||path.includes('\\')) {
+  throw new HttpError(404,'This file is unavailable in the onboarding bundle');
+ }
+ const file=join(bundle,path);
+ const actual=await realpath(file).catch((error:NodeJS.ErrnoException)=>{
+  if(error.code==='ENOENT')return undefined;throw error;
+ });
+ if(!actual||actual!==join(await realpath(dir),'bundle',path) || !(await stat(file)).isFile()) {
+  throw new HttpError(404,'This file is unavailable in the onboarding bundle');
+ }
+ return file;
+}
+
+async function logTail(dir:string) {
+ const file=await open(join(dir,'studio.log'),'r').catch((error:NodeJS.ErrnoException)=>{
+  if(error.code==='ENOENT')return undefined;throw error;
+ });
+ if(!file)return '';
+ try {
+  const size=(await file.stat()).size;
+  const data=Buffer.alloc(Math.min(size,4000));
+  const {bytesRead}=await file.read(data,0,data.length,size-data.length);
+  return data.subarray(0,bytesRead).toString('utf8').trim().replace(/\bsk-[A-Za-z0-9_-]+/g,'[redacted]');
+ } finally {await file.close();}
+}
+
+async function fileHash(path:string) {
+ const digest=createHash('sha256');
+ for await(const chunk of createReadStream(path))digest.update(chunk);
+ return digest.digest('hex');
+}
+
+export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Promise<boolean>,packages:string) {
+ const project=process.cwd();
+ const runtime=join(project,'.runtime','book-onboarding');
+ const runs=resolve(process.env.BOOK_ONBOARD_RUNS_DIR||join(runtime,'runs'));
+ const env={...process.env,BOOK_ONBOARD_RUNS_DIR:runs};
+ const launcher=join(project,'generation','book-onboarding','run.sh');
+ const workers=new Map<string,ChildProcess|null>();
+ let closing=false;
+
+ async function load(id:string) {
+  const dir=join(runs,runId.parse(id));
+  const data=await optionalJSON(join(dir,'manifest.json'));
+  if(!data || await realpath(dir)!==join(await realpath(runs),id)) throw new HttpError(404,'Onboarding run not found');
+  const state=manifest.parse(data);
+  if(state.runId!==id) throw new HttpError(404,'Onboarding run not found');
+  return {dir,state};
+ }
+
+ async function isRunning(id:string,dir:string) {
+  return workers.has(id)||await locked(join(dir,'studio.lock'))||await locked(join(dir,'run.lock'));
+ }
+
+ async function completeBundle(id:string) {
+  const {dir,state}=await load(id);
+  if(await isRunning(id,dir)||state.stages.bundle?.status!=='complete')throw new HttpError(409,'Wait for all stories to finish');
+  const file=await readFile(join(dir,'bundle','index.json'));
+  if(state.stages.bundle.output?.sha256!==hash(file))throw new HttpError(409,'The bundle index changed. Resume onboarding to restore the verified files.');
+  const index=bundleIndex.parse(JSON.parse(file.toString('utf8')));
+  if(index.incompleteStories.length||!index.stories.length)throw new HttpError(409,'The onboarding bundle has no complete set of stories');
+  const recorded=new Map<string,Set<string>>();
+  for(const stage of Object.values(state.stages))if(stage.status==='complete'){
+   for(const {path,sha256} of [...(stage.artifacts??[]),...(stage.output?[stage.output]:[])]) {
+    if(!recorded.has(path))recorded.set(path,new Set());
+    recorded.get(path)!.add(sha256);
+   }
+  }
+  const paths=[];
+  for(const path of bundleFiles(index)){
+   const file=await bundleFile(dir,path);
+   const sha256=await fileHash(file);
+   if(!recorded.get(`bundle/${path}`)?.has(sha256))throw new HttpError(409,`The bundle file ${path} changed after verification. Resume onboarding to restore it.`);
+   paths.push({path,file,sha256});
+  }
+  return {dir,state,index,paths,bundleHash:hash(paths.map(({path,sha256})=>[path,sha256]))};
+ }
+
+ async function start(id:string,dir:string,approval?:string) {
+  if(closing||workers.has(id))throw new HttpError(409,'This onboarding run is already active');
+  workers.set(id,null);
+  let log;
+  try {
+   if(await locked(join(dir,'studio.lock'))||await locked(join(dir,'run.lock')))throw new HttpError(409,'This onboarding run is already active');
+   if(closing)throw new HttpError(503,'The studio is shutting down');
+   log=await open(join(dir,'studio.log'),'a',0o600);
+   await log.write(`\n--- ${new Date().toISOString()} ---\n`);
+   if(closing)throw new HttpError(503,'The studio is shutting down');
+   const args=['-n','-E','75',join(dir,'studio.lock'),'sh',launcher,'resume',dir,'--plain-codex'];
+   if(approval)args.push('--approve-download',approval);
+   const child=spawn('flock',args,{cwd:project,env,detached:true,stdio:['ignore',log.fd,log.fd]});
+   workers.set(id,child);
+   child.once('error',error=>{void writeFile(join(dir,'studio.log'),`${error.message}\n`,{flag:'a'}).catch(console.error);});
+   child.once('close',()=>workers.delete(id));
+  } catch(error) {workers.delete(id);throw error;}
+  finally {await log?.close();}
+ }
+
+ api.addHook('onClose',async()=>{
+  closing=true;
+  const exits=[];
+  for(const child of workers.values()){
+   if(!child?.pid)continue;
+   exits.push(new Promise<void>(done=>child.once('close',()=>done())));
+   try{process.kill(-child.pid,'SIGTERM');}
+   catch(error){if((error as NodeJS.ErrnoException).code!=='ESRCH')throw error;}
+  }
+  await Promise.all(exits);
+ });
+
+ api.get('/onboarding',async()=>{
+  const entries=await readdir(runs,{withFileTypes:true}).catch((error:NodeJS.ErrnoException)=>{
+   if(error.code==='ENOENT')return [];throw error;
+  });
+  const options=[];
+  for(const entry of entries){
+   if(!entry.isDirectory()||!runId.safeParse(entry.name).success)continue;
+   const file=join(runs,entry.name,'manifest.json');
+   const data=manifest.safeParse(await optionalJSON(file));
+   if(data.success&&data.data.runId===entry.name)options.push({id:entry.name,name:data.data.sourceName,modified:(await stat(file)).mtimeMs});
+  }
+  return {runs:options.sort((a,b)=>b.modified-a.modified).map(({id,name})=>({id,name}))};
+ });
+
+ api.post('/onboarding',{bodyLimit:18*1024*1024},async(req,reply)=>{
+  const data=upload.parse(req.body);
+  if(!['.txt','.md','.markdown','.epub','.pdf'].includes(extname(data.name).toLowerCase()))throw new HttpError(400,'Choose a TXT, Markdown, EPUB or searchable PDF manuscript');
+  const manuscript=Buffer.from(data.manuscript,'base64');
+  if(!manuscript.length||manuscript.length>uploadLimit)throw new HttpError(400,'Manuscripts must be between 1 byte and 12 MB');
+  if(!await codexReady())throw new HttpError(409,'Connect Codex in the studio before starting onboarding');
+  await mkdir(runtime,{recursive:true,mode:0o700});
+  const temporary=await mkdtemp(join(runtime,'studio-upload-'));
+  try {
+   await mkdir(join(temporary,'input'),{mode:0o700});
+   const source=join(temporary,'input',data.name),config=join(temporary,'config.json');
+   await writeFile(source,manuscript,{mode:0o600});
+   const cachedPython=join(project,'.runtime','asr','bin','python');
+   const cachedModel=join(project,'.runtime','asr-model-medium');
+   const exists=(file:string)=>access(file).then(()=>true,()=>false);
+   await writeFile(config,JSON.stringify({bookId:data.bookId,sourceLanguage:data.sourceLanguage,narrations:data.narrations,
+    asrPython:process.env.BOOK_ONBOARD_ASR_PYTHON||(await exists(cachedPython)?cachedPython:'python3'),
+    asrModel:process.env.BOOK_ONBOARD_ASR_MODEL||(await exists(cachedModel)?cachedModel:'medium'),
+   }),{mode:0o600});
+   let output;
+   try {output=await exec('sh',[launcher,'prepare',source,'--config',config,'--plain-codex'],{cwd:project,env,timeout:60_000});}
+   catch {throw new HttpError(503,'Could not prepare onboarding. Verify Go and the local book onboarding runtime.');}
+   const id=runId.parse(basename(output.stdout.trim()));
+   const {dir}=await load(id);
+   await start(id,dir);
+   return reply.code(202).send({id});
+  } finally {await rm(temporary,{recursive:true,force:true});}
+ });
+
+ const idParam=z.object({id:runId});
+ api.get('/onboarding/:id',async req=>{
+  const {id}=idParam.parse(req.params);
+  const {dir,state}=await load(id);
+  const running=await isRunning(id,dir);
+  const index=bundleIndex.safeParse(await optionalJSON(join(dir,'bundle','index.json')));
+  const stages=Object.entries(state.stages).map(([name,stage])=>({name,...stage,status:!running&&stage.status==='running'?'interrupted':stage.status}));
+  const complete=!running&&state.stages.bundle?.status==='complete'&&index.success&&index.data.incompleteStories.length===0;
+  const publication=await optionalJSON(join(dir,'studio-publication.json'));
+  return {id,sourceName:state.sourceName,...state.config,running,complete,stages,bundle:index.success?index.data:null,publication,log:running?'':await logTail(dir)};
+ });
+
+ api.post('/onboarding/:id/resume',async(req,reply)=>{
+  const {id}=idParam.parse(req.params);
+  const {clip}=z.object({clip:clipId.optional()}).parse(req.body??{});
+  const {dir,state}=await load(id);
+  if(clip&&!Object.values(state.stages).some(stage=>stage.pendingSunoDownloadIds?.includes(clip)||stage.downloadApproval?.clipId===clip)) {
+   throw new HttpError(409,'This Suno clip is not waiting for approval');
+  }
+  if(!await codexReady())throw new HttpError(409,'Connect Codex in the studio before resuming onboarding');
+  await start(id,dir,clip);
+  return reply.code(202).send({id});
+ });
+
+ api.post('/onboarding/:id/stop',async(req,reply)=>{
+  const {id}=idParam.parse(req.params);
+  const child=workers.get(id);
+  if(!child?.pid)throw new HttpError(409,'This run has no active worker owned by the studio');
+  try{process.kill(-child.pid,'SIGTERM');}
+  catch(error){if((error as NodeJS.ErrnoException).code==='ESRCH')throw new HttpError(409,'The worker has already stopped');throw error;}
+  return reply.code(202).send({id});
+ });
+
+ api.get('/onboarding/:id/asset',async(req,reply)=>{
+  const {dir}=await load(idParam.parse(req.params).id);
+  const {path}=z.object({path:z.string().max(768)}).parse(req.query);
+  const index=bundleIndex.safeParse(await optionalJSON(join(dir,'bundle','index.json')));
+  if(!index.success||!bundleFiles(index.data).has(path))throw new HttpError(404,'This file is unavailable in the onboarding bundle');
+  return reply.type(contentTypes[extname(path)]??'application/octet-stream').send(createReadStream(await bundleFile(dir,path)));
+ });
+
+ api.get('/onboarding/:id/bundle',async(req,reply)=>{
+  const {id}=idParam.parse(req.params);
+  const {paths}=await completeBundle(id);
+  const zip=new yazl.ZipFile();
+  for(const {path,file} of paths)zip.addFile(file,path,{compress:!['.png','.wav'].includes(extname(path))});
+  zip.end();
+  return reply.type('application/zip').header('Content-Disposition',`attachment; filename="${id}.zip"`).send(zip.outputStream);
+ });
+
+ api.post('/onboarding/:id/publish',async(req,reply)=>{
+  const details=publicationInput.parse(req.body);
+  const {id}=idParam.parse(req.params);
+  const {dir,state,index,paths,bundleHash}=await completeBundle(id);
+  if(process.env.PACKAGE_BUCKET)throw new HttpError(409,'This studio publishes to a local catalog. Use the deployment publication job for cloud storage.');
+  await mkdir(packages,{recursive:true});
+  const temporary=await mkdtemp(join(packages,'.onboarding-publication-'));
+  try {
+   const input=join(temporary,'book.bookpack');
+   try{await packageOnboarding(index,paths,state.config,details,temporary,input);}
+   catch(error){throw new HttpError(422,`Could not build the reader package: ${(error as Error).message.slice(0,400)}`);}
+   const files=await readPackage(input);
+   const book=validateContents(files);
+   if((await completeBundle(id)).bundleHash!==bundleHash)throw new HttpError(409,'The run changed during publication. Review the current bundle before publishing.');
+   const sha256=await fileHash(input),size=(await stat(input)).size;
+   const object=`packages/${book.id}/v${book.version}/${sha256}.bookpack`;
+   const output=join(packages,object);
+   await mkdir(dirname(output),{recursive:true});
+   try{await link(input,output);}
+   catch(error){
+    if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;
+    if(await fileHash(output)!==sha256)throw new HttpError(409,'A stored package failed its checksum. Restore it before publishing.');
+   }
+   const result=await registerPublication(book,{object,sha256,size},files);
+   await atomicJson(join(dir,'studio-publication.json'),{...result,bundleHash});
+   return reply.code(201).send(result);
+  } finally {await rm(temporary,{recursive:true,force:true});}
+ });
+}

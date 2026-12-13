@@ -10,6 +10,14 @@ test('the studio serves admin routes and streams reader requests through the Rus
   const chunks=[];
   for await(const chunk of req)chunks.push(Buffer.from(chunk));
   requests.push({url:req.url,authorization:req.headers.authorization,body:Buffer.concat(chunks).toString()});
+  if(req.url==='/me'){
+   res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({isAdmin:false,accountId:'b'.repeat(64)}));
+   return;
+  }
+  if(req.url==='/admin/sales/'){
+   res.writeHead(200,{'content-type':'text/html'}).end('<h1>Book sales</h1>');
+   return;
+  }
   if(req.headers.range==='bytes=4-'){
    res.writeHead(206,{'content-range':'bytes 4-9/10','content-length':6,'content-type':'application/vnd.bluegrain.bookpack'});
    res.end('456789');
@@ -21,11 +29,14 @@ test('the studio serves admin routes and streams reader requests through the Rus
  await once(reader,'listening');
  const address=reader.address();
  assert.ok(address&&typeof address==='object');
- const studio=createStudioApp({readerPort:address.port,adminToken:'a'.repeat(32)});
+ const studio=createStudioApp({readerPort:address.port});
  try{
   const origin=await studio.listen({host:'127.0.0.1',port:0});
   assert.equal((await fetch(origin+'/admin/api/books')).status,401);
   assert.equal(requests.length,0);
+  assert.equal((await fetch(origin+'/admin/api/books',{headers:{authorization:'Bearer reader'}})).status,403);
+  assert.equal((await (await fetch(origin+'/admin/auth/config')).json()).localStudio,true);
+  assert.match(await (await fetch(origin+'/admin/sales/')).text(),/<h1>Book sales<\/h1>/);
   const result=await fetch(origin+'/books/test-book/package',{
    headers:{authorization:'Bearer reader',range:'bytes=4-'},
   });
@@ -38,6 +49,8 @@ test('the studio serves admin routes and streams reader requests through the Rus
   });
   assert.deepEqual(await posted.json(),{ok:true});
   assert.deepEqual(requests,[
+   {url:'/me',authorization:'Bearer reader',body:''},
+   {url:'/admin/sales/',authorization:undefined,body:''},
    {url:'/books/test-book/package',authorization:'Bearer reader',body:''},
    {url:'/me/wallet/membership',authorization:'Bearer reader',body},
   ]);

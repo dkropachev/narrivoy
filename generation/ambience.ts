@@ -114,6 +114,7 @@ async function fileHash(path: string) {
 async function loadTimeline(directory: string, book: Book, annotations: Annotations, narrationId: string, takePath?: string) {
  assertBinding(book, annotations);
  const base = book.editions[annotations.language];
+ if(!base)throw new Error(`Book has no ${annotations.language} edition.`);
  if (!takePath) {
   if (narrationId !== 'default' && !base.narrations?.some(narration => narration.id === narrationId)) {
    throw new Error(`Unknown ${annotations.language} narration: ${narrationId}.`);
@@ -173,7 +174,7 @@ async function main() {
  const plan = {
   bookId: annotations.bookId, bookVersion: annotations.bookVersion, language: annotations.language,
   narration: {id: timeline.id, path: timeline.audio, durationMs: timeline.durationMs},
-  bookTextSha256: hash(book.editions[annotations.language].passages.map(passage => ({id: passage.id, text: passage.text}))),
+  bookTextSha256: hash(book.editions[annotations.language]!.passages.map(passage => ({id: passage.id, text: passage.text}))),
   sounds, cues,
  };
  if (!output) { console.log(JSON.stringify(plan, null, 2)); return; }

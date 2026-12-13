@@ -61,7 +61,7 @@ struct Book {
     cover: String,
     scenes: Vec<Scene>,
     beats: Vec<Beat>,
-    editions: Localized<Edition>,
+    editions: Localized<Option<Edition>>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -185,7 +185,7 @@ struct Word {
     #[serde(flatten)]
     timing: Timing,
     text: String,
-    meanings: Localized<String>,
+    meanings: Option<Localized<String>>,
 }
 
 #[derive(Deserialize)]
@@ -229,9 +229,12 @@ fn unique<'a>(values: impl IntoIterator<Item = &'a str>, what: &str) -> Result<(
     Ok(())
 }
 
-fn alignment(kind: &str, verified: bool, duration: u64) -> Result<()> {
+fn alignment(kind: &str, verified: bool, duration: u64, legacy: bool) -> Result<()> {
     ensure!(
-        kind == "mfa" && verified && duration > 0 && duration <= 9_007_199_254_740_991,
+        (kind == "mfa" || (!legacy && kind == "whisper"))
+            && verified
+            && duration > 0
+            && duration <= 9_007_199_254_740_991,
         "Invalid narration alignment"
     );
     Ok(())
@@ -251,16 +254,28 @@ fn normalized(text: &str) -> Vec<String> {
 }
 
 fn validate_book(book: &Book) -> Result<()> {
+    let legacy = book.format_version == 1;
     ensure!(
-        book.format_version == 1
+        matches!(book.format_version, 1 | 2)
             && book.version > 0
             && valid_book_id(&book.id)
-            && book.source_language == "es"
             && !book.author.is_empty()
             && asset(&book.cover)
-            && book.scenes.len() == 6,
+            && !book.scenes.is_empty(),
         "Invalid book metadata"
     );
+    ensure!(
+        !legacy
+            || (book.source_language == "es"
+                && book.scenes.len() == 6
+                && book
+                    .editions
+                    .entries()
+                    .iter()
+                    .all(|(_, edition)| edition.is_some())),
+        "Incomplete format 1 book"
+    );
+    source_edition(book)?;
     unique(book.scenes.iter().map(|scene| scene.id.as_str()), "scene")?;
     unique(book.beats.iter().map(|beat| beat.id.as_str()), "beat")?;
     let scenes: HashMap<_, _> = book
@@ -296,17 +311,19 @@ fn validate_book(book: &Book) -> Result<()> {
         );
     }
     for (index, (lang, edition)) in book.editions.entries().into_iter().enumerate() {
+        let Some(edition) = edition else { continue };
         ensure!(
             edition.language == lang
                 && !edition.title.is_empty()
                 && asset(&edition.audio)
-                && edition.passages.len() >= 6,
+                && !edition.passages.is_empty(),
             "Invalid edition"
         );
         alignment(
             &edition.alignment,
             edition.transcript_verified,
             edition.duration,
+            legacy,
         )?;
         if let Some(id) = &edition.narrator_id {
             ensure!(
@@ -362,11 +379,9 @@ fn validate_book(book: &Book) -> Result<()> {
             for word in &passage.words {
                 ensure!(
                     !word.text.is_empty()
-                        && word
-                            .meanings
-                            .entries()
-                            .iter()
-                            .all(|(_, text)| !text.is_empty()),
+                        && word.meanings.as_ref().map_or(!legacy, |meanings| {
+                            meanings.entries().iter().all(|(_, text)| !text.is_empty())
+                        }),
                     "Invalid word"
                 );
                 ensure!(
@@ -378,7 +393,7 @@ fn validate_book(book: &Book) -> Result<()> {
                 previous = check_timing(&word.timing, previous, edition.duration)?;
             }
         }
-        ensure!(covered.len() == 6, "All six scenes must be covered");
+        ensure!(covered.len() == scenes.len(), "All scenes must be covered");
         for narration in &edition.narrations {
             ensure!(
                 valid_id(&narration.id)
@@ -391,6 +406,7 @@ fn validate_book(book: &Book) -> Result<()> {
                 &narration.alignment,
                 narration.transcript_verified,
                 narration.duration,
+                legacy,
             )?;
             let base = edition.passages.iter().flat_map(|p| &p.words);
             ensure!(
@@ -518,6 +534,15 @@ fn excerpt(passage: &Passage) -> Value {
     json!({"title": passage.title.chars().take(160).collect::<String>(), "text": text})
 }
 
+fn source_edition(book: &Book) -> Result<&Edition> {
+    book.editions
+        .entries()
+        .into_iter()
+        .find(|(language, _)| *language == book.source_language)
+        .and_then(|(_, edition)| edition.as_ref())
+        .context("Missing source edition")
+}
+
 pub fn validate(bytes: &[u8]) -> Result<Validated> {
     let mut files = files(bytes)?;
     let checks: HashMap<String, String> = serde_json::from_slice(
@@ -567,16 +592,14 @@ pub fn validate(bytes: &[u8]) -> Result<Validated> {
         text: String,
     }
     let source: Source = serde_json::from_slice(&files["source.json"])?;
-    let spanish = book
-        .editions
-        .es
+    let source_text = source_edition(&book)?
         .passages
         .iter()
         .map(|p| p.text.as_str())
         .collect::<Vec<_>>()
         .join(" ");
     ensure!(
-        source.language == "es"
+        source.language == book.source_language
             && normalized(
                 &source
                     .passages
@@ -584,13 +607,14 @@ pub fn validate(bytes: &[u8]) -> Result<Validated> {
                     .map(|p| p.text.as_str())
                     .collect::<Vec<_>>()
                     .join(" ")
-            ) == normalized(&spanish),
-        "Spanish edition differs from original source"
+            ) == normalized(&source_text),
+        "Source edition differs from original source"
     );
     let evidence: Value = serde_json::from_slice(&files["narration.json"])?;
     let mut titles = serde_json::Map::new();
     let mut excerpts = serde_json::Map::new();
     for (lang, edition) in book.editions.entries() {
+        let Some(edition) = edition else { continue };
         titles.insert(lang.into(), json!(edition.title));
         excerpts.insert(lang.into(), excerpt(&edition.passages[0]));
         let transcript = normalized(

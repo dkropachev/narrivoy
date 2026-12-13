@@ -54,6 +54,7 @@ pub const FAMILY_READERS: &str = "SELECT $1::text AS reader_id
     JOIN family_members peer ON peer.family_id=me.family_id WHERE me.reader_id=$1";
 pub const PERMANENT_BOOKS: &str = "SELECT book_id FROM free_claims WHERE reader_id IN (SELECT reader_id FROM eligible)
     UNION SELECT book_id FROM purchases WHERE reader_id IN (SELECT reader_id FROM eligible) AND state='purchased'
+    UNION SELECT book_id FROM admin_book_grants WHERE reader_id IN (SELECT reader_id FROM eligible)
     UNION SELECT reference_id AS book_id FROM credit_spends WHERE reader_id IN (SELECT reader_id FROM eligible) AND purpose='book' AND NOT revoked";
 
 pub async fn owned_book_ids(db: &PgPool, reader: &str) -> Result<Vec<String>> {
@@ -91,10 +92,21 @@ pub async fn reconcile_family(db: &PgPool, play: &dyn Play, reader: &str) -> Res
     Ok(())
 }
 
+pub async fn grant_admin_book(db: &mut sqlx::PgConnection, reader: &str, book: &str) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO admin_book_grants(reader_id,book_id) VALUES($1,$2) ON CONFLICT DO NOTHING",
+    )
+    .bind(reader)
+    .bind(book)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 pub async fn claim_free(db: &PgPool, reader: &str, book: &str) -> Result<Value> {
     let mut tx = db.begin().await?;
-    let limit: i16 =
-        sqlx::query_scalar("SELECT free_claim_limit FROM readers WHERE id=$1 FOR UPDATE")
+    let (limit, admin): (i16, bool) =
+        sqlx::query_as("SELECT free_claim_limit,is_admin FROM readers WHERE id=$1 FOR UPDATE")
             .bind(reader)
             .fetch_optional(&mut *tx)
             .await?
@@ -112,7 +124,9 @@ pub async fn claim_free(db: &PgPool, reader: &str, book: &str) -> Result<Value> 
         .fetch_all(&mut *tx)
         .await?;
     let mut remaining = limit - slots.len() as i16;
-    if !owns_book(&mut *tx, reader, book).await? {
+    if admin {
+        grant_admin_book(&mut tx, reader, book).await?;
+    } else if !owns_book(&mut *tx, reader, book).await? {
         if remaining <= 0 {
             return Err(Error::http(402, "No free book claims available"));
         }

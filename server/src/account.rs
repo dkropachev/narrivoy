@@ -17,6 +17,14 @@ pub async fn require(db: &PgPool, reader: &str) -> Result<()> {
     Ok(())
 }
 
+pub async fn is_admin<'a>(db: impl sqlx::PgExecutor<'a>, reader: &str) -> Result<bool> {
+    let admin = sqlx::query_scalar::<_, bool>("SELECT is_admin FROM readers WHERE id=$1")
+        .bind(reader)
+        .fetch_optional(db)
+        .await?;
+    Ok(admin.unwrap_or(false))
+}
+
 pub async fn lock(db: &mut PgConnection, reader: &str) -> Result<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,2))")
         .bind(reader)
@@ -50,6 +58,7 @@ pub async fn delete(db: &PgPool, reader: &str) -> Result<()> {
             "DELETE FROM families WHERE owner_id=$1",
             "DELETE FROM family_members WHERE reader_id=$1",
             "DELETE FROM family_invitations WHERE used_by=$1",
+            // Administrator grants are removed by the reader foreign key.
             "DELETE FROM readers WHERE id=$1",
         ] {
             sqlx::query(statement)

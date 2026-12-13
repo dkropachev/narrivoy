@@ -29,7 +29,7 @@ class BookStore(private val context:Context){
     for(name in names){val checksum=checks.getString(name);require(checksum.matches(Regex("[a-f0-9]{64}"))&&sha256(File(staging,name))==checksum){"Book checksum mismatch"}}
     val b=Book.parse(JSONObject(File(staging,"book.json").readText()))
     require((b.assets()+setOf("book.json","source.json","narration.json")).all{it in names}){"Missing package asset"}
-    fun normalized(text:String)=Regex("[\\p{L}\\p{N}]+(?:['’][\\p{L}]+)*").findAll(java.text.Normalizer.normalize(text.lowercase(java.util.Locale.ROOT),java.text.Normalizer.Form.NFC)).joinToString(" "){it.value}
+    fun normalized(text:String)=Regex("[\\p{L}\\p{N}]+(?:['’][\\p{L}]+)*").findAll(java.text.Normalizer.normalize(text.lowercase(java.util.Locale.ROOT),java.text.Normalizer.Form.NFC)).joinToString(" "){it.value.replace('’','\'')}
     val proof=JSONObject(File(staging,"narration.json").readText()).getJSONObject("editions")
     for((language,base)in b.editions)for(narrationId in listOf("default")+base.narrations.map{it.id}){
      val edition=base.narration(narrationId)
@@ -41,7 +41,7 @@ class BookStore(private val context:Context){
      require(rate>0&&channels>0&&size==audio.length()-44&&kotlin.math.abs(size.toDouble()/(rate*channels*2)*1000-edition.duration)<=2){"Narration duration mismatch"}
     }
     val source=JSONObject(File(staging,"source.json").readText())
-    require(source.getString("language")=="es"&&normalized(source.getJSONArray("passages").objects().joinToString(" "){it.getString("text")})==normalized(b.editions["es"]!!.passages.joinToString(" "){it.text}))
+    require(source.getString("language")==b.sourceLanguage&&normalized(source.getJSONArray("passages").objects().joinToString(" "){it.getString("text")})==normalized(b.editions.getValue(b.sourceLanguage).passages.joinToString(" "){it.text}))
     val destination=File(root,"${b.id}-v${b.version}-${sha256(archive).take(12)}")
     if(destination.exists())staging.deleteRecursively()
     else require(staging.renameTo(destination)){"Cannot finish book installation"}

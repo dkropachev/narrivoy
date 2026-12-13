@@ -22,7 +22,7 @@ use sqlx::{PgPool, Row};
 use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::{
-    account, account_pages, commerce,
+    account, account_pages, admin, commerce,
     db::{Error, Result},
     family,
     google::{Identity, Play},
@@ -42,6 +42,7 @@ pub struct App {
 
 pub fn router(app: App) -> Router {
     Router::new()
+        .merge(admin::routes())
         .route("/health", get(health))
         .route("/catalog", get(catalog))
         .route("/privacy", get(account_pages::privacy))
@@ -86,7 +87,7 @@ fn bearer(headers: &HeaderMap) -> &str {
         .unwrap_or_default()
 }
 
-struct Subject(String);
+pub struct Subject(pub String);
 
 impl FromRequestParts<App> for Subject {
     type Rejection = Error;
@@ -272,6 +273,7 @@ async fn profile(app: &App, reader: &str) -> ApiJson {
     Ok(Json(json!({
         "accountId": ownership::hash(reader),
         "freeRemaining": remaining,
+        "isAdmin": account::is_admin(&app.db, reader).await?,
     })))
 }
 
