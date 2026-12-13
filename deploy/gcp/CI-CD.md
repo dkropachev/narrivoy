@@ -68,18 +68,42 @@ on `main`. The staging identity can write to the candidate registry and create
 objects in the release bucket. Production deploy credentials and runtime data
 stay separate.
 
-## Push to production
+## Deploy to production
 
-Use this only when production deployment is approved.
+The production target is the existing `faro-api` Cloud Run service in project
+`narrivoy`, region `us-east1`. It uses the existing `faro-postgres` Cloud SQL
+instance and the `faro-migrate`, `faro-publish`, and `faro-reconcile` Cloud Run
+jobs. The GitHub `production` environment provides the target configuration.
+Use routine releases to update these resources in place. Reserve the one-time
+setup above for initial provisioning.
+
+After release approval, fetch the branches and select the exact commit from
+`main` to promote. Confirm its `Checks` run succeeded and that `prod` can
+fast-forward to it.
 
 ```sh
-git switch prod
-git merge main
-git push origin prod
+git fetch origin main prod
+release_sha=$(git rev-parse origin/main)
+gh run list --workflow ci.yml --branch main --commit "$release_sha" --event push
+git merge-base --is-ancestor origin/prod "$release_sha"
 ```
 
-`Deploy production` starts automatically for every `prod` push. A manual run is
-also available when selecting the `prod` branch. The workflow:
+Promote that commit with a regular fast-forward push. This works from any
+checkout and leaves its working files alone.
+
+```sh
+git push origin "$release_sha:refs/heads/prod"
+```
+
+The push runs `.github/workflows/deploy-prod.yml`, which invokes
+`deploy/gcp/manage.py release-preflight`, `image`, and `release` in order. To
+retry the current `prod` commit, run
+`gh workflow run deploy-prod.yml --ref prod`. Use
+`gh run list --workflow deploy-prod.yml --branch prod --commit "$release_sha"`
+to find the matching deployment and `gh run watch RUN_ID --exit-status` to
+follow it through completion.
+
+The workflow performs these steps in order.
 
 1. Runs the same checks as CI.
 2. Obtains a short-lived Google identity through GitHub OIDC.
@@ -94,6 +118,8 @@ also available when selecting the `prod` branch. The workflow:
    access rejection, and the absence of the local studio. Failed checks restore
    traffic to the previous ready revision and fail the workflow.
 7. Updates publication/reconciliation jobs after the service checks pass.
+   The previous Cloud Run revision then serves zero traffic and is available for
+   rollback at the same service URL.
 
 Production jobs are serialized and an active deployment is never canceled by a
 new push. A newer queued push can supersede an older queued push according to
@@ -106,6 +132,9 @@ job update failure after successful service checks leaves the new service live
 and fails the workflow; retry the release to finish the remaining job updates.
 Application releases preserve SQL, IAM, secrets, OAuth, service sizing and
 notification configuration. Changes to those resources remain owner-managed.
+After a successful release, use the workflow summary to confirm the serving
+revision and image digest. Confirm the new revision receives 100% of
+`faro-api` traffic in Cloud Run.
 
 Pushing source does not publish books to the production catalog. Completed
 packages are published separately through `manage.py publish` after review.
