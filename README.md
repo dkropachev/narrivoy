@@ -47,7 +47,7 @@ cargo run --locked -- serve
 
 The API defaults to `http://127.0.0.1:3000` and the local PostgreSQL connection from `.env.example`. Export environment settings before starting it.
 
-## Run the studio
+## Run the back office
 
 Requires Rust, Node 24+, Docker, Java 17, Android SDK 36, and an authenticated Codex App Server runtime supporting the selected model and realtime speech.
 
@@ -65,11 +65,11 @@ node --env-file=generation/.env --import tsx generation/studio-main.ts
 node --env-file=generation/.env --import tsx generation/worker.ts
 ```
 
-Open <http://localhost:3000/admin/> and sign in with your Narrivoy Google account. Mark that account as an administrator in the local database using the command below. The studio checks Codex when the workspace opens. If needed, select **Sign in to Codex**, open the browser sign-in link and enter the device code. ChatGPT device-code sign-in must be enabled for that account. Select a book to preview editions and scenes, inspect jobs, edit translations, generate, or publish. Source import accepts the shape in `books/la-luz-del-faro/source.json`. Translation edits require text, narration and alignment regeneration. Use a new book version for source edits.
+Open <http://localhost:3000/admin/> and sign in with your Narrivoy Google account. **Book onboarding**, **Books**, and **Book sales** share this back office and sign-in. Mark that account as an administrator in the local database using the command below. The studio checks Codex when you open an editing section. If needed, select **Sign in to Codex**, open the browser sign-in link and enter the device code. ChatGPT device-code sign-in must be enabled for that account. Select a book to preview editions and scenes, inspect jobs, edit translations, generate, or publish. Source import accepts the shape in `books/la-luz-del-faro/source.json`. Translation edits require text, narration and alignment regeneration. Use a new book version for source edits.
 
 ## Admin access and book sales
 
-The reader API serves the admin sales dashboard at `/admin/sales/`. Use the same Google account as in Narrivoy. Add the studio and dashboard web origins to the authorized JavaScript origins on the configured Google OAuth client. Apply `server/schema.sql` before granting any roles.
+Open **Book sales** in the back office. Add the back-office origin to the authorized JavaScript origins on the Narrivoy Google OAuth client. Book sales uses the local reader by default. Set `BACKOFFICE_SALES_ORIGIN` in `generation/.env` to the production API HTTPS origin for live sales. That setting uses the signed-in administrator’s Google credential against the production reader, which also checks its own administrator role. Apply `server/schema.sql` before granting any roles.
 
 Sign in once to register the account. If it needs administrator access, the portal displays its Narrivoy account ID. From a trusted shell configured for the intended database, run `npm run admin:role -- grant ACCOUNT_ID` or `npm run admin:role -- revoke ACCOUNT_ID`. Local studio and hosted reader databases have their own roles.
 
@@ -128,7 +128,7 @@ Illustrations live in `books/la-luz-del-faro/assets/`. Their generation prompts 
 
 ## Onboard a manuscript locally
 
-In the local studio, open **Book onboarding** (`/admin/onboarding.html`). Sign
+In the back office, open **Book onboarding** (`/admin/#onboarding`). Sign
 in with your administrator account and connect Codex if prompted. Upload the
 manuscript, select the source language, and enter the target languages,
 personas, and approved Suno references. The run starts on the studio machine.

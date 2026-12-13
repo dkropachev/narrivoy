@@ -12,8 +12,7 @@ function endToEnd(headers:IncomingHttpHeaders){
 export function readerProxy(port:number){
  return (studio:RequestListener)=>createServer((incoming,response)=>{
   const path=incoming.url?.split('?',1)[0];
-  const readerAdmin=path==='/admin/auth.js'||path==='/admin/sales'||path?.startsWith('/admin/sales/');
-  if(!readerAdmin&&(path==='/admin'||path?.startsWith('/admin/'))){
+  if(path==='/admin'||path?.startsWith('/admin/')){
    studio(incoming,response);
    return;
   }

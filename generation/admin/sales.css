@@ -1,0 +1,26 @@
+#sales-view { max-width: 74rem; min-width: 0; }
+.sales-heading, .table-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.sales-heading h1, .table-heading h2 { margin: 0; }
+.table-heading h2 { font-size: 1.35rem; }
+.totals { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); margin: 1.75rem 0 2.25rem; border-block: 1px solid var(--sand); }
+.totals div { padding: 1rem .75rem; }
+.totals div + div { border-inline-start: 1px solid var(--sand); }
+dt, .sales-note, .search, .scroll-note { color: var(--muted); font-size: .875rem; }
+.scroll-note { display: none; }
+dd { margin: .25rem 0 0; font-size: 1.5rem; font-weight: 650; }
+.sales-note { max-width: 70ch; }
+.search { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; text-align: start; font-size: .875rem; background: var(--sheet); }
+th, td { border-block-end: 1px solid var(--sand); padding: .75rem; text-align: start; }
+thead { background: #e6ede8; }
+tbody th { min-width: 10rem; }
+td:nth-child(n+3), th:nth-child(n+3), dd { font-variant-numeric: tabular-nums; }
+td:nth-child(n+3), th:nth-child(n+3) { text-align: end; }
+@media (max-width: 38rem) {
+ .table-heading { align-items: flex-start; flex-direction: column; }
+ .scroll-note { display: block; }
+ .totals { grid-template-columns: repeat(2,minmax(0,1fr)); }
+ .totals div:nth-child(3) { border-inline-start: 0; }
+ .totals div:nth-child(n+3) { border-block-start: 1px solid var(--sand); }
+}

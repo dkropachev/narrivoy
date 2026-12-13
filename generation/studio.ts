@@ -2,6 +2,7 @@ import staticFiles from '@fastify/static';
 import {z} from 'zod';
 import {randomUUID} from 'node:crypto';
 import {resolve,join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {mkdir,rename} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import Fastify from 'fastify';
@@ -16,7 +17,18 @@ import {studioCodexSignIn} from './studio-codex.js';
 import {registerStudioOnboarding} from './studio-onboarding.js';
 const ident=z.string().regex(/^[a-z0-9][a-z0-9-]{0,95}$/);
 const jobStage=z.enum(['text','speech','align','all']);
+
+function productionSalesUrl(origin:string|undefined){
+ if(!origin)return;
+ const parsed=new URL(origin);
+ if(parsed.protocol!=='https:'||parsed.username||parsed.password||parsed.pathname!=='/'||parsed.search||parsed.hash){
+  throw new Error('BACKOFFICE_SALES_ORIGIN must be an HTTPS origin');
+ }
+ return new URL('/admin/sales/api',parsed);
+}
+
 export function createStudioApp(options:{bookRoot?:string;packageRoot?:string;readerPort?:number}={}){
+ const productionSales=productionSalesUrl(process.env.BACKOFFICE_SALES_ORIGIN);
  const app=Fastify({logger:false,bodyLimit:2*1024*1024,serverFactory:options.readerPort===undefined?undefined:readerProxy(options.readerPort)});
  app.setErrorHandler((err:any,_req,reply)=>{
   const status=err instanceof z.ZodError?400:err.statusCode||500;
@@ -44,6 +56,19 @@ export function createStudioApp(options:{bookRoot?:string;packageRoot?:string;re
   });
   api.get('/codex',async req=>codex.status(identity.get(req)!));
   api.post('/codex',async req=>codex.start(identity.get(req)!));
+  api.get('/sales',async req=>{
+   const url=productionSales??`http://127.0.0.1:${options.readerPort}/admin/sales/api`;
+   const response=await fetch(url,{
+    headers:{authorization:req.headers.authorization!},redirect:'error',signal:AbortSignal.timeout(15000),
+   }).catch(()=>{throw new HttpError(503,'Could not reach the sales API');});
+   if(productionSales&&(response.status===401||response.status===403)){
+    throw new HttpError(424,'This Google account needs administrator access in the production reader to view live sales.');
+   }
+   if(response.status===401||response.status===403)throw new HttpError(response.status,'Sign in with an administrator account');
+   if(!response.ok)throw new HttpError(503,'Could not load book sales');
+   const {books}=await response.json();
+   return {books,source:productionSales?'production':'local'};
+  });
   registerStudioOnboarding(api,async()=> (await codex.status('')).status==='signed-in',packages);
   api.get('/books',async()=>({books:(await pool.query('SELECT * FROM books ORDER BY id')).rows}));
   api.post('/books/import',async req=>{
@@ -92,6 +117,10 @@ export function createStudioApp(options:{bookRoot?:string;packageRoot?:string;re
    return {published:true,sha256:result.sha256,size:result.size};
   });
  },{prefix:'/admin/api'});
+ app.get('/admin',async(_req,reply)=>reply.redirect('/admin/'));
+ app.get('/admin/onboarding.html',async(_req,reply)=>reply.redirect('/admin/#onboarding'));
+ app.get('/admin/sales',async(_req,reply)=>reply.redirect('/admin/#sales'));
+ app.get('/admin/sales/',async(_req,reply)=>reply.redirect('/admin/#sales'));
  app.get('/admin/auth/config',async(_req,reply)=>{
   const clientId=process.env.GOOGLE_CLIENT_ID??'';
   return reply.header('Cache-Control','no-store').send({clientId:/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId)?clientId:null,localStudio:true});
@@ -108,7 +137,7 @@ export function createStudioApp(options:{bookRoot?:string;packageRoot?:string;re
     ].join('; '));
    return payload;
   });
-  await ui.register(staticFiles,{root:resolve('generation/admin'),prefix:'/admin/',index:'index.html'});
+  await ui.register(staticFiles,{root:fileURLToPath(new URL('./admin',import.meta.url)),prefix:'/admin/',index:'index.html'});
  });
  return app;
 }

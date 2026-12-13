@@ -197,6 +197,7 @@ async fn reader_excludes_studio_routes_and_requires_identity() {
         (Method::GET, "/admin/api/books", 404),
         (Method::GET, "/admin/onboarding.html", 404),
         (Method::GET, "/admin/api/onboarding", 404),
+        (Method::GET, "/admin/sales/", 404),
         (Method::GET, "/admin/sales/api", 401),
         (Method::POST, "/admin/api/books/test-book/generate", 404),
         (Method::PUT, "/admin/api/books/test-book/scenes", 404),
@@ -212,21 +213,6 @@ async fn reader_excludes_studio_routes_and_requires_identity() {
         );
         assert_eq!(response.headers()["referrer-policy"], "no-referrer");
     }
-    let sales = request(&app, Method::GET, "/admin/sales/", None, None, &[]).await;
-    assert_eq!(sales.status(), StatusCode::OK);
-    assert_eq!(sales.headers()[header::CACHE_CONTROL], "no-store");
-    assert!(
-        sales.headers()[header::CONTENT_SECURITY_POLICY]
-            .to_str()
-            .unwrap()
-            .contains("frame-ancestors 'none'")
-    );
-    let html = to_bytes(sales.into_body(), 16384).await.unwrap();
-    assert!(
-        std::str::from_utf8(&html)
-            .unwrap()
-            .contains("<h1>Book sales</h1>")
-    );
 }
 
 #[tokio::test]

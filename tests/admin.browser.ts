@@ -1,6 +1,6 @@
 import {chromium} from '@playwright/test';
 import assert from 'node:assert/strict';
-import {mkdir,readFile} from 'node:fs/promises';
+import {mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createStudioApp} from '../generation/studio.js';
 
@@ -12,14 +12,6 @@ try {
  const address=await app.listen({host:'127.0.0.1',port:0});
  const page=await browser.newPage({viewport:{width:1440,height:900}});
  page.on('pageerror',error=>errors.push(error.message));
- for(const [path,file,contentType] of [
-  ['/admin/sales/','index.html','text/html'],
-  ['/admin/sales/style.css','style.css','text/css'],
-  ['/admin/sales/app.js','app.js','text/javascript'],
-  ['/admin/auth.js','auth.js','text/javascript'],
- ]){
-  await page.route(`**${path}`,async route=>route.fulfill({contentType,body:await readFile(new URL(`../server/admin/${file}`,import.meta.url))}));
- }
  await page.route('**/admin/auth/config',route=>route.fulfill({json:{clientId:'example.apps.googleusercontent.com',localStudio:true}}));
  await page.route('https://accounts.google.com/gsi/client',route=>route.fulfill({contentType:'text/javascript',body:`
   window.google={accounts:{id:{
@@ -28,21 +20,24 @@ try {
     button.onclick=()=>window.testGoogleCallback({credential:'test-google-token'});container.append(button);}
   }}};`}));
  let isAdmin=false;
+ let signIns=0;
  await page.route('**/me',route=>{
+  signIns++;
   assert.equal(route.request().headers().authorization,'Bearer test-google-token');
   return route.fulfill({json:{accountId:'a'.repeat(64),isAdmin}});
  });
  let refreshes=0;
- await page.route('**/admin/sales/api',route=>{
+ await page.route('**/admin/api/sales',route=>{
   assert.equal(route.request().headers().authorization,'Bearer test-google-token');
   refreshes++;
-  return route.fulfill({json:{books:[
+  return route.fulfill({json:{source:'production',books:[
    {id:'la-luz-del-faro',title:'The Light of the Lighthouse',published:true,purchases:18,redemptions:31,creditsSpent:31,revoked:2,reversed:1},
    {id:'the-little-red-hen',title:'The Little Red Hen',published:true,purchases:9,redemptions:14,creditsSpent:14,revoked:0,reversed:0},
    {id:'puddle-duck',title:'The Tale of Jemima Puddle-Duck',published:false,purchases:0,redemptions:0,creditsSpent:0,revoked:0,reversed:0},
   ]}});
  });
  await page.goto(`${address}/admin/sales/`);
+ assert.ok(page.url().endsWith('/admin/#sales'));
  await page.getByRole('button',{name:'Sign in with Google'}).click();
  await page.getByText('This account needs administrator access.',{exact:false}).waitFor();
  assert.equal(refreshes,0);
@@ -54,7 +49,7 @@ try {
  assert.equal(await page.locator('#rows tr').count(),1);
  await page.getByRole('searchbox',{name:'Find a title'}).clear();
  await page.getByRole('button',{name:'Refresh'}).click();
- await page.waitForFunction(()=>document.querySelector('#status')?.textContent==='');
+ await page.waitForFunction(()=>document.querySelector('#sales-status')?.textContent==='');
  assert.equal(refreshes,2);
  if(screenshotDir){
   await mkdir(screenshotDir,{recursive:true});
@@ -63,13 +58,11 @@ try {
  await page.setViewportSize({width:390,height:844});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth),false);
  if(screenshotDir)await page.screenshot({path:join(screenshotDir,'sales-mobile.png'),fullPage:true});
- await page.getByRole('button',{name:'Sign out'}).click();
- assert.equal(await page.locator('#rows tr').count(),0);
  await page.route('**/admin/api/books',route=>route.fulfill({json:{books:[]}}));
  await page.route('**/admin/api/codex',route=>route.fulfill({json:route.request().method()==='POST'
   ?{status:'pending',code:'TEST-1234'}:{status:'signed-out'}}));
- await page.goto(`${address}/admin/`);
- await page.getByRole('button',{name:'Sign in with Google'}).click();
+ await page.getByRole('link',{name:'Books',exact:true}).click();
+ await page.getByRole('heading',{name:'Books',exact:true}).waitFor();
  await page.getByRole('button',{name:'Sign in to Codex'}).click();
  await page.getByText('TEST-1234').waitFor();
  assert.equal(await page.getByRole('link',{name:'Open Codex sign-in'}).getAttribute('href'),'https://auth.openai.com/codex/device');
@@ -108,8 +101,8 @@ try {
   return route.fulfill({status:201,json:{id:'campana',version:1}});
  });
  await page.route(`**/admin/api/onboarding/${runId}/bundle`,route=>route.fulfill({contentType:'application/zip',body:'fixture archive'}));
- await page.goto(`${address}/admin/sales/`);
  await page.getByRole('link',{name:'Book onboarding'}).click();
+ assert.ok(page.url().endsWith('/admin/#onboarding'));
  await page.getByLabel('Manuscript',{exact:true}).setInputFiles({name:'campana.txt',mimeType:'text/plain',buffer:Buffer.from(manuscript)});
  await page.getByLabel('Narration language').selectOption('es');
  await page.getByLabel('Persona ID').fill('darya');
@@ -133,6 +126,10 @@ try {
   await page.setViewportSize({width:1440,height:900});
   await page.screenshot({path:join(screenshotDir,'onboarding-desktop.png'),fullPage:true});
  }
+ assert.equal(signIns,2,'Switching views uses the same administrator session');
+ await page.getByRole('button',{name:'Sign out'}).click();
+ assert.equal(await page.locator('#rows tr').count(),0);
+ await page.getByRole('heading',{name:'Narrivoy back office'}).waitFor();
  assert.deepEqual(errors,[]);
  console.log('Sales, studio sign-in and browser onboarding checks passed with simulated providers.');
 } finally {

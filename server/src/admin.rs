@@ -1,99 +1,22 @@
-use std::sync::LazyLock;
-
 use axum::{
     Json, Router,
     extract::State,
-    http::{HeaderName, header},
+    http::header,
     response::{IntoResponse, Response},
     routing::get,
 };
-use regex::Regex;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::json;
 use sqlx::{PgPool, Row};
 
 use crate::{
     account,
     api::{App, Subject, valid_hash},
-    db::{Error, Result, setting},
+    db::{Error, Result},
 };
 
-const CSP: &str = concat!(
-    "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; ",
-    "script-src 'self' https://accounts.google.com/gsi/client; ",
-    "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; ",
-    "connect-src 'self' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; ",
-    "img-src 'self' data: blob:; media-src blob:; manifest-src 'self'",
-);
-
 pub fn routes() -> Router<App> {
-    Router::new()
-        .route("/admin/auth/config", get(config))
-        .route("/admin/sales/api", get(sales))
-        .route(
-            "/admin/sales/",
-            get(|| async {
-                asset(
-                    "text/html; charset=utf-8",
-                    include_str!("../admin/index.html"),
-                )
-            }),
-        )
-        .route(
-            "/admin/sales/style.css",
-            get(|| async {
-                asset(
-                    "text/css; charset=utf-8",
-                    include_str!("../admin/style.css"),
-                )
-            }),
-        )
-        .route(
-            "/admin/sales/app.js",
-            get(|| async {
-                asset(
-                    "text/javascript; charset=utf-8",
-                    include_str!("../admin/app.js"),
-                )
-            }),
-        )
-        .route(
-            "/admin/auth.js",
-            get(|| async {
-                asset(
-                    "text/javascript; charset=utf-8",
-                    include_str!("../admin/auth.js"),
-                )
-            }),
-        )
-}
-
-fn asset(content_type: &'static str, body: &'static str) -> Response {
-    (
-        [
-            (header::CONTENT_TYPE, content_type),
-            (header::CACHE_CONTROL, "no-store"),
-            (header::CONTENT_SECURITY_POLICY, CSP),
-            (header::REFERRER_POLICY, "strict-origin-when-cross-origin"),
-            (
-                HeaderName::from_static("cross-origin-opener-policy"),
-                "same-origin-allow-popups",
-            ),
-        ],
-        body,
-    )
-        .into_response()
-}
-
-async fn config() -> ([(HeaderName, &'static str); 1], Json<Value>) {
-    static CLIENT_ID: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$").unwrap());
-    let id = setting("GOOGLE_CLIENT_ID", "");
-    let client_id = CLIENT_ID.is_match(&id).then_some(id);
-    (
-        [(header::CACHE_CONTROL, "no-store")],
-        Json(json!({"clientId": client_id, "localStudio": false})),
-    )
+    Router::new().route("/admin/sales/api", get(sales))
 }
 
 #[derive(Serialize)]

@@ -101,7 +101,6 @@ def source_hash():
     files = [ROOT / name for name in ['Dockerfile', '.dockerignore', 'Cargo.toml', 'Cargo.lock',
                                       'rust-toolchain.toml', 'server/schema.sql']]
     files += [p for p in (ROOT / 'server' / 'src').glob('*.rs') if p.name != 'tests.rs']
-    files += [p for p in (ROOT / 'server' / 'admin').glob('*') if p.is_file()]
     digest = hashlib.sha256()
     for path in sorted(files):
         digest.update(str(path.relative_to(ROOT)).encode() + b'\0' + path.read_bytes() + b'\0')
@@ -290,7 +289,7 @@ def smoke(url, attempts=6):
         raise RuntimeError('Expected the deployed HTTPS service origin')
     checks = [('/health', 200), ('/catalog?language=en', 200), ('/privacy', 200),
               ('/account-deletion', 200), ('/me', 401),
-              ('/books/deployment-probe/package', 401), ('/admin/', 404)]
+              ('/books/deployment-probe/package', 401), ('/admin/', 404), ('/admin/sales/', 404)]
     for attempt in range(attempts):
         try:
             for path, expected in checks:

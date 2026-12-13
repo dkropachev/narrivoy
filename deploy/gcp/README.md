@@ -49,8 +49,9 @@ Local PC: generation + studio + narration skill
 Android --> Cloud Run reader API --> private package bytes
 ```
 
-Cloud Run exposes reader and authenticated Play notification routes. `/admin/`,
-editing and generation routes are absent. Downloads pass through ownership checks
+Cloud Run exposes reader, authenticated Play notification, and authenticated
+sales data routes. Open the back office on the studio machine to view sales and
+manage books. Downloads pass through ownership checks
 and preserve range requests; Cloud Storage objects remain private. Object
 versions are pinned while streaming. Cloud Run's temporary filesystem is not
 used for durable books. This follows the [Cloud Run runtime contract](https://docs.cloud.google.com/run/docs/container-contract).

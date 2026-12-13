@@ -11,11 +11,11 @@ test('the studio serves admin routes and streams reader requests through the Rus
   for await(const chunk of req)chunks.push(Buffer.from(chunk));
   requests.push({url:req.url,authorization:req.headers.authorization,body:Buffer.concat(chunks).toString()});
   if(req.url==='/me'){
-   res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({isAdmin:false,accountId:'b'.repeat(64)}));
+   res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({isAdmin:req.headers.authorization==='Bearer admin',accountId:'b'.repeat(64)}));
    return;
   }
-  if(req.url==='/admin/sales/'){
-   res.writeHead(200,{'content-type':'text/html'}).end('<h1>Book sales</h1>');
+  if(req.url==='/admin/sales/api'){
+   res.writeHead(200,{'content-type':'application/json'}).end('{"books":[]}');
    return;
   }
   if(req.headers.range==='bytes=4-'){
@@ -36,7 +36,15 @@ test('the studio serves admin routes and streams reader requests through the Rus
   assert.equal(requests.length,0);
   assert.equal((await fetch(origin+'/admin/api/books',{headers:{authorization:'Bearer reader'}})).status,403);
   assert.equal((await (await fetch(origin+'/admin/auth/config')).json()).localStudio,true);
-  assert.match(await (await fetch(origin+'/admin/sales/')).text(),/<h1>Book sales<\/h1>/);
+  const backOffice=await fetch(origin+'/admin/');
+  assert.ok((await backOffice.text()).includes('<title>Narrivoy back office</title>'));
+  for(const [path,location] of [['/admin/sales/','/admin/#sales'],['/admin/onboarding.html','/admin/#onboarding']]){
+   const redirect=await fetch(origin+path,{redirect:'manual'});
+   assert.equal(redirect.status,302);
+   assert.equal(redirect.headers.get('location'),location);
+  }
+  assert.equal((await fetch(origin+'/admin/api/sales',{headers:{authorization:'Bearer reader'}})).status,403);
+  assert.deepEqual(await (await fetch(origin+'/admin/api/sales',{headers:{authorization:'Bearer admin'}})).json(),{books:[],source:'local'});
   const result=await fetch(origin+'/books/test-book/package',{
    headers:{authorization:'Bearer reader',range:'bytes=4-'},
   });
@@ -50,7 +58,9 @@ test('the studio serves admin routes and streams reader requests through the Rus
   assert.deepEqual(await posted.json(),{ok:true});
   assert.deepEqual(requests,[
    {url:'/me',authorization:'Bearer reader',body:''},
-   {url:'/admin/sales/',authorization:undefined,body:''},
+   {url:'/me',authorization:'Bearer reader',body:''},
+   {url:'/me',authorization:'Bearer admin',body:''},
+   {url:'/admin/sales/api',authorization:'Bearer admin',body:''},
    {url:'/books/test-book/package',authorization:'Bearer reader',body:''},
    {url:'/me/wallet/membership',authorization:'Bearer reader',body},
   ]);
@@ -58,4 +68,36 @@ test('the studio serves admin routes and streams reader requests through the Rus
   await studio.close();
   await new Promise<void>((resolve,reject)=>reader.close(error=>error?reject(error):resolve()));
  }
+});
+
+test('studio requires a local admin and forwards only the sales request to the configured production origin',async t=>{
+ const production='https://reader.example';
+ const previous=process.env.BACKOFFICE_SALES_ORIGIN;
+ process.env.BACKOFFICE_SALES_ORIGIN=production;
+ const studio=createStudioApp({readerPort:13001});
+ if(previous===undefined)delete process.env.BACKOFFICE_SALES_ORIGIN;
+ else process.env.BACKOFFICE_SALES_ORIGIN=previous;
+ t.after(()=>studio.close());
+
+ let productionAccess=false;
+ let salesCalls=0;
+ t.mock.method(globalThis,'fetch',async(url:URL|string,options:RequestInit)=>{
+  const token=new Headers(options.headers).get('authorization');
+  if(String(url)==='http://127.0.0.1:13001/me'){
+   return Response.json({isAdmin:token==='Bearer admin',accountId:'a'.repeat(64)});
+  }
+  assert.equal(String(url),production+'/admin/sales/api');
+  assert.equal(token,'Bearer admin');
+  assert.equal(options.redirect,'error');
+  salesCalls++;
+  return productionAccess ? Response.json({books:[]}) : new Response(null,{status:403});
+ });
+
+ const sales=(authorization:string)=>studio.inject({url:'/admin/api/sales',headers:{authorization}});
+ assert.equal((await sales('Bearer reader')).statusCode,403);
+ assert.equal(salesCalls,0);
+ assert.equal((await sales('Bearer admin')).statusCode,424);
+ productionAccess=true;
+ assert.deepEqual((await sales('Bearer admin')).json(),{books:[],source:'production'});
+ assert.equal(salesCalls,2);
 });

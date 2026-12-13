@@ -88,11 +88,10 @@ jobs:
           api=$(docker run -d --network host -e DATABASE_URL="$TEST_DATABASE_URL" -e HOST=127.0.0.1 -e PORT=3300 narrivoy-api:check)
           trap 'docker logs "$api"; docker rm -f "$api" >/dev/null' EXIT
           curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3300/health
-          for path in /admin/ /admin/api/books /admin/onboarding.html /admin/api/onboarding; do
+          for path in /admin/ /admin/api/books /admin/onboarding.html /admin/api/onboarding /admin/sales/; do
             test "$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:3300$path")" = 404
           done
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3300/me)" = 401
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3300/admin/sales/api)" = 401
-          curl -fsS http://127.0.0.1:3300/admin/sales/ | grep -F '<h1>Book sales</h1>'
           curl -fsS http://127.0.0.1:3300/privacy >/dev/null
           curl -fsS http://127.0.0.1:3300/account-deletion >/dev/null
