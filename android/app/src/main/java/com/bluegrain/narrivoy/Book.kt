@@ -11,8 +11,13 @@ data class Layer(val id:String,val asset:String,val x:Float,val y:Float,val widt
 data class Scene(val id:String,val title:String,val background:String,val layers:List<Layer>)
 data class NarrationWord(val id:String,val start:Long,val end:Long)
 data class Narration(val id:String,val title:String,val description:String,val audio:String,val duration:Long,val words:List<NarrationWord>)
-data class Edition(val language:String,val title:String,val audio:String,val duration:Long,val passages:List<Passage>,val cues:List<Cue>,val narrator:String?=null,val narrations:List<Narration> = emptyList()){
+data class NarratorVoice(val id:String,val title:String?,val description:String,val audio:String)
+data class Edition(val language:String,val title:String,val audio:String,val duration:Long,val passages:List<Passage>,val cues:List<Cue>,val narrator:String?=null,val narrations:List<Narration> = emptyList(),
+ val narratorId:String?=null,val narratorDescription:String=""){
  val words get()=passages.flatMap{it.words}
+ val voices get()=listOf(NarratorVoice(narratorId?:"default",narrator,narratorDescription,audio))+
+  narrations.map{NarratorVoice(it.id,it.title,it.description,it.audio)}
+ fun hasVoice(id:String)=id==(narratorId?:"default")||narrations.any{it.id==id}
  fun narration(id:String):Edition {
   val selected=narrations.find{it.id==id}?:return this
   val timings=selected.words.associateBy{it.id}
@@ -47,8 +52,13 @@ data class Book(val id:String,val version:Int,val author:String,val cover:String
      require(n.getString("alignment")=="mfa"&&n.getBoolean("transcriptVerified"))
      Narration(n.getString("id").also{require(it!="default"&&it.matches(Regex("[a-z0-9][a-z0-9_-]{0,95}")))},n.getString("title").also{require(it.isNotBlank())},n.optString("description"),n.getString("audio"),n.getLong("duration"),n.getJSONArray("words").objects().map{w->NarrationWord(w.getString("id"),w.getLong("start"),w.getLong("end"))})
     }?:emptyList()
-    val edition=Edition(lang,e.getString("title"),e.getString("audio"),e.getLong("duration"),passages,cues,e.optString("narrator").takeIf{it.isNotBlank()},narrations)
-    require(narrations.map{it.id}.distinct().size==narrations.size)
+    val narratorId=if(e.has("narratorId"))e.getString("narratorId").also{
+     require(it!="default"&&it.matches(Regex("[a-z0-9][a-z0-9_-]{0,95}")))
+    }else null
+    val edition=Edition(lang,e.getString("title"),e.getString("audio"),e.getLong("duration"),passages,cues,
+     e.optString("narrator").takeIf{it.isNotBlank()},narrations,narratorId,e.optString("narratorDescription"))
+    require(narratorId==null||edition.narrator!=null)
+    require(edition.voices.map{it.id}.distinct().size==narrations.size+1)
     require((listOf(edition.audio)+narrations.map{it.audio}).distinct().size==narrations.size+1)
     for(n in narrations){
      require(n.duration>0&&n.words.map{it.id}==edition.words.map{it.id})

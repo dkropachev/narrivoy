@@ -300,7 +300,13 @@ class MainActivity:ComponentActivity(){
    )
   }
  }
- if(narrationOpen)NarrationPanel(model,state){narrationOpen=false}
+ val voiceBook=state.voiceSetupBook
+ val voiceEdition=voiceBook?.book?.editions?.get(state.settings.language)
+ if(voiceBook!=null&&voiceEdition!=null){
+  NarratorSetup(voiceBook,voiceEdition,model){
+   if(state.opened!=null)model.closeBook() else activity.finish()
+  }
+ }else if(narrationOpen)NarrationPanel(model,state){narrationOpen=false}
  state.lookup?.let{word->ModalBottomSheet(onDismissRequest=model::closeLookup,containerColor=Paper){
   Column(Modifier.padding(24.dp).padding(bottom=32.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
    Text(word.text,fontFamily=FontFamily.Serif,style=MaterialTheme.typography.headlineLarge)

@@ -131,4 +131,11 @@
  <string name="privacy_policy">Política de privacidad</string>
  <string name="google_account_unavailable">Añade una cuenta de Google a este dispositivo para iniciar sesión en Narrivoy.</string>
  <string name="original_narration">Narración original</string>
+ <string name="narrator_voice">Voz</string>
+ <string name="choose_narrator">Elige una voz narradora</string>
+ <string name="use_voice">Usar esta voz</string>
+ <string name="stop_preview">Detener</string>
+ <string name="play_voice_preview">Escuchar a %1$s</string>
+ <string name="stop_voice_preview">Detener la muestra de %1$s</string>
+ <string name="voice_preview_failed">No se pudo reproducir la muestra. Toca Escuchar para volver a intentarlo.</string>
 </resources>

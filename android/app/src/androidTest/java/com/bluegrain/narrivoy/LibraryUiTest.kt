@@ -1,11 +1,15 @@
 package com.bluegrain.narrivoy
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.test.core.app.ActivityScenario
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -18,8 +22,16 @@ class LibraryUiTest {
  @get:Rule val compose=createAndroidComposeRule<MainActivity>()
  private fun model()=ViewModelProvider(compose.activity)[ReaderModel::class.java]
  private fun installed():InstalledBook {
-  compose.waitUntil(30000){model().ui.value.installed.isNotEmpty()}
-  return model().ui.value.installed.first()
+  compose.waitUntil(120000){model().ui.value.installed.isNotEmpty()}
+  return model().ui.value.installed.first().also{
+   compose.runOnIdle{
+    val model=model()
+    model.ui.value.voiceSetupBook?.let{pending->
+     val primary=pending.book.editions.getValue(model.ui.value.settings.language).voices.first()
+     model.selectNarration(pending,primary.id)
+    }
+   }
+  }
  }
  private fun sidePull(left:Boolean=false,y:Float=.5f){
   compose.onNodeWithTag("settings-gesture").performTouchInput{
@@ -138,6 +150,7 @@ class LibraryUiTest {
   val prefs=context.getSharedPreferences("reader",0)
   try{
    val old=JSONObject(File(original.directory,"book.json").readText()).put("id",id).put("version",1)
+   for(language in listOf("es","en","ru"))old.getJSONObject("editions").getJSONObject(language).remove("narratorId")
    val oldEn=old.getJSONObject("editions").getJSONObject("en")
    val times=org.json.JSONArray()
    for(p in oldEn.getJSONArray("passages").objects())for(w in p.getJSONArray("words").objects())times.put(JSONObject().put("id",w.getString("id")).put("start",w.getLong("start")*2).put("end",w.getLong("end")*2))
@@ -171,24 +184,95 @@ class LibraryUiTest {
   }
  }
 
- @Test fun klaraIsTheOnlyRussianNarratorAndPickerIsHidden(){
+ @Test fun namedNarrationsSwitchInPlaceAndRememberTheSelection(){
   val book=installed();val originalSettings=model().ui.value.settings
   val base=book.book.editions.getValue("ru")
-  assertEquals("Клара",base.narrator);assertTrue(base.narrations.isEmpty())
-  compose.runOnUiThread{
-   model().closeBook()
-   compose.activity.getSharedPreferences("reader",0).edit().putString("narration:${book.book.id}:ru","ru-grigory-lively").commit()
-   model().reload();model().settings(originalSettings.copy(language="ru",narration=true));model().open(book)
-   assertEquals("default",model().ui.value.narrationId)
-   assertEquals(base,model().ui.value.edition)
-   assertTrue(model().player.currentMediaItem!!.localConfiguration!!.uri.path!!.endsWith(base.audio))
+  val vivid=base.narrations.first{it.id=="vivid-storyteller"}
+  val grounded=base.narrations.first{it.id=="grounded-storyteller"}
+  val word=base.passages[1].words[10]
+  val preferenceKey="narration:${book.book.id}:ru"
+  val prefs=compose.activity.getSharedPreferences("reader",0)
+  val savedNarrator=prefs.getString(preferenceKey,null)
+  try{
+   compose.runOnUiThread{
+    model().closeBook()
+    prefs.edit().putString(preferenceKey,"ru-grigory-lively").commit()
+    model().settings(originalSettings.copy(language="ru",narration=true));model().open(book)
+    assertEquals("default",model().ui.value.narrationId)
+    model().seek(word.start)
+   }
+   compose.onNodeWithTag("narrator-setup").assertIsDisplayed()
+   compose.onNodeWithTag("narrator-setup-voices").performScrollToKey(vivid.id)
+   compose.onNodeWithTag("setup-voice-${vivid.id}").performClick()
+   compose.onNodeWithTag("confirm-narrator").performClick()
+   compose.onNodeWithTag("settings-gesture").performTouchInput{val start=Offset(width/2f,height-140f);swipe(start,start+Offset(0f,-300f),450)}
+   compose.onNodeWithTag("narrator-picker").assertTextContains(vivid.title)
+   compose.runOnUiThread{
+    assertEquals(vivid.words.first{it.id==word.id}.start,model().ui.value.position)
+    assertFalse(model().player.playWhenReady)
+   }
+   compose.onNodeWithTag("narrator-picker").performClick()
+   val switchVoice=compose.onNodeWithTag("narrator-${grounded.id}").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+   compose.runOnUiThread{model().playPause()}
+   compose.waitUntil(15000){model().ui.value.playing}
+   // Playback moves the playhead continuously, so invoke the menu action without waiting for Compose to idle.
+   InstrumentationRegistry.getInstrumentation().runOnMainSync{
+    assertTrue(switchVoice())
+    assertTrue(model().player.playWhenReady)
+    assertTrue(model().player.currentMediaItem!!.localConfiguration!!.uri.path!!.endsWith(grounded.audio))
+    model().player.pause()
+   }
+   compose.onNodeWithTag("narrator-picker").assertTextContains(grounded.title)
+   compose.runOnUiThread{
+    model().closeBook()
+    model().open(book)
+    assertEquals(grounded.id,model().ui.value.narrationId)
+   }
+  }finally{
+   compose.runOnUiThread{
+    model().closeBook()
+    prefs.edit().putString(preferenceKey,savedNarrator).apply()
+    model().settings(originalSettings)
+   }
   }
-  compose.onNodeWithTag("settings-gesture").performTouchInput{val start=Offset(width/2f,height-140f);swipe(start,start+Offset(0f,-300f),450)}
-  compose.onNodeWithTag("narration-panel").assertIsDisplayed()
-  compose.onNodeWithTag("narrator-picker").assertDoesNotExist()
-  compose.onNodeWithText(compose.activity.getString(R.string.done)).performClick()
-  compose.onNodeWithTag("narration-transport").assertIsDisplayed()
-  compose.runOnUiThread{model().closeBook();model().settings(originalSettings)}
  }
 
+}
+
+@RunWith(AndroidJUnit4::class)
+class NarratorStartupTest {
+ @get:Rule val compose=createEmptyComposeRule()
+
+ @Test fun startupOffersEightVoicesAndRemembersTheConfirmedChoice(){
+  val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("reader",0)
+  val language=prefs.getString("language",null)
+  val key="narration:la-luz-del-faro:en"
+  val previous=prefs.getString(key,null)
+  prefs.edit().putString("language","en").putString(key,"default").commit()
+  try{
+   ActivityScenario.launch(MainActivity::class.java).use{scenario->
+    compose.waitUntil(120000){compose.onAllNodesWithTag("narrator-setup").fetchSemanticsNodes().isNotEmpty()}
+    scenario.onActivity{activity->
+     val model=ViewModelProvider(activity)[ReaderModel::class.java]
+     val edition=model.ui.value.voiceSetupBook!!.book.editions.getValue("en")
+     assertEquals(8,edition.voices.size)
+     assertFalse(edition.hasVoice("default"))
+     assertFalse(model.player.playWhenReady)
+    }
+    compose.onNodeWithTag("confirm-narrator").assertIsNotEnabled()
+    compose.onNodeWithTag("preview-voice-clear-guide").performClick()
+    compose.onNodeWithTag("confirm-narrator").assertIsNotEnabled()
+    compose.onNodeWithTag("setup-voice-clear-guide").performClick()
+    compose.onNodeWithTag("confirm-narrator").performClick()
+    compose.onNodeWithTag("narrator-setup").assertDoesNotExist()
+    assertEquals("clear-guide",prefs.getString(key,null))
+   }
+   ActivityScenario.launch(MainActivity::class.java).use{
+    compose.onNodeWithTag("narrator-setup").assertDoesNotExist()
+    compose.onNodeWithTag("open-bookshop").assertIsDisplayed()
+   }
+  }finally{
+   prefs.edit().putString("language",language).putString(key,previous).commit()
+  }
+ }
 }

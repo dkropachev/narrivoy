@@ -135,4 +135,11 @@
  <string name="privacy_policy">Политика конфиденциальности</string>
  <string name="google_account_unavailable">Добавьте аккаунт Google на это устройство, чтобы войти в Narrivoy.</string>
  <string name="original_narration">Исходная озвучка</string>
+ <string name="narrator_voice">Голос</string>
+ <string name="choose_narrator">Выберите голос рассказчика</string>
+ <string name="use_voice">Выбрать этот голос</string>
+ <string name="stop_preview">Стоп</string>
+ <string name="play_voice_preview">Послушать, как читает %1$s</string>
+ <string name="stop_voice_preview">Остановить чтение: %1$s</string>
+ <string name="voice_preview_failed">Не удалось воспроизвести отрывок. Нажмите «Слушать» ещё раз.</string>
 </resources>
