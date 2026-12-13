@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {readPackage,validateContents} from '../shared/package.js';
 import {languages,sceneState,LookupSession,narrationEdition} from '../shared/book.js';
-const path=process.argv[2]||'artifacts/la-luz-del-faro-v6.bookpack';
+const path=process.argv[2]||'artifacts/narrivoy-fixture-v1.bookpack';
 const files=await readPackage(path),book=validateContents(files);
 const results:any={book:book.id,version:book.version,editions:{},verifiedAt:new Date().toISOString()};
 for(const lang of languages){const base=book.editions[lang];if(!base)continue;

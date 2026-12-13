@@ -83,10 +83,12 @@ def github_environment(repo, environment, branch, variables):
 
 def deploy_variables(account, provider, repository):
     config = manage.CONFIG
-    return {'GCP_PROJECT_ID': config['project'], 'GCP_REGION': config['region'],
+    variables = {'GCP_PROJECT_ID': config['project'], 'GCP_REGION': config['region'],
             'GCP_API_SERVICE': config['service'], 'GCP_SQL_INSTANCE': config['sql_instance'],
             'GCP_PACKAGE_BUCKET': config['bucket'], 'GCP_ARTIFACT_REPOSITORY': repository,
             'GCP_SERVICE_ACCOUNT': account, 'GCP_WORKLOAD_IDENTITY_PROVIDER': provider}
+    variables['GCP_RESOURCE_PREFIX'] = manage.resource_name('api').removesuffix('-api')
+    return variables
 
 
 def setup(repo):
@@ -98,8 +100,8 @@ def setup(repo):
     manage.gc('artifacts', 'repositories', 'add-iam-policy-binding', config['repository'],
               '--location=' + config['region'], '--member=serviceAccount:' + account,
               '--role=roles/artifactregistry.writer', '--format=none')
-    for runtime in ['faro-api', 'faro-jobs']:
-        manage.gc('iam', 'service-accounts', 'add-iam-policy-binding', manage.email(runtime),
+    for runtime in ('api', 'jobs'):
+        manage.gc('iam', 'service-accounts', 'add-iam-policy-binding', manage.email(manage.resource_name(runtime)),
                   '--member=serviceAccount:' + account, '--role=roles/iam.serviceAccountUser', '--format=none')
     github_environment(repo, 'production', 'prod', deploy_variables(account, provider, config['repository']))
     print('Production OIDC is restricted to the repository ID, owner ID, prod ref and deployment workflow.')

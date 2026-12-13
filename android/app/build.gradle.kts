@@ -4,7 +4,7 @@ import java.security.MessageDigest
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 fun setting(name:String)=providers.gradleProperty(name).orElse(providers.environmentVariable(name)).getOrElse("")
 val localBuild=setting("NARRIVOY_LOCAL_BUILD")=="true"
-val bundledBook=rootProject.file("../artifacts/la-luz-del-faro-v6.bookpack")
+val bundledBook=rootProject.file(setting("NARRIVOY_DEMO_BOOKPACK").ifBlank { "../artifacts/narrivoy-fixture-v1.bookpack" })
 fun quoted(s:String)="\""+s.replace("\\","\\\\").replace("\"","\\\"")+"\""
 val uploadSigning = listOf("ANDROID_UPLOAD_KEYSTORE", "ANDROID_UPLOAD_STORE_PASSWORD",
  "ANDROID_UPLOAD_KEY_ALIAS", "ANDROID_UPLOAD_KEY_PASSWORD")
@@ -63,7 +63,7 @@ android {
 val prepareDemoAssets by tasks.registering(Sync::class){
  val pack=bundledBook
  from(pack);into(layout.buildDirectory.dir("generated/demoAssets/bookpacks"))
- doFirst {require(pack.exists()){"Generate and validate the finished bookpack before building the demo"}}
+ doFirst {require(pack.exists()){"Run npm run book:fixture or set NARRIVOY_DEMO_BOOKPACK to a validated bookpack"}}
 }
 tasks.configureEach {
  if(name=="preDemoDebugBuild"||name=="preDemoReleaseBuild")dependsOn(prepareDemoAssets)

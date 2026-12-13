@@ -5,7 +5,7 @@ description: Generate and validate recorded narration for this project's Spanish
 
 Run commands from the repository root. This skill applies only to local generation; backend deployment and reader API changes do not require it.
 
-Use `npm run book:generate -- books/la-luz-del-faro speech` after text generation. Read `generation/narration.ts` for the installed protocol implementation. Translation uses `gpt-6.2-sol`; speech uses the runtime's realtime voice model, independently of translation.
+Use `npm run book:generate -- BOOK_DIR speech` after text generation. Read `generation/narration.ts` for the installed protocol implementation. Translation uses `gpt-6.2-sol`; speech uses the runtime's realtime voice model, independently of translation.
 
 Use warm, clear adult storytelling with natural sentence pauses. Keep Inés consistent (ee-NESS in Spanish). Preserve the approved edition verbatim; do not read headings, directions, IDs or markup. Work one passage at a time to bound regeneration. A passage is the checkpoint and retry unit.
 

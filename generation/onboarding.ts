@@ -4,9 +4,10 @@ import {access, mkdir} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {join, resolve} from 'node:path';
 import {z} from 'zod';
+import {validateBook} from '../shared/book.js';
 import {atomicJson, readJson} from '../shared/io.js';
 import {loadCatalog, type Candidate} from './onboarding-catalog.js';
-import {generatedVoice, prepareFaro, recordClip, type Clip} from './onboarding-media.js';
+import {generatedVoice, prepareBook, recordClip, type Clip} from './onboarding-media.js';
 import {issueKind, revise, type Issue} from './onboarding-revision.js';
 import {CodexClient} from './codex-transport.js';
 
@@ -42,7 +43,7 @@ const command = z.discriminatedUnion('action', [
  z.object({action: z.literal('complete'), complete: z.boolean()}),
 ]);
 
-export async function createOnboarding(options: {root?: string; host?: string; token?: string} = {}) {
+export async function createOnboarding(options: {root?: string; host?: string; token?: string; bookDirectory?: string} = {}) {
  const root = resolve(options.root ?? '.runtime/book-onboarding');
  const host = options.host ?? '127.0.0.1';
  const token = options.token ?? '';
@@ -50,8 +51,7 @@ export async function createOnboarding(options: {root?: string; host?: string; t
   throw new Error('A private network bind requires a strong ONBOARDING_TOKEN.');
  }
  const prefix = token ? '/' + token : '';
- const media = {root, faro: resolve('books/la-luz-del-faro'),
-  ambience: resolve(process.env.ONBOARDING_AMBIENCE ?? '.runtime/book-onboarding/faro-ambience')};
+ const media = {root, ambience: resolve(process.env.ONBOARDING_AMBIENCE ?? join(root, 'ambience'))};
  const catalog = await loadCatalog(resolve('artifacts/book-acquisition'), resolve('generation/onboarding-data'));
  const dataPath = join(root, 'reviews.json');
  const client = new CodexClient();
@@ -60,11 +60,20 @@ export async function createOnboarding(options: {root?: string; host?: string; t
   return {};
  });
  await mkdir(join(root, 'media'), {recursive: true});
- if (!reviews.faro) {
-  reviews.faro = {issues: [], versions: [{number: 1, created: now(), complete: true,
-   summary: 'Imported all six Faro scenes in Spanish, English and Russian with their existing narration.',
-   generator: 'Faro v4', clips: await prepareFaro(media)}]};
-  await atomicJson(dataPath, reviews);
+ if (options.bookDirectory) {
+  const directory = resolve(options.bookDirectory);
+  const book = validateBook(await readJson(join(directory, 'book.json')));
+  if (catalog.some(candidate => candidate.id === book.id)) throw new Error('The prepared book ID already exists in the sourcing catalog.');
+  catalog.unshift({id: book.id, title: book.editions[book.sourceLanguage]!.title, author: book.author,
+   age: '', readers: '', subject: 'Prepared book', editions: Object.values(book.editions).map(edition => ({
+    lang: edition.language, title: edition.title, translator: '', rights: '', url: '',
+   })), prepared: true});
+  if (!reviews[book.id]) {
+   reviews[book.id] = {issues: [], versions: [{number: 1, created: now(), complete: true,
+    summary: 'Imported the prepared book with its existing narration.',
+    generator: 'Book package v' + book.version, clips: await prepareBook(media, directory, book)}]};
+   await atomicJson(dataPath, reviews);
+  }
  }
  let busy: {book: string; label: string} | null = null;
  const app = Fastify({bodyLimit: 80_000});
@@ -210,7 +219,7 @@ export async function createOnboarding(options: {root?: string; host?: string; t
     delete review.narration;
     break;
    case 'import':
-    if (book.id === 'faro') return conflict('Faro already has an imported manuscript.');
+    if (book.prepared) return conflict('This book already has a prepared manuscript.');
     if (activeNarration && operation.lang !== activeNarration.lang) return conflict('This review is already locked to its narration.');
     if (!book.editions.some(edition => edition.lang === operation.lang)) return conflict('Choose a sourced edition.');
     next(review, [...(head?.clips ?? []), {id: randomUUID(), lang: operation.lang,
@@ -232,7 +241,7 @@ export async function createOnboarding(options: {root?: string; host?: string; t
     } finally { busy = null; }
     return detail(book);
    case 'complete':
-    if (!head || head.complete === operation.complete || book.id === 'faro') return conflict('Import sections before changing manuscript coverage.');
+    if (!head || head.complete === operation.complete || book.prepared) return conflict('Import sections before changing manuscript coverage.');
     next(review, head.clips, operation.complete ? 'Marked the imported manuscript complete.' : 'Reopened manuscript intake.', 'Reviewer', operation.complete);
     break;
   }
@@ -251,7 +260,7 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
  const host = process.env.ONBOARDING_HOST ?? '127.0.0.1';
  const token = process.env.ONBOARDING_TOKEN;
- const app = await createOnboarding({host, token, root: process.env.ONBOARDING_DATA_DIR});
+ const app = await createOnboarding({host, token, root: process.env.ONBOARDING_DATA_DIR, bookDirectory: process.env.ONBOARDING_BOOK_DIR});
  const url = await app.listen({host, port: Number(process.env.ONBOARDING_PORT ?? 4318)});
  console.log('Narrivoy review studio ' + url + '/' + (token ? token + '/' : ''));
  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => void app.close());

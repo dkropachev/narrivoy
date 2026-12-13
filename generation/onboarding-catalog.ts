@@ -5,15 +5,7 @@ export type Candidate = {
  id: string; title: string; author: string; age: string; readers: string; subject: string;
  editions: {lang: string; title: string; translator: string; rights: string; url: string}[];
  note?: string;
-};
-
-export const faro: Candidate = {
- id: 'faro', title: 'La luz del faro', author: 'Language from Books', age: '', readers: '', subject: 'Original story',
- editions: [
-  {lang: 'es', title: 'La luz del faro', translator: '', rights: 'Project original', url: ''},
-  {lang: 'en', title: 'The Lighthouse Light', translator: '', rights: 'Project original', url: ''},
-  {lang: 'ru', title: 'Свет маяка', translator: '', rights: 'Project original', url: ''},
- ],
+ prepared?: true;
 };
 
 function csv(input: string) {
@@ -71,9 +63,9 @@ export async function loadCatalog(directory: string, bundled: string): Promise<C
   if (!editions.has(row.Slot)) editions.set(row.Slot, []);
   editions.get(row.Slot)!.push(edition(row.Language, row['Edition title'], row['Rights evidence'], url, row.Translator));
  }
- return [faro, ...books.map(row => ({
+ return books.map(row => ({
   id: row.Slot.toLowerCase(), title: row.Book, author: row.Author, age: row.Age, readers: row.Readers,
   subject: row.Subject, editions: editions.get(row.Slot) ?? [], note: row['Editorial notes'],
   ...replacements[row.Slot],
- }))];
+ }));
 }

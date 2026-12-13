@@ -9,7 +9,7 @@ const formatTime = ms => {
 };
 const trackNames = {mix:'Mix', narration:'Narration', sound:'Sounds'};
 const trackAreas = {mix:'Mix', narration:'Narration', sound:'Sound'};
-let workspace, bookId = 'faro', detail, versionNo, language, clipId, track = 'mix';
+let workspace, bookId, detail, versionNo, language, clipId, track = 'mix';
 let showAll = false, page = 'review', snapshot, running = false, timer, selectionToken = 0;
 let pendingSeek = 0;
 
@@ -90,7 +90,7 @@ function renderReport() {
   ['In review', books.filter(book => ['In review','Fixes requested'].includes(book.status)).length],
   ['Open issues', books.reduce((total, book) => total + book.open, 0)], ['Accepted', books.filter(book => book.status === 'Accepted').length],
  ];
- dom['report-context'].textContent = `${groups.length} sourcing candidates and ${books.length - groups.length} original studio book.`;
+ dom['report-context'].textContent = `${groups.length} sourcing candidates · ${books.length - groups.length} prepared books`;
  dom.totals.replaceChildren(...counts.map(([label, total]) => {
   const item = node('div'); item.append(node('dt', label), node('dd', total)); return item;
  }));
@@ -109,7 +109,7 @@ function renderReport() {
   const title = node('td');
   title.append(button(book.title, () => void openBook(book.id).catch(error => announce(error.message)), 'title-link'));
   row.append(title);
-  [[book.age, book.readers].filter(Boolean).join(' · ') || 'Studio original',
+  [[book.age, book.readers].filter(Boolean).join(' · ') || 'Prepared book',
    [...new Set(book.editions.map(edition => edition.lang.toUpperCase()))].join(' · ') || '—',
    book.status, book.open].forEach(value => row.append(node('td', value)));
   return row;
@@ -130,7 +130,7 @@ function sourceRows(book) {
  return list;
 }
 function renderIntake(book, head, review) {
- dom.intake.hidden = book.id === 'faro';
+ dom.intake.hidden = !!book.prepared;
  if (dom.intake.hidden) return;
  dom.source.replaceChildren(sourceRows(book));
  if (book.note) dom.source.append(node('p', book.note, 'subtle'));
@@ -498,5 +498,7 @@ try {
  catch {
   snapshot = await json('./snapshot.json'); workspace = snapshot.workspace; dom.snapshot.hidden = false;
  }
- await openBook(bookId);
+ const selected = workspace.catalog.find(book => book.status !== 'Sourced') ?? workspace.catalog[0];
+ showAll = selected.status === 'Sourced';
+ await openBook(selected.id);
 } catch (error) { announce(error.message); }

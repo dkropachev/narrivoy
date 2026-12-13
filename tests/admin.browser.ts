@@ -31,7 +31,7 @@ try {
   assert.equal(route.request().headers().authorization,'Bearer test-google-token');
   refreshes++;
   return route.fulfill({json:{source:'production',books:[
-   {id:'la-luz-del-faro',title:'The Light of the Lighthouse',published:true,purchases:18,redemptions:31,creditsSpent:31,revoked:2,reversed:1},
+   {id:'the-morning-train',title:'The Morning Train',published:true,purchases:18,redemptions:31,creditsSpent:31,revoked:2,reversed:1},
    {id:'the-little-red-hen',title:'The Little Red Hen',published:true,purchases:9,redemptions:14,creditsSpent:14,revoked:0,reversed:0},
    {id:'puddle-duck',title:'The Tale of Jemima Puddle-Duck',published:false,purchases:0,redemptions:0,creditsSpent:0,revoked:0,reversed:0},
   ]}});
@@ -43,7 +43,7 @@ try {
  assert.equal(refreshes,0);
  isAdmin=true;
  await page.getByRole('button',{name:'Sign in with Google'}).click();
- await page.getByRole('rowheader',{name:'The Light of the Lighthouse'}).waitFor();
+ await page.getByRole('rowheader',{name:'The Morning Train'}).waitFor();
  assert.equal(await page.locator('#purchases').textContent(),'27');
  await page.getByRole('searchbox',{name:'Find a title'}).fill('Jemima');
  assert.equal(await page.locator('#rows tr').count(),1);

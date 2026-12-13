@@ -1,10 +1,10 @@
 import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {mkdir, mkdtemp, rename, rm} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rename, rm} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
 import {promisify} from 'node:util';
-import {validateBook} from '../shared/book.js';
-import {readJson} from '../shared/io.js';
+import type {Book, Edition} from '../shared/book.js';
+import {hash, readJson} from '../shared/io.js';
 import {renderAmbience, type RenderCue} from './ambience-audio.js';
 import {narrate} from './narration.js';
 
@@ -17,8 +17,12 @@ export type Clip = {
  narration?: string; sound?: string; mix?: string; image?: string; imageAlt?: string;
  voice?: string; durationMs?: number; cues: Cue[];
 };
-export type MediaOptions = {root: string; faro: string; ambience: string};
-type Timeline = {sounds: Record<string, {asset: {path: string}}>; cues: (Cue & {passageId: string})[]};
+export type MediaOptions = {root: string; ambience: string};
+type Timeline = {
+ bookId: string; bookVersion: number; bookTextSha256: string; language: Edition['language'];
+ narration: {id: string; durationMs: number; sha256: string};
+ sounds: Record<string, {asset: {path: string}}>; cues: (Cue & {passageId: string})[];
+};
 
 async function staged<T>(options: MediaOptions, work: (dir: string, prefix: string) => Promise<T>) {
  const root = join(options.root, 'media');
@@ -50,13 +54,21 @@ async function getTimeline(options: MediaOptions): Promise<Timeline | undefined>
  }
 }
 
-export async function prepareFaro(options: MediaOptions): Promise<Clip[]> {
- const book = validateBook(await readJson(join(options.faro, 'book.json')));
+export async function prepareBook(options: MediaOptions, directory: string, book: Book): Promise<Clip[]> {
  const timeline = await getTimeline(options);
- const voices: Record<string, string> = {es: 'Leonardo · existing take', en: 'George · existing take', ru: 'Klara · existing take'};
+ if (timeline) {
+  const edition = book.editions[timeline.language];
+  const text = edition?.passages.map(({id, text}) => ({id, text}));
+  if (!edition || timeline.bookId !== book.id || timeline.bookVersion !== book.version ||
+      timeline.bookTextSha256 !== hash(text) || timeline.narration.id !== 'default' ||
+      timeline.narration.durationMs !== edition.duration ||
+      timeline.narration.sha256 !== hash(await readFile(join(directory, edition.audio)))) {
+   throw new Error('The rendered ambience must match this book’s primary narration.');
+  }
+ }
  return staged(options, async (dir, prefix) => {
   for (const scene of book.scenes) {
-   await ffmpeg('-threads', '1', '-i', join(options.faro, scene.background), '-vf', 'scale=1000:-2',
+   await ffmpeg('-threads', '1', '-i', join(directory, scene.background), '-vf', 'scale=1000:-2',
     '-threads', '1', '-quality', '82', join(dir, scene.id + '.webp'));
   }
   const clips: Clip[] = [];
@@ -68,12 +80,12 @@ export async function prepareFaro(options: MediaOptions): Promise<Clip[]> {
     const end = edition.passages[index + 1]?.words[0].start ?? edition.duration;
     const durationMs = end - start;
     const narration = id + '-voice.mp3';
-    const cues = lang === 'es' ? (timeline?.cues.filter(cue => cue.passageId === passage.id).map(cue => ({
+    const cues = timeline?.language === lang ? timeline.cues.filter(cue => cue.passageId === passage.id).map(cue => ({
      id: cue.id, kind: cue.kind, sound: cue.sound, startMs: cue.startMs - start, endMs: cue.endMs - start,
      gainDb: cue.gainDb, fadeInMs: cue.fadeInMs, fadeOutMs: cue.fadeOutMs,
-    })) ?? []) : [];
-    await ffmpeg('-ss', seconds(start), '-i', join(options.faro, edition.audio), '-t', seconds(durationMs), ...mp3(join(dir, narration)));
-    const clip: Clip = {id, lang, label: scene.title, text: passage.text, voice: voices[lang], durationMs, cues,
+    })) : [];
+    await ffmpeg('-ss', seconds(start), '-i', join(directory, edition.audio), '-t', seconds(durationMs), ...mp3(join(dir, narration)));
+    const clip: Clip = {id, lang, label: scene.title, text: passage.text, voice: edition.narrator ?? 'Existing narration', durationMs, cues,
      image: prefix + '/' + scene.id + '.webp', narration: prefix + '/' + narration};
     if (timeline && cues.length) {
      const sound = id + '-sound.mp3';

@@ -70,8 +70,8 @@ stay separate.
 
 ## Connect the workstation to the hosted back office
 
-Production serves **Back office** from the existing reader at
-`https://faro-api-187757930898.us-east1.run.app/admin/`. Keep the generation
+Production serves **Back office** at `/admin/` on the configured reader
+service’s HTTPS origin. Keep the generation
 runtime, its credentials, and its working directories on the workstation.
 
 1. Create a 64-character hexadecimal worker token and keep the workstation copy
@@ -83,7 +83,7 @@ runtime, its credentials, and its working directories on the workstation.
    the production reader. The existing studio web listener stays on loopback.
    Verify unauthenticated HTTPS requests return 401.
 3. Store the same token in Secret Manager in `narrivoy` and grant the existing
-   `faro-api` runtime identity access to that secret. Update the existing
+   API runtime identity access to that secret. Update the existing
    service template with `NARRIVOY_STUDIO_WORKER_URL` ending in
    `/narrivoy-worker/` and pin `NARRIVOY_STUDIO_WORKER_TOKEN` to a numeric secret
    version. Use `--no-traffic` to stage configuration before promotion.
@@ -99,12 +99,12 @@ to the live reader uses the production publication job.
 
 ## Deploy to production
 
-The production target is the existing `faro-api` Cloud Run service in project
-`narrivoy`, region `us-east1`. It uses the existing `faro-postgres` Cloud SQL
-instance and the `faro-migrate`, `faro-publish`, and `faro-reconcile` Cloud Run
-jobs. The GitHub `production` environment provides the target configuration.
-Use routine releases to update these resources in place. Reserve the one-time
-setup above for initial provisioning.
+The production target is the existing Cloud Run service in project
+`narrivoy`, region `us-east1`. The GitHub `production` environment supplies
+the current service and Cloud SQL instance names. The deployment derives
+migration, publication and reconciliation job names from the service name
+unless `GCP_RESOURCE_PREFIX` is configured. Routine releases update these
+resources in place. The one-time setup above is for initial provisioning.
 
 After release approval, fetch the branches and select the exact commit from
 `main` to promote. Confirm its `Checks` run succeeded and that `prod` can
@@ -163,7 +163,7 @@ Application releases preserve SQL, IAM, secrets, OAuth, service sizing and
 notification configuration. Changes to those resources remain owner-managed.
 After a successful release, use the workflow summary to confirm the serving
 revision and image digest. Confirm the new revision receives 100% of
-`faro-api` traffic in Cloud Run.
+the configured API service’s traffic in Cloud Run.
 
 Pushing source does not publish books to the production catalog. Completed
 packages are published separately through `manage.py publish` after review.

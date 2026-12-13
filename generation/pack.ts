@@ -16,6 +16,12 @@ export async function pack(root:string,out:string){
  return {book,sha256:hash(await readFile(out)),size:(await stat(out)).size};
 }
 if(process.argv[1]&&resolve(process.argv[1])===import.meta.filename){try{
- if(process.argv.includes('--validate')){const p=process.argv.find(x=>x.endsWith('.bookpack'))||'artifacts/la-luz-del-faro-v6.bookpack';const b=validateContents(await readPackage(p));console.log(`Validated ${b.id} v${b.version}`);}
- else{const root=resolve(process.argv[2]||'books/la-luz-del-faro');const b=await readJson(join(root,'book.json'));console.log(await pack(root,resolve(`artifacts/${b.id}-v${b.version}.bookpack`)));}
+ const args=process.argv.slice(2);
+ if(args[0]==='--validate'){
+  if(args.length!==2)throw new Error('Usage: npm run book:validate -- FILE.bookpack');
+  const book=validateContents(await readPackage(args[1]));
+  console.log(`Validated ${book.id} v${book.version}`);
+ } else {
+  if(args.length!==1)throw new Error('Usage: npm run book:pack -- BOOK_DIR');
+  const root=resolve(args[0]);const b=await readJson(join(root,'book.json'));console.log(await pack(root,resolve(`artifacts/${b.id}-v${b.version}.bookpack`)));}
 }catch(e){console.error(String(e));process.exitCode=1;}}

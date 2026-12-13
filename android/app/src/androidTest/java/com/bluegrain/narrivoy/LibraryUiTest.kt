@@ -246,7 +246,7 @@ class NarratorStartupTest {
  @Test fun startupOffersEightVoicesAndRemembersTheConfirmedChoice(){
   val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("reader",0)
   val language=prefs.getString("language",null)
-  val key="narration:la-luz-del-faro:en"
+  val key="narration:narrivoy-fixture:en"
   val previous=prefs.getString(key,null)
   prefs.edit().putString("language","en").putString(key,"default").commit()
   try{

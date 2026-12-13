@@ -4,7 +4,8 @@ import {checkpoint,readJson,hash} from '../shared/io.js';
 import {narrate} from './narration.js';
 import {setTimeout as delay} from 'node:timers/promises';
 /** Record approved, checkpointed passages independently of text generation. */
-const root=resolve(process.argv[2]||'books/la-luz-del-faro'),lang=process.argv[3]||'es';
+if(!process.argv[2])throw new Error('Usage: node --import tsx generation/record.ts BOOK_DIR [es|en|ru]');
+const root=resolve(process.argv[2]),lang=process.argv[3]||'es';
 if(!['es','en','ru'].includes(lang))throw Error('Choose es, en or ru');
 const lock=await open(join(root,`work/record-${lang}.lock`),'wx');
 const controller=new AbortController();process.once('SIGINT',()=>controller.abort());process.once('SIGTERM',()=>controller.abort());

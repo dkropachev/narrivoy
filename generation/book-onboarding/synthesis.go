@@ -154,7 +154,7 @@ func synthWAV(path string, signal []float64) error {
 	if rms < .00001 || !isFinite(peak) {
 		return fmt.Errorf("synthesis is silent or contains invalid samples")
 	}
-	// Faro's procedural assets use RMS normalization with peak headroom.
+	// Normalize RMS while keeping headroom for peaks.
 	gain := min(.15/rms, .85/peak)
 	return atomicFile(path, func(w io.Writer) error {
 		data := make([]byte, 44+2*len(signal))

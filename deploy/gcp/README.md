@@ -8,9 +8,11 @@ the repository root and always select that configured account and project;
 the global gcloud configuration remains unchanged. Keep this file private.
 `NARRIVOY_DEPLOY_CONFIG` can select a different private JSON file.
 
-Use **Narrivoy** as the project display name. Runtime service and job names retain
-the original `faro` prefix for compatibility; these are technical identifiers,
-independent of the app's public name.
+Use **Narrivoy** as the project display name. Set `service` and
+`sql_instance` to the existing resource names when configuring an existing
+deployment. Runtime identities, jobs and the database password secret use
+`resource_prefix` when supplied. Otherwise they use the configured service
+name with its trailing `-api` removed.
 
 ## Current state
 
@@ -74,8 +76,9 @@ with the project owner's account.
 4. For Android sign-in, create the corresponding Android OAuth client in the same project for `com.bluegrain.narrivoy` and the signing certificate SHA-1. Use the web client ID as the Android `GOOGLE_WEB_CLIENT_ID` too. Release signing is separate from the supplied demo certificate.
 5. After deploying, add the API's HTTPS origin to the web client's authorized JavaScript origins for account deletion. Use the Play **app signing** certificate SHA-1 for Android builds delivered by Google Play.
 
-For production, use `https://faro-api-187757930898.us-east1.run.app` as the API
-origin in the Android build and for browser sign-in. The upload certificate
+For production, use the configured Cloud Run service’s HTTPS URL as the API
+origin in the Android build and for browser sign-in. Find it in the Cloud Run
+console or in the output of `python3 deploy/gcp/manage.py status`. The upload certificate
 registered during provisioning covers the APK signed locally. Add the Play
 app-signing SHA-1 to the same project when Play assigns it.
 
@@ -136,7 +139,7 @@ separate Cloud Run job every ten minutes, so correctness does not depend on an
 idle API container's CPU. Database advisory locking prevents overlapping global
 reconciliation jobs. The script also configures an authenticated Pub/Sub push
 subscription for Google Play notifications.
-Give the runtime identities `faro-api` and `faro-jobs` app access in Play
+Give the API and job runtime identities app access in Play
 Console with the order and subscription permissions needed for purchase
 verification and reconciliation. The separate Play management service account
 does not grant these runtime identities access.
@@ -160,7 +163,7 @@ Keep generation and studio databases local. After generating, reviewing and
 validating the desired book, explicitly publish its completed package:
 
 ```sh
-python3 deploy/gcp/manage.py publish artifacts/la-luz-del-faro-v6.bookpack
+python3 deploy/gcp/manage.py publish artifacts/example-book-v1.bookpack
 ```
 
 The command snapshots the package, verifies its contents and narration evidence,
@@ -177,13 +180,13 @@ is referenced by a published book.
 
 ## Play Console and Android
 
-For paid books, grant the attached `faro-api` and `faro-jobs` service accounts
+For paid books, grant the attached API and job service accounts
 appropriate access to this app's purchases in Play Console. Configure the app's
 real-time developer notifications topic as
 `projects/YOUR_PROJECT_ID/topics/play-purchases`. The deployment grants the
 Google Play notification publisher access to that topic. Product IDs, testing
 track, license testers, upload/app signing and live purchase verification remain
-Play Console tasks. The first book's product ID is `book_la_luz_del_faro`.
+Play Console tasks. Use the product ID configured for the published book.
 
 Use **Narrivoy** as the public app name and `branding/narrivoy/icon-512.png` for the Play Store listing icon. The store artwork has no baked-in rounded mask. `icon-1024.png` is prepared for a future App Store listing; there is no iOS target in this workspace. These store listings and the Google OAuth consent screen have not been submitted or configured by this preparation.
 
@@ -207,7 +210,8 @@ npm test
 TEST_DATABASE_URL=postgres://books:books@127.0.0.1:55433/books npm run test:db
 TEST_GCP_ACCOUNT=YOUR_PERSONAL_GOOGLE_ACCOUNT \
   TEST_PACKAGE_BUCKET=YOUR_PRIVATE_PACKAGE_BUCKET npm run test:storage
-npm run book:validate
+npm run book:fixture
+npm run book:validate -- artifacts/narrivoy-fixture-v1.bookpack
 node --import tsx tests/acceptance.ts
 python3 deploy/gcp/manage.py status
 ```
