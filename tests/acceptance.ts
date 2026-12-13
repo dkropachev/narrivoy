@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {readPackage,validateContents} from '../shared/package.js';
 import {languages,sceneState,LookupSession,narrationEdition} from '../shared/book.js';
-const path=process.argv[2]||'artifacts/la-luz-del-faro-v4.bookpack';
+const path=process.argv[2]||'artifacts/la-luz-del-faro-v6.bookpack';
 const files=await readPackage(path),book=validateContents(files);
 const results:any={book:book.id,version:book.version,editions:{},verifiedAt:new Date().toISOString()};
-for(const lang of languages)for(const narrationId of ['default',...(book.editions[lang].narrations||[]).map(n=>n.id)]){const e=narrationEdition(book.editions[lang],narrationId);let checked=0;
+for(const lang of languages)for(const narrationId of [book.editions[lang].narratorId||'default',...(book.editions[lang].narrations||[]).map(n=>n.id)]){const e=narrationEdition(book.editions[lang],narrationId);let checked=0;
  const stateAt=(time:number,reduced=false,passage?:string)=>sceneState(book,lang,time,reduced,passage,narrationId);
  for(const p of e.passages){
   const silent=stateAt(0,true,p.id);assert.equal(silent.sceneId,p.sceneId);

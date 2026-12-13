@@ -14,7 +14,23 @@ import java.io.File
 class OfflineReaderTest{
  @get:Rule val compose=createAndroidComposeRule<MainActivity>()
  private fun model()=ViewModelProvider(compose.activity)[ReaderModel::class.java]
- private fun installed():InstalledBook{compose.waitUntil(30000){model().ui.value.installed.isNotEmpty()};return model().ui.value.installed.first()}
+ private fun installed():InstalledBook{
+  compose.waitUntil(120000){model().ui.value.installed.isNotEmpty()}
+  val model=model()
+  val book=model.ui.value.installed.first()
+  compose.runOnIdle{
+   model.ui.value.voiceSetupBook?.let{pending->
+    val primary=pending.book.editions.getValue(model.ui.value.settings.language).voices.first()
+    model.selectNarration(pending,primary.id)
+   }
+   val prefs=compose.activity.getSharedPreferences("reader",0).edit()
+   for((language,edition) in book.book.editions){
+    prefs.putString("narration:${book.book.id}:$language",edition.voices.first().id)
+   }
+   prefs.apply()
+  }
+  return book
+ }
  @Test fun aWholeEnglishAndRussianPlaybackOffline(){
   val book=installed();val model=model()
   for(lang in listOf("en","ru")){

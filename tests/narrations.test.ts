@@ -31,3 +31,14 @@ test('every alternative requires its audio and matching transcript evidence',()=
  files.set('narration.json',Buffer.from(JSON.stringify(proof)));assert.equal(validateContents(seal(files)).id,'test-book');
  proof.editions.ru.narrations.another.transcript='Wrong words';files.set('narration.json',Buffer.from(JSON.stringify(proof)));assert.throws(()=>validateContents(seal(files)),/Narration evidence/);
 });
+test('an edition can give its primary recording a choice ID distinct from its other voices',()=>{
+ const book=fixture();
+ const edition=book.editions.ru;
+ edition.narrator='Primary voice';
+ edition.narratorId='primary';
+ edition.narrations=[variant(book)];
+ assert.equal(validateBook(book).editions.ru.narratorId,'primary');
+ assert.equal(narrationEdition(edition,'primary'),edition);
+ edition.narratorId='another';
+ assert.throws(()=>validateBook(book),/Duplicate narration/);
+});

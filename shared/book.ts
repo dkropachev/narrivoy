@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const languages = ['es', 'en', 'ru'] as const;
 export const language = z.enum(languages);
 const id = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,95}$/);
+const narratorId = id.refine(value=>value!=='default');
 export const assetPath = z.string().regex(/^[a-zA-Z0-9_/-]+\.(png|jpg|webp|wav|m4a|mp3|json)$/)
   .refine(p => !p.startsWith('/') && !p.split('/').some(s => !s || s === '..' || s === '.'));
 export const wordSchema = z.object({ id, text: z.string().min(1), start: z.number().int().nonnegative(), end: z.number().int().positive(),
@@ -10,10 +11,11 @@ export const wordSchema = z.object({ id, text: z.string().min(1), start: z.numbe
 export const passageSchema = z.object({ id, sceneId: id, title: z.string().min(1), text: z.string().min(1), words: z.array(wordSchema).min(1) });
 export const cueSchema = z.object({ id, sceneId: id, layerId: id, wordId: id,
   action: z.enum(['drift','flicker','sweep','open']), duration: z.number().int().min(100).max(120000), repeat: z.boolean() });
-export const narrationSchema = z.object({id:id.refine(value=>value!=='default'),title:z.string().min(1),description:z.string().optional(),audio:assetPath,
+export const narrationSchema = z.object({id:narratorId,title:z.string().min(1),description:z.string().optional(),audio:assetPath,
   duration:z.number().int().positive(),alignment:z.literal('mfa'),transcriptVerified:z.literal(true),
   words:z.array(z.object({id,start:z.number().int().nonnegative(),end:z.number().int().positive()})).min(1)});
 export const editionSchema = z.object({ language, title: z.string().min(1), audio: assetPath,narrator:z.string().optional(),narrations:z.array(narrationSchema).optional(),
+  narratorId:narratorId.optional(),narratorDescription:z.string().optional(),
   duration: z.number().int().positive(), alignment: z.literal('mfa'), transcriptVerified: z.literal(true),
   passages: z.array(passageSchema).min(6), cues: z.array(cueSchema) });
 export const bookClassificationSchema = z.object({
@@ -46,7 +48,8 @@ export function validateBook(input:unknown):Book {
   for(const scene of b.scenes) unique(scene.layers.map(l=>l.id),'layer');
   for(const lang of languages){
     const e=b.editions[lang]; if(e.language!==lang) throw new Error('Edition language mismatch');
-    unique((e.narrations||[]).map(n=>n.id),'narration');
+    if(e.narratorId&&!e.narrator?.trim())throw new Error('Named primary narration requires a title');
+    unique([e.narratorId||'default',...(e.narrations||[]).map(n=>n.id)],'narration');
     unique([e.audio,...(e.narrations||[]).map(n=>n.audio)],'narration audio');
     const baseWords=e.passages.flatMap(p=>p.words);
     for(const n of e.narrations||[]){

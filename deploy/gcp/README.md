@@ -158,7 +158,7 @@ Keep generation and studio databases local. After generating, reviewing and
 validating the desired book, explicitly publish its completed package:
 
 ```sh
-python3 deploy/gcp/manage.py publish artifacts/la-luz-del-faro-v4.bookpack
+python3 deploy/gcp/manage.py publish artifacts/la-luz-del-faro-v6.bookpack
 ```
 
 The command snapshots the package, verifies its contents and narration evidence,

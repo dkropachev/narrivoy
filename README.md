@@ -221,7 +221,7 @@ JAVA_HOME=/path/to/jdk17 ./gradlew :app:assembleDemoDebug
 # APK: app/build/outputs/apk/demo/debug/app-demo-debug.apk
 ```
 
-The demo build requires the finished `artifacts/la-luz-del-faro-v4.bookpack` and bundles it for offline use. Production contains no bundled book or entitlement bypass:
+The demo build requires the finished `artifacts/la-luz-del-faro-v6.bookpack` and bundles it for offline use. Production contains no bundled book or entitlement bypass:
 
 ```sh
 ./gradlew :app:assembleProductionRelease \
@@ -235,7 +235,7 @@ Tap **Bookshop** at the bottom of Books to browse covers, check prices, and open
 
 Family owners can create a group of up to six accounts and issue single-use invitation codes that expire after seven days. Members share access to all permanently claimed and currently purchased books, while each device retains its own reading progress. Leaving or deleting a family removes shared access at the next successful ownership reconciliation; independently owned books remain available. Pending or revoked purchases are never shared. Apply `server/schema.sql` before running the updated backend. The offline demo exposes the new screens and local preferences/narration controls; purchases and cross-device family sharing require the configured HTTPS backend, Google identity, and Google Play setup described below.
 
-Faro v4 bundles complete ElevenLabs narrations by Leonardo in Spanish, George in English, and Klara in Russian. An edition with multiple complete recordings shows the Narration picker in the bottom panel. Switching narrations keeps the reader on the same word using each recording’s timing.
+Version 6 of the *La luz del faro* bookpack has eight named narrators each in Spanish, English, and Russian. When the app starts with an installed edition that needs a voice choice, it lets you listen to samples and pick a narrator. The app also asks when you open an edition for which you have yet to choose a voice. Open **Voice** in the reader’s bottom panel to switch during playback. The reader keeps your place using each recording’s word timings and remembers your choice for the edition.
 
 Each edition has its own set of persona names in the [persona catalog](books/la-luz-del-faro/audio/samples/personas.json). The Russian edition has approved opening-passage references for Marina, Anton, Mikhail, and Darya. The English and Spanish persona names are reserved for future recordings. The reader offers narrations once a complete recording has been aligned and verified.
 
