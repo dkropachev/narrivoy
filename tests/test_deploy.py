@@ -24,7 +24,7 @@ class ConfigurationTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / 'production.json'
         self.env = {'GCP_PROJECT_ID': 'example-project', 'GCP_REGION': 'us-east1',
-                    'GCP_API_SERVICE': 'faro-api', 'GCP_SQL_INSTANCE': 'faro-postgres',
+                    'GCP_API_SERVICE': 'narrivoy-api', 'GCP_SQL_INSTANCE': 'narrivoy-postgres',
                     'GCP_PACKAGE_BUCKET': 'example-packages', 'GCP_ARTIFACT_REPOSITORY': 'backend',
                     'GCP_SERVICE_ACCOUNT': 'ci@example-project.iam.gserviceaccount.com',
                     'GCP_WORKLOAD_IDENTITY_PROVIDER': 'projects/123456/locations/global/workloadIdentityPools/github/providers/prod',
@@ -37,6 +37,21 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(deploy.CONFIG['account'], self.env['GCP_SERVICE_ACCOUNT'])
         self.assertNotIn('billing_account', deploy.CONFIG)
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+
+    def test_resource_names_default_to_the_configured_service_prefix(self):
+        self.env['GCP_API_SERVICE'] = 'existing-reader-api'
+        with patch.dict(os.environ, self.env, clear=True):
+            writer.main()
+            deploy.configure()
+        self.assertEqual(deploy.resource_name('migrate'), 'existing-reader-migrate')
+        self.assertEqual(deploy.resource_name('db-password'), 'existing-reader-db-password')
+
+    def test_resource_prefix_can_be_configured_separately_from_service(self):
+        self.env['GCP_RESOURCE_PREFIX'] = 'shared-reader'
+        with patch.dict(os.environ, self.env, clear=True):
+            writer.main()
+            deploy.configure()
+        self.assertEqual(deploy.resource_name('publish'), 'shared-reader-publish')
 
     def test_missing_variable_does_not_write_partial_config(self):
         self.env.pop('GCP_SERVICE_ACCOUNT')
@@ -57,7 +72,7 @@ class ReleaseTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.image = Path(self.directory.name) / 'image.json'
         self.config = {'account': 'ci@example.iam.gserviceaccount.com', 'project': 'example-project',
-                       'region': 'us-east1', 'service': 'faro-api', 'sql_instance': 'faro-postgres',
+                       'region': 'us-east1', 'service': 'narrivoy-api', 'sql_instance': 'narrivoy-postgres',
                        'bucket': 'example-packages', 'repository': 'backend', 'android_package': 'com.bluegrain.narrivoy'}
         self.image.write_text(json.dumps({'source_sha256': 'matching-source', 'image':
             'us-east1-docker.pkg.dev/example-project/backend/api@sha256:' + 'a' * 64}))
@@ -102,7 +117,7 @@ class ReleaseTests(unittest.TestCase):
         response = urllib.error.HTTPError('https://sqladmin.googleapis.com/', 400, password, {}, None)
         with patch.object(deploy, 'gc', return_value='test-token'), patch.object(deploy.urllib.request, 'urlopen', side_effect=response):
             with self.assertRaisesRegex(RuntimeError, '^Cloud SQL user creation returned HTTP 400$'):
-                deploy.create_database_user('faro-postgres', password)
+                deploy.create_database_user('narrivoy-postgres', password)
 
     def test_changed_source_rejected_before_migration(self):
         with patch.object(deploy, 'release_preflight', return_value=self.old), patch.object(deploy, 'source_hash', return_value='changed'), patch.object(deploy, 'gc') as gc:
@@ -132,7 +147,7 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'unhealthy'): deploy.release()
             self.assertIn('--to-revisions=previous=100', gc.call_args_list[-1].args)
             jobs = [c.args[3] for c in gc.call_args_list if c.args[:3] == ('run', 'jobs', 'update')]
-            self.assertEqual(jobs, ['faro-migrate'])
+            self.assertEqual(jobs, ['narrivoy-migrate'])
 
     def test_success_updates_jobs_only_after_smoke(self):
         calls = []
@@ -140,10 +155,10 @@ class ReleaseTests(unittest.TestCase):
             deploy.release()
         smoke_index = next(i for i, c in enumerate(calls) if c[0] == 'smoke')
         for command in ['migrate', 'publish', 'reconcile']:
-            job = next(c for c in calls if c[:4] == ('run', 'jobs', 'update', 'faro-' + command))
+            job = next(c for c in calls if c[:4] == ('run', 'jobs', 'update', 'narrivoy-' + command))
             self.assertIn('--command=/usr/local/bin/narrivoy-api', job)
             self.assertIn('--args=' + command, job)
-        for job in ['faro-publish', 'faro-reconcile']:
+        for job in ['narrivoy-publish', 'narrivoy-reconcile']:
             self.assertGreater(next(i for i, c in enumerate(calls) if c[:4] == ('run', 'jobs', 'update', job)), smoke_index)
         self.assertTrue(any('--no-traffic' in c for c in calls))
         self.assertTrue(any('--to-revisions=candidate=100' in c for c in calls))

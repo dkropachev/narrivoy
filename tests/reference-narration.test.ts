@@ -7,23 +7,23 @@ import {atomicJson} from '../shared/io.js';
 import {generateReferencePassage, planReferenceNarration} from '../generation/reference-narration.js';
 import type {SunoCall} from '../generation/suno.js';
 
-const source = '56e81e41-b8e9-4820-b479-c746347e23a9';
-const take = 'd7487748-9c73-4afe-a8b6-e84924f903e1';
+const source = '00000000-0000-4000-8000-000000000011';
+const take = '00000000-0000-4000-8000-000000000012';
 const song = (id: string) => `https://suno.com/song/${id}`;
 
 async function plan(t: TestContext) {
  const book = await mkdtemp(join(tmpdir(), 'narrivoy-reference-test-'));
  t.after(() => rm(book, {recursive: true, force: true}));
- const catalog = join(book, 'personas.json');
+ const catalog = join(book, 'audio/samples/personas.json');
  await atomicJson(catalog, {ru: {darya: {name: 'Дарья', sourceUrl: song(source), backingMusic: false}}});
  await atomicJson(join(book, 'reader-draft.json'), {
   id: 'book', version: 1,
   editions: {
-   en: {passages: [{id: 's1', text: 'Please check the lighthouse.'}]},
-   es: {passages: [{id: 's1', text: 'Comprueba que el faro siga encendido.'}]},
+   en: {passages: [{id: 's1', text: 'Please check the window.'}]},
+   es: {passages: [{id: 's1', text: 'Comprueba que la ventana siga abierta.'}]},
   },
  });
- const settings = {book, catalog, persona: 'darya', referenceLanguage: 'ru'};
+ const settings = {book, persona: 'darya', referenceLanguage: 'ru'};
  return {settings, English: (await planReferenceNarration({...settings, language: 'en'}))[0]};
 }
 
@@ -31,12 +31,12 @@ test('uses the same approved Russian reference with the exact words of each targ
  const {settings, English} = await plan(t);
  const [Spanish] = await planReferenceNarration({...settings, language: 'es'});
  assert.deepEqual(English.request, {
-  id: source, model: 'v6', lyrics: 'Please check the lighthouse.',
+  id: source, model: 'v6', lyrics: 'Please check the window.',
   style: 'Spoken-word narration', controls: {audio_influence: 0.95}, duration: 40,
   title: 'book · en · Дарья · s1', idempotency_key: English.request.idempotency_key,
  });
  assert.equal(Spanish.request.id, source);
- assert.equal(Spanish.request.lyrics, 'Comprueba que el faro siga encendido.');
+ assert.equal(Spanish.request.lyrics, 'Comprueba que la ventana siga abierta.');
  assert.notEqual(English.request.idempotency_key, Spanish.request.idempotency_key);
  const [newAttempt] = await planReferenceNarration({...settings, language: 'en', targetSeconds: 60, audioInfluence: 0.75, attempt: 'longer'});
  assert.equal(newAttempt.request.duration, 60);

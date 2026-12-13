@@ -7,7 +7,6 @@ import {runLocked} from './lock.js';
 import {withSuno, type SunoCall} from './suno.js';
 
 const projectRoot = resolve(import.meta.dirname, '..');
-const defaultCatalog = join(projectRoot, 'books/la-luz-del-faro/audio/samples/personas.json');
 const model = 'v6';
 const style = 'Spoken-word narration';
 const slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
@@ -65,7 +64,7 @@ export async function planReferenceNarration(settings: Settings) {
  const targetSeconds = settings.targetSeconds === undefined ? undefined : z.number().int().min(15).max(360).parse(settings.targetSeconds);
  const audioInfluence = z.number().min(0).max(1).parse(settings.audioInfluence ?? 0.95);
  const catalog = z.partialRecord(language, z.record(slug, z.unknown())).parse(
-  await readJson(resolve(settings.catalog ?? defaultCatalog)),
+  await readJson(resolve(settings.catalog ?? join(bookDirectory, 'audio/samples/personas.json'))),
  );
  const candidate = catalog[referenceLanguage]?.[personaId];
  if (!candidate) throw new Error(`Persona ${personaId} is missing from the ${referenceLanguage} catalog.`);
@@ -153,7 +152,7 @@ const help = `Usage: npm run book:narration -- BOOK --language es|en|ru --person
 
   --reference-language es|en|ru     Language of the approved source audio (default: --language)
   --reference voice-only|quiet-backing  Use a specific saved reference (default: preferred)
-  --catalog PATH                     Use another local persona catalog
+  --catalog PATH                     Local persona catalog (default: BOOK/audio/samples/personas.json)
   --passage ID                       Process one passage (default: all passages)
   --target-seconds N                 Override the estimated clip length (15–360)
   --audio-influence N                Set reference audio strength (default: 0.95)

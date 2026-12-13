@@ -29,6 +29,7 @@ jobs:
       NARRIVOY_DEPLOY_CONFIG: ${{ github.workspace }}/deploy/gcp/ci-local.json
       GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
       GCP_REGION: ${{ vars.GCP_REGION }}
+      GCP_RESOURCE_PREFIX: ${{ vars.GCP_RESOURCE_PREFIX }}
       GCP_API_SERVICE: ${{ vars.GCP_API_SERVICE }}
       GCP_SQL_INSTANCE: ${{ vars.GCP_SQL_INSTANCE }}
       GCP_PACKAGE_BUCKET: ${{ vars.GCP_PACKAGE_BUCKET }}

@@ -5,7 +5,7 @@ description: Prepare or deploy this project's reader API to Google Cloud Run, an
 
 Run commands from the repository root. For routine production releases, follow
 `deploy/gcp/CI-CD.md` and fast-forward `prod` to the approved commit. The
-`Deploy production` GitHub workflow updates the existing `faro-api` service
+`Deploy production` GitHub workflow updates the configured Cloud Run API service
 and its jobs in project `narrivoy`, region `us-east1`. Follow the matching
 workflow run through completion and verify the traffic cutover.
 

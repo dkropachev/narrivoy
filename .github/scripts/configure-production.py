@@ -20,6 +20,8 @@ def main():
               'service': os.environ['GCP_API_SERVICE'], 'sql_instance': os.environ['GCP_SQL_INSTANCE'],
               'bucket': os.environ['GCP_PACKAGE_BUCKET'],
               'repository': os.environ['GCP_ARTIFACT_REPOSITORY'], 'android_package': 'com.bluegrain.narrivoy'}
+    if prefix := os.environ.get('GCP_RESOURCE_PREFIX', '').strip():
+        config['resource_prefix'] = prefix
     path = Path(os.environ['NARRIVOY_DEPLOY_CONFIG'])
     # The file contains identifiers, never a key or a database credential.
     with open(path, 'w', opener=lambda name, flags: os.open(name, flags, 0o600)) as stream:

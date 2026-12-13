@@ -8,7 +8,7 @@ The Narrivoy icon is an open book shaped like a sail, with an amber bookmark sug
 
 The approved masters live in `branding/narrivoy/`. Run `python3 branding/narrivoy/export-assets.py` (requires ffmpeg) to refresh Android launcher/library resources, studio favicon/touch/shortcut icons, store and OAuth artwork, and the downloadable icon kit. Android's launch screen and task switcher use the launcher identity; the library header uses the same mark. The reading surface keeps its focus on the book.
 
-Native Android story reader, Rust reader API, TypeScript book studio, and a reusable Codex generation pipeline. The first original story is **La luz del faro**, in Spanish, English and Russian, across six illustrated scenes. Reading language and explanation language are independent. A single ownership record unlocks every edition.
+Native Android story reader, Rust reader API, TypeScript book studio, and a reusable Codex generation pipeline. Reading language and explanation language are independent. A single ownership record unlocks every edition.
 
 ## Code and skill boundaries
 
@@ -25,15 +25,9 @@ Google Cloud preparation and deployment commands are in [deploy/gcp/README.md](d
 
 GitHub Actions runs type checks, unit/database tests, deployment recovery tests, book validation and an isolated API image build. Pushes to `prod` run those checks, authenticate to Google Cloud through OIDC, build/push an immutable image, migrate, update Cloud Run, and verify the deployed endpoints. Initial infrastructure and Google OAuth setup must be completed first. See [CI/CD setup](deploy/gcp/CI-CD.md). Generation and its credentials remain on the local PC.
 
-## Faro demo
+## Offline demo
 
-Run `npm ci` and `npm run book:pack`, then follow the [Android build instructions](#android) to bundle Faro v4 for offline use. Install the resulting APK with `adb install -r android/app/build/outputs/apk/demo/debug/app-demo-debug.apk`, or transfer it to an Android 8+ device.
-
-The demo is signed with a development certificate. Production Google identity, Play products, service-account and Pub/Sub configuration, public HTTPS hosting and release signing are deployment prerequisites. Live billing still needs verification.
-
-[Original verification report](artifacts/verification/report.json), [Android preview](artifacts/verification/narrivoy/android-library.png), and [studio preview](artifacts/verification/narrivoy/studio-desktop.png).
-
-To publish the finished book in a fresh local studio, seed it, start the backend, open it in the studio and select **Publish**. Generation credentials are required only for generating or replacing content.
+Run `npm ci` and `npm run book:fixture`, then follow the [Android build instructions](#android). The fixture uses synthetic audio tones and exercises all three languages and narrator selection. Set `NARRIVOY_DEMO_BOOKPACK` to the path of your own validated package for a demo with recorded narration. Install the APK with `adb install -r android/app/build/outputs/apk/demo/debug/app-demo-debug.apk`.
 
 ## Run the reader API
 
@@ -65,7 +59,7 @@ node --env-file=generation/.env --import tsx generation/studio-main.ts
 node --env-file=generation/.env --import tsx generation/worker.ts
 ```
 
-Open the [production back office](https://faro-api-187757930898.us-east1.run.app/admin/) and sign in with your Narrivoy Google account. A standalone local studio can be opened at <http://localhost:3000/admin/>. **Book onboarding**, **Books**, and **Book sales** share this back office and sign-in. Mark that account as an administrator in the local database using the command below. The studio checks Codex when you open an editing section. If needed, select **Sign in to Codex**, open the browser sign-in link and enter the device code. ChatGPT device-code sign-in must be enabled for that account. Select a book to preview editions and scenes, inspect jobs, edit translations, generate, or publish. Source import accepts the shape in `books/la-luz-del-faro/source.json`. Translation edits require text, narration and alignment regeneration. Use a new book version for source edits.
+Open `/admin/` on the configured [production API origin](deploy/gcp/README.md#current-state) and sign in with your Narrivoy Google account. A standalone local studio can be opened at <http://localhost:3000/admin/>. **Book onboarding**, **Books**, and **Book sales** share this back office and sign-in. Mark that account as an administrator in the local database using the command below. The studio checks Codex when you open an editing section. If needed, select **Sign in to Codex**, open the browser sign-in link and enter the device code. ChatGPT device-code sign-in must be enabled for that account. Select a book to preview editions and scenes, inspect jobs, edit translations, generate, or publish. Source import accepts the manuscript JSON described in [Generate a book](#generate-a-book). Translation edits require text, narration and alignment regeneration. Use a new book version for source edits.
 
 ## Admin access and book sales
 
@@ -101,21 +95,23 @@ adb install -r app/build/outputs/apk/production/debug/app-production-debug.apk
 register `com.bluegrain.narrivoy.local` and its debug signing certificate as
 an Android OAuth client in the same Google project.
 
-## Generate the book
+## Generate a book
+
+Supply your manuscript in `books/example-book/source.json`. Set `id`, `version`, `title`, `author` and `language`. The format 1 generator expects six Spanish passages. Each passage has `id`, `title`, `text` and one entry in `beats` with `id`, `action`, `layerId` and an exact `phrase` from the passage. Use **Book onboarding** for EPUB or DOCX manuscripts.
 
 Text generation uses **gpt-6.2-sol**, structured output, full-story context, bounded passage chunks and separate draft → validate calls. The transport is adapted from the adjacent translator's App Server adapter; provenance is recorded in `generation/codex-transport.ts`. Tools, network access and delegation are disabled in the inference runtime. API credentials use an isolated translation authentication directory. Speech has its own App Server process and credential; it does not add tools to the translator runtime.
 
-Set `TRANSLATION_API_KEY` and `NARRATION_API_KEY` in the private `generation/.env` environment file. They may use the same project credential; the workers receive separate environment variables. Speech requires API-key authentication in the tested runtime. `NARRATION_VOICE` defaults to `cedar`. `CODEX_BINARY` selects the text executable; `NARRATION_CODEX_BINARY` independently selects speech. This delivery used Codex 0.171 for text and 0.165 for experimental realtime speech. Pin compatible versions when reproducing it. Do not reuse a SQLite state directory across incompatible CLI versions; `CODEX_STATE_DIR` selects translation state.
+Set `TRANSLATION_API_KEY` and `NARRATION_API_KEY` in the private `generation/.env` environment file. They may use the same project credential; the workers receive separate environment variables. Speech requires API-key authentication in the tested runtime. `NARRATION_VOICE` defaults to `cedar`. `CODEX_BINARY` selects the text executable; `NARRATION_CODEX_BINARY` independently selects speech. Pin compatible versions for the text and speech runtimes. Do not reuse a SQLite state directory across incompatible CLI versions; `CODEX_STATE_DIR` selects translation state.
 
 ```sh
-node --env-file=generation/.env --import tsx generation/generate.ts books/la-luz-del-faro text
+node --env-file=generation/.env --import tsx generation/generate.ts books/example-book text
 # Install micromamba separately, then create a local MFA environment:
 micromamba create -y -p "$PWD/.runtime/mfa" -c conda-forge montreal-forced-aligner=3.3.9
 python3 generation/setup-mfa.py
-node --env-file=generation/.env --import tsx generation/generate.ts books/la-luz-del-faro speech
-node --env-file=generation/.env --import tsx generation/generate.ts books/la-luz-del-faro align
-npm run book:pack
-npm run book:validate
+node --env-file=generation/.env --import tsx generation/generate.ts books/example-book speech
+node --env-file=generation/.env --import tsx generation/generate.ts books/example-book align
+npm run book:pack -- books/example-book
+npm run book:validate -- artifacts/example-book-v1.bookpack
 ```
 
 `all` runs text, speech and alignment in order. `generation/record.ts <book-dir> <es|en|ru>` can record already-approved passages independently. The project-local narration skill is [generation/.agents/skills/book-narration/SKILL.md](generation/.agents/skills/book-narration/SKILL.md).
@@ -124,7 +120,7 @@ Speech captures completed PCM audio, checks the returned spoken transcript word 
 
 Checkpoints bind input content, model settings and generation revision; completed matching work is reused. The worker uses database leases and heartbeats. An interrupted job becomes failed and can be retried. Generation uses a Linux kernel lock (`flock`), which releases automatically if its worker dies; the lock file itself can remain on disk. Independent `generation/record.ts` runs use a separate per-language lock: confirm the prior recorder is gone before removing an abandoned `work/record-<language>.lock`. Do not run an independent recorder concurrently with the pipeline speech stage. Changes to approved text invalidate explanations, speech and alignment.
 
-Illustrations live in `books/la-luz-del-faro/assets/`. Their generation prompts and provenance are in `books/la-luz-del-faro/illustrations.json`. Transparent clouds, lamp glow, door and lighthouse beam are stored separately from six backgrounds. Scene coordinates and cues travel inside the package; they can be adjusted in the studio without recompiling Android.
+Keep scene backgrounds, cover artwork and separate animation layers in the book’s `assets/` directory. Scene coordinates and cues travel inside the package and can be adjusted in the studio.
 
 ## Onboard a manuscript locally
 
@@ -172,7 +168,7 @@ python3 -m venv .runtime/book-onboarding/asr
 
 Add `-headless` to SDK setup for native device sign-in. Set
 `BOOK_ONBOARD_SDK_DIR` if using an already prepared SDK directory. An example
-`config.json` at the repository root uses two approved Faro voice references.
+`config.json` at the repository root is shown below. Replace both sample Suno URLs with approved voice references.
 
 ```json
 {
@@ -182,12 +178,12 @@ Add `-headless` to SDK setup for native device sign-in. Set
     {
       "language": "es",
       "persona": "darya",
-      "reference": "https://suno.com/song/56e81e41-b8e9-4820-b479-c746347e23a9"
+      "reference": "https://suno.com/song/00000000-0000-4000-8000-000000000001"
     },
     {
       "language": "ru",
       "persona": "anton",
-      "reference": "https://suno.com/song/d444d9ab-8db0-47b8-9184-3c4ed3beebe5"
+      "reference": "https://suno.com/song/00000000-0000-4000-8000-000000000002"
     }
   ],
   "asrPython": ".runtime/book-onboarding/asr/bin/python",
@@ -244,13 +240,13 @@ Faster Whisper still checks every Suno passage against the full approved script.
 
 ## Generate narration from an approved recording locally
 
-Run `book:narration` after the book's edition text is ready in `reader-draft.json` or `book.json`. It uses your signed-in local [Suno MCP connection](https://help.suno.com/en/articles/14551361) to send the approved audio reference and exact passage text to Suno v6 Cover. The style is `Spoken-word narration`. The reference supplies the delivery, and the script supplies the words.
+Run `book:narration` after the book's edition text is ready in `reader-draft.json` or `book.json`. It reads each book’s persona catalog from `audio/samples/personas.json` (override with `--catalog`) and uses your signed-in local [Suno MCP connection](https://help.suno.com/en/articles/14551361) to send the approved audio reference and exact passage text to Suno v6 Cover. The style is `Spoken-word narration`. The reference supplies the delivery, and the script supplies the words.
 
 ```sh
-# Preview one English passage using Дарья's approved Russian recording.
-npm run book:narration -- books/la-luz-del-faro --language en --reference-language ru --persona darya --passage s1
+# Preview one English passage using an approved Russian recording.
+npm run book:narration -- books/example-book --language en --reference-language ru --persona darya --passage s1
 # Submit that passage to Suno.
-npm run book:narration -- books/la-luz-del-faro --language en --reference-language ru --persona darya --passage s1 --generate
+npm run book:narration -- books/example-book --language en --reference-language ru --persona darya --passage s1 --generate
 ```
 
 Omit `--passage` to process every passage in the selected edition. The default is the persona's preferred recording. Use `--reference quiet-backing` to select a saved reference with music. Each remote submission and take list is recorded under the book's ignored `work/suno-reference/` directory. Rerunning the same command resumes the saved submission. Use `--attempt NAME` for a fresh batch, `--target-seconds N` to give a clipped passage more room, or `--audio-influence N` to adjust the strength of the reference on a scale from 0 to 1. Review the words, ending, and delivery before downloading and aligning a take for the book. This command stages candidates only. Suno hosts the audio, while the command runs locally and writes candidates outside the book package.
@@ -263,7 +259,7 @@ an edition. The cue plan ties each sound to the passage that supports it. A
 different narration can use the same plan with its own word timings.
 
 ```sh
-npm run book:ambience -- books/la-luz-del-faro books/la-luz-del-faro/ambience/es.json
+npm run book:ambience -- books/example-book books/example-book/ambience/es.json
 ```
 
 This prints the timed Spanish cue plan. Once the plan has local sound assets,
@@ -286,7 +282,7 @@ JAVA_HOME=/path/to/jdk17 ./gradlew :app:assembleDemoDebug
 # APK: app/build/outputs/apk/demo/debug/app-demo-debug.apk
 ```
 
-The demo build requires the finished `artifacts/la-luz-del-faro-v6.bookpack` and bundles it for offline use. Production contains no bundled book or entitlement bypass:
+The demo bundles the generated test fixture or the package at `NARRIVOY_DEMO_BOOKPACK` for offline use. The production build uses the configured catalog and entitlement checks.
 
 ```sh
 ./gradlew :app:assembleProductionRelease \
@@ -300,9 +296,7 @@ Tap **Bookshop** at the bottom of Books to browse covers, check prices, and open
 
 Family owners can create a group of up to six accounts and issue single-use invitation codes that expire after seven days. Members share access to all permanently claimed and currently purchased books, while each device retains its own reading progress. Leaving or deleting a family removes shared access at the next successful ownership reconciliation; independently owned books remain available. Pending or revoked purchases are never shared. Apply `server/schema.sql` before running the updated backend. The offline demo exposes the new screens and local preferences/narration controls; purchases and cross-device family sharing require the configured HTTPS backend, Google identity, and Google Play setup described below.
 
-Version 6 of the *La luz del faro* bookpack has eight named narrators each in Spanish, English, and Russian. When the app starts with an installed edition that needs a voice choice, it lets you listen to samples and pick a narrator. The app also asks when you open an edition for which you have yet to choose a voice. Open **Voice** in the reader’s bottom panel to switch during playback. The reader keeps your place using each recording’s word timings and remembers your choice for the edition.
-
-Each edition has its own set of persona names in the [persona catalog](books/la-luz-del-faro/audio/samples/personas.json). The Russian edition has approved opening-passage references for Marina, Anton, Mikhail, and Darya. The English and Spanish persona names are reserved for future recordings. The reader offers narrations once a complete recording has been aligned and verified.
+When the app starts with an installed edition that needs a voice choice, it lets you listen to samples and pick a narrator. The app also asks when you open an edition for which you have yet to choose a voice. Open **Voice** in the reader’s bottom panel to switch during playback. The reader keeps your place using each recording’s word timings and remembers your choice for the edition.
 
 Media3 provides narration playback and audio focus. Tapping a word pauses playback and its scene, and opens the contextual explanation sheet. Dismissal resumes only previously active playback, two seconds before the selected word. Backgrounding always pauses. Position and silent-reading passage are persisted per book and edition; language, speed, narration, auto-scroll and motion settings survive relaunch. Installed books remain available offline using the last reconciled ownership; signing into a different account clears the previous account's cached grants before reconciliation.
 
@@ -376,7 +370,7 @@ FFmpeg for previews and ships with the 140-title sourcing catalog. It uses an
 updated catalog from `artifacts/book-acquisition/` when both sourcing CSVs are
 present. It stores review decisions and versioned media under
 `.runtime/book-onboarding/` and runs independently of the reader server
-and its database. Faro provides the starting review draft.
+and its database. Select a sourced edition to import manuscript sections.
 
 Choose a book and edition. Adding the first issue or selecting **Start review**
 locks that narration for the review. Move between passages and listen to the
@@ -396,13 +390,10 @@ timed sound require fresh word alignment before a replacement recording can
 be previewed with those cues. The **Onboarding report** shows sourcing coverage
 and review progress across the catalog.
 
-To include the separate Spanish sound and mix tracks in the initial Faro draft,
-run these commands before the first launch. The Python script uses NumPy and SciPy.
-
-```sh
-python3 generation/onboarding-data/faro-ambience.py .runtime/book-onboarding/faro-ambience
-npm run book:ambience -- books/la-luz-del-faro .runtime/book-onboarding/faro-ambience/es.json --output .runtime/book-onboarding/faro-ambience/render
-```
+To start with an existing book and its recorded narration, set
+`ONBOARDING_BOOK_DIR` to the local book directory containing `book.json` and its
+assets. For a prepared sound mix, set `ONBOARDING_AMBIENCE` to the
+directory containing the matching `render/` output from `book:ambience`.
 
 The default bind is loopback. For access on a trusted local network, set
 `ONBOARDING_HOST` to this machine's private address and `ONBOARDING_TOKEN` to a

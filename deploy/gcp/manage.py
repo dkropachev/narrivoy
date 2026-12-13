@@ -30,6 +30,7 @@ def configure():
     for key in ['account', 'project', 'region', 'service', 'sql_instance', 'bucket', 'repository', 'android_package']:
         if not isinstance(CONFIG.get(key), str) or not CONFIG[key].strip():
             raise RuntimeError('Missing deployment setting: ' + key)
+    resource_name('api')
     BASE = ['gcloud', '--account=' + CONFIG['account'], '--project=' + CONFIG['project'], '--quiet']
     REGION, PROJECT = CONFIG['region'], CONFIG['project']
     BUCKET = 'gs://' + CONFIG['bucket']
@@ -53,6 +54,14 @@ def ensure_listed(list_args, key, value, create_args):
     # A failed list is an error, never evidence that a resource is absent.
     if not any(item.get(key) == value for item in query(*list_args)):
         gc(*create_args)
+
+
+def resource_name(suffix):
+    # Existing installations can keep the names used by their configured API service.
+    prefix = CONFIG.get('resource_prefix', CONFIG['service'].removesuffix('-api'))
+    if not isinstance(prefix, str) or not re.fullmatch(r'[a-z][a-z0-9-]*[a-z0-9]', prefix):
+        raise RuntimeError('Invalid cloud resource_prefix in deployment configuration')
+    return prefix + '-' + suffix
 
 
 def email(name):
@@ -85,10 +94,10 @@ def prepare():
         gc('storage', 'buckets', 'create', BUCKET, '--location=' + REGION,
            '--uniform-bucket-level-access', '--public-access-prevention')
     gc('storage', 'buckets', 'update', BUCKET, '--versioning', '--public-access-prevention')
-    for name in ['faro-api', 'faro-jobs', 'faro-push', 'faro-scheduler']:
+    for name in [resource_name('api'), resource_name('jobs'), resource_name('push'), resource_name('scheduler')]:
         ensure_listed(['iam', 'service-accounts', 'list'], 'email', email(name),
                       ['iam', 'service-accounts', 'create', name, '--display-name=' + name])
-    for name in ['faro-api', 'faro-jobs']:
+    for name in [resource_name('api'), resource_name('jobs')]:
         gc('projects', 'add-iam-policy-binding', PROJECT, '--member=serviceAccount:' + email(name),
            '--role=roles/cloudsql.client', '--condition=None', '--format=none')
         gc('storage', 'buckets', 'add-iam-policy-binding', BUCKET,
@@ -119,7 +128,7 @@ def image():
     run([engine, 'build', '--platform=linux/amd64', '-t', name, '.'])
     # A throwaway registry auth file avoids changing the user's Docker configuration.
     token = gc('auth', 'print-access-token', capture=True)
-    with tempfile.TemporaryDirectory(prefix='faro-registry-') as directory:
+    with tempfile.TemporaryDirectory(prefix='narrivoy-registry-') as directory:
         auth = Path(directory) / 'auth.json'
         env = dict(os.environ, REGISTRY_AUTH_FILE=str(auth))
         if Path(engine).name == 'podman':
@@ -141,7 +150,7 @@ def image():
 
 
 def password_secret():
-    name = 'faro-db-password'
+    name = resource_name('db-password')
     secret_path = f'projects/{CONFIG["project_number"]}/secrets/{name}'
     secrets = query('secrets', 'list')
     existing = any(s['name'] == secret_path for s in secrets)
@@ -156,7 +165,7 @@ def password_secret():
            data=random_secrets.token_urlsafe(36).encode())
         active = [v for v in query('secrets', 'versions', 'list', name) if v['state'] == 'ENABLED']
     version = str(max(int(v['name'].split('/')[-1]) for v in active))
-    for identity in ['faro-api', 'faro-jobs']:
+    for identity in [resource_name('api'), resource_name('jobs')]:
         gc('secrets', 'add-iam-policy-binding', name, '--member=serviceAccount:' + email(identity),
            '--role=roles/secretmanager.secretAccessor', '--format=none')
     return name, version
@@ -216,17 +225,18 @@ def deploy(client_id):
     connection = f'{PROJECT}:{REGION}:{CONFIG["sql_instance"]}'
     env = f'INSTANCE_CONNECTION_NAME={connection},DB_USER=books,DB_NAME=books,PACKAGE_BUCKET={CONFIG["bucket"]},ANDROID_PACKAGE={CONFIG["android_package"]}'
     secrets_flag = f'DB_PASSWORD={secret_name}:{version}'
-    for name, command in [('faro-migrate', 'migrate'), ('faro-publish', 'publish'), ('faro-reconcile', 'reconcile')]:
+    for command in ('migrate', 'publish', 'reconcile'):
+        name = resource_name(command)
         exists = any(job['metadata']['name'] == name for job in query('run', 'jobs', 'list', '--region=' + REGION))
         gc('run', 'jobs', 'update' if exists else 'create', name, '--region=' + REGION,
-           *job_runtime(pinned, command), '--service-account=' + email('faro-jobs'),
+           *job_runtime(pinned, command), '--service-account=' + email(resource_name('jobs')),
            '--set-env-vars=' + env,
            '--set-secrets=' + secrets_flag, '--set-cloudsql-instances=' + connection,
            '--memory=2Gi' if command == 'publish' else '--memory=512Mi', '--cpu=1',
            '--tasks=1', '--parallelism=1', '--max-retries=1', '--task-timeout=1800s')
-    gc('run', 'jobs', 'execute', 'faro-migrate', '--region=' + REGION, '--wait')
+    gc('run', 'jobs', 'execute', resource_name('migrate'), '--region=' + REGION, '--wait')
     gc('run', 'deploy', CONFIG['service'], '--region=' + REGION, '--image=' + pinned,
-       '--service-account=' + email('faro-api'),
+       '--service-account=' + email(resource_name('api')),
        '--set-env-vars=' + env + ',GOOGLE_CLIENT_ID=' + client_id + ',PRIVACY_CONTACT_EMAIL=' + privacy_contact,
        '--set-secrets=' + secrets_flag, '--set-cloudsql-instances=' + connection,
        '--execution-environment=gen2', '--port=8080', '--cpu=1', '--memory=512Mi',
@@ -234,16 +244,16 @@ def deploy(client_id):
     url = gc('run', 'services', 'describe', CONFIG['service'], '--region=' + REGION,
              '--format=value(status.url)', capture=True)
     gc('run', 'services', 'update', CONFIG['service'], '--region=' + REGION,
-       '--update-env-vars=PUBSUB_AUDIENCE=' + url + '/play/notifications,PUBSUB_SERVICE_EMAIL=' + email('faro-push'))
+       '--update-env-vars=PUBSUB_AUDIENCE=' + url + '/play/notifications,PUBSUB_SERVICE_EMAIL=' + email(resource_name('push')))
     # A separate job runs reconciliation even while the API scales to zero.
-    gc('run', 'jobs', 'add-iam-policy-binding', 'faro-reconcile', '--region=' + REGION,
-       '--member=serviceAccount:' + email('faro-scheduler'), '--role=roles/run.invoker', '--format=none')
-    schedule = 'faro-reconcile'
+    gc('run', 'jobs', 'add-iam-policy-binding', resource_name('reconcile'), '--region=' + REGION,
+       '--member=serviceAccount:' + email(resource_name('scheduler')), '--role=roles/run.invoker', '--format=none')
+    schedule = resource_name('reconcile')
     exists = any(job['name'].split('/')[-1] == schedule for job in query('scheduler', 'jobs', 'list', '--location=' + REGION))
     gc('scheduler', 'jobs', 'update' if exists else 'create', 'http', schedule, '--location=' + REGION,
        '--schedule=*/10 * * * *', '--time-zone=Etc/UTC', '--http-method=POST',
-       f'--uri=https://run.googleapis.com/v2/projects/{PROJECT}/locations/{REGION}/jobs/faro-reconcile:run',
-       '--oauth-service-account-email=' + email('faro-scheduler'),
+       f'--uri=https://run.googleapis.com/v2/projects/{PROJECT}/locations/{REGION}/jobs/{schedule}:run',
+       '--oauth-service-account-email=' + email(resource_name('scheduler')),
        '--oauth-token-scope=https://www.googleapis.com/auth/cloud-platform')
     topic = 'play-purchases'
     ensure_listed(['pubsub', 'topics', 'list'], 'name', f'projects/{PROJECT}/topics/{topic}',
@@ -252,14 +262,14 @@ def deploy(client_id):
        '--member=serviceAccount:google-play-developer-notifications@system.gserviceaccount.com',
        '--role=roles/pubsub.publisher', '--format=none')
     gc('beta', 'services', 'identity', 'create', '--service=pubsub.googleapis.com', '--format=none')
-    gc('iam', 'service-accounts', 'add-iam-policy-binding', email('faro-push'),
+    gc('iam', 'service-accounts', 'add-iam-policy-binding', email(resource_name('push')),
        f'--member=serviceAccount:service-{CONFIG["project_number"]}@gcp-sa-pubsub.iam.gserviceaccount.com',
        '--role=roles/iam.serviceAccountTokenCreator', '--format=none')
     subscription = 'play-purchases-api'
     exists = any(s['name'].split('/')[-1] == subscription for s in query('pubsub', 'subscriptions', 'list'))
     gc('pubsub', 'subscriptions', 'update' if exists else 'create', subscription,
        *([] if exists else ['--topic=' + topic]), '--push-endpoint=' + url + '/play/notifications',
-       '--push-auth-service-account=' + email('faro-push'), '--push-auth-token-audience=' + url + '/play/notifications')
+       '--push-auth-service-account=' + email(resource_name('push')), '--push-auth-token-audience=' + url + '/play/notifications')
     print('Deployed API:', url)
     print('Configure the OAuth Android client and Play Console before testing purchases.')
 
@@ -271,7 +281,7 @@ def valid_privacy_contact(contact):
 def release_preflight():
     try:
         service = query('run', 'services', 'describe', CONFIG['service'], '--region=' + REGION)
-        for job in ['faro-migrate', 'faro-publish', 'faro-reconcile']:
+        for job in [resource_name(command) for command in ('migrate', 'publish', 'reconcile')]:
             query('run', 'jobs', 'describe', job, '--region=' + REGION)
     except subprocess.CalledProcessError as error:
         raise RuntimeError('Production infrastructure is unavailable. Finish Google OAuth setup and run the initial manage.py deploy with the project owner before automated releases.') from error
@@ -335,8 +345,8 @@ def release():
         raise RuntimeError('Production has no serving revision to retain for recovery')
     # Move only the migration job before migration succeeds. Other jobs keep the
     # old image until the service passes its release checks.
-    gc('run', 'jobs', 'update', 'faro-migrate', '--region=' + REGION, *job_runtime(pinned, 'migrate'))
-    gc('run', 'jobs', 'execute', 'faro-migrate', '--region=' + REGION, '--wait')
+    gc('run', 'jobs', 'update', resource_name('migrate'), '--region=' + REGION, *job_runtime(pinned, 'migrate'))
+    gc('run', 'jobs', 'execute', resource_name('migrate'), '--region=' + REGION, '--wait')
     gc('run', 'services', 'update', CONFIG['service'], '--region=' + REGION,
        '--image=' + pinned, '--no-traffic')
     updated = query('run', 'services', 'describe', CONFIG['service'], '--region=' + REGION)
@@ -357,7 +367,7 @@ def release():
            '--to-revisions=' + previous)
         raise
     for command in ['publish', 'reconcile']:
-        gc('run', 'jobs', 'update', 'faro-' + command, '--region=' + REGION, *job_runtime(pinned, command))
+        gc('run', 'jobs', 'update', resource_name(command), '--region=' + REGION, *job_runtime(pinned, command))
     print('Released API:', url)
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
@@ -389,7 +399,7 @@ def upload_immutable(path, object_name, content_type, checksum):
 def publish(path, upload_only=False):
     path = Path(path).resolve()
     # Snapshot the package so validation and upload consume exactly the same bytes.
-    with tempfile.TemporaryDirectory(prefix='faro-publication-') as directory:
+    with tempfile.TemporaryDirectory(prefix='narrivoy-publication-') as directory:
         snapshot = Path(directory) / 'book.bookpack'
         shutil.copyfile(path, snapshot)
         output = run(['cargo', 'run', '--locked', '--quiet', '--', 'inspect-package', str(snapshot)], capture=True)
@@ -401,7 +411,7 @@ def publish(path, upload_only=False):
         manifest.write_text(json.dumps(publication) + '\n')
         upload_immutable(manifest, manifest_object, 'application/json', hashlib.sha256(manifest.read_bytes()).hexdigest())
     if not upload_only:
-        gc('run', 'jobs', 'execute', 'faro-publish', '--region=' + REGION,
+        gc('run', 'jobs', 'execute', resource_name('publish'), '--region=' + REGION,
            '--update-env-vars=BOOK_MANIFEST=' + manifest_object, '--wait')
     print('Validated publication manifest:', manifest_object)
     if upload_only:
