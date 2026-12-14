@@ -211,7 +211,9 @@ voice through Google Chrome. Omit the Suno references for those narration
 pairs. Each take is independently transcribed and timed against the whole
 approved passage. Set `animatedScenes` to `true` to include reviewed motion
 briefs and per-language shot timings keyed to the verified narration in the
-bundle. This mode requires a source-language narrator.
+bundle. Illustrations are complete still references. The motion briefs describe
+alternate poses, crops, and layered action. This mode requires a source-language
+narrator.
 
 ```sh
 npm run book:onboard -- run manuscript.epub --config config.json
