@@ -227,7 +227,7 @@ async fn reader_serves_one_backoffice_and_requires_identity() {
             .unwrap()
             .contains("frame-ancestors 'none'")
     );
-    let html = to_bytes(html.into_body(), 16384).await.unwrap();
+    let html = to_bytes(html.into_body(), 32 * 1024).await.unwrap();
     assert!(
         std::str::from_utf8(&html)
             .unwrap()
