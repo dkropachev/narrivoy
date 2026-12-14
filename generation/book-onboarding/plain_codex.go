@@ -98,8 +98,11 @@ type plainSession struct {
 }
 
 func startPlainCodex(ctx context.Context, project, model, guidance string, images bool) (*plainSession, error) {
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
-	defer cancel()
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 45*time.Second)
+		defer cancel()
+	}
 	cmd := exec.Command("codex", "app-server", "--listen", "stdio://",
 		"-c", "mcp_servers={}", "-c", "web_search=\"disabled\"")
 	cmd.Dir = project

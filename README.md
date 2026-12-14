@@ -223,12 +223,56 @@ request and provider records before attempting another submission. A PDF page
 with images but no selectable text requires inspection and may need OCR before
 the workflow can proceed.
 
+Production plans receive an initial review and up to eight fix rounds. Approved
+stories can generate media while plans for later stories are reviewed in manuscript
+order. The run manifest keeps book rules from reviewers and passes them to later
+plan authors, fixers, and reviewers. Each section uses a fresh agent for each role
+with a six-minute limit for startup and work. Resume retries a timed-out checkpoint
+in the same round.
+
 `RUN_DIR/bundle/index.json` lists the available stories and any incomplete
 story IDs. Paths in the index and cue timelines are relative to `bundle/`. The
 bundle includes extracted source and provenance, approved metadata, PNGs,
 and, for each narration pair, the full narration, sound, and music WAVs plus
 the approved passage text and timing evidence. Verify the offline workflow
 with `go -C generation/book-onboarding test -race ./...`.
+
+### Back up and restore an onboarding run
+
+Use restic 0.18 or later with a private off-machine repository and a recovery
+password stored separately from the workstation. Set `RESTIC_REPOSITORY` and
+`RESTIC_PASSWORD_FILE` in the backup environment. For a Google Cloud Storage
+repository, set `GOOGLE_PROJECT_ID` and authenticate with application default
+credentials or set `BOOK_ONBOARD_BACKUP_GCLOUD_ACCOUNT` to the configured gcloud
+account. Run `init` once for a new repository.
+
+```sh
+python3 generation/book-onboarding/backup.py init
+python3 generation/book-onboarding/backup.py backup
+python3 generation/book-onboarding/backup.py snapshots RUN_ID
+python3 generation/book-onboarding/backup.py --runs-dir /path/to/recovered-runs restore RUN_ID SNAPSHOT_ID
+```
+
+The backup command uses `BOOK_ONBOARD_RUNS_DIR` or the default onboarding runs
+directory. It snapshots manuscripts, checkpoints, book rules, provider receipts
+and media together. It skips active runs and retries them on the next scheduled
+pass. Resume is available after a snapshot releases the run locks. Restic
+retains changed snapshots until they are explicitly forgotten.
+
+The included systemd user timer runs every 30 minutes. Install the script in
+`~/.local/lib/narrivoy/onboarding-backup.py`, set the backup environment and
+`BOOK_ONBOARD_RUNS_DIR` in `~/.config/narrivoy/onboarding-backup.env`, and install
+the units from `generation/book-onboarding/systemd/` in `~/.config/systemd/user/`.
+Use `systemctl --user enable --now narrivoy-onboarding-backup.timer` to schedule
+it and `systemctl --user start narrivoy-onboarding-backup.service` for an immediate
+snapshot. Check recent passes with `journalctl --user -u narrivoy-onboarding-backup.service`.
+
+Use `latest` or omit the snapshot ID to restore the most recent version for a run.
+Restore verifies the files and refuses to replace an existing run. To resume on a
+replacement workstation, restore into the directory the studio uses for runs,
+restore the configured local ASR tools and provider access, and select
+**Resume run**. The backup covers onboarding runs. The reader catalog, published
+packages and tool credentials have their own storage and recovery procedures.
 
 ### Use the regular signed-in Codex profile
 

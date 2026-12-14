@@ -12,10 +12,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 type artifact struct {
@@ -41,6 +44,11 @@ type stage struct {
 	Updated          time.Time         `json:"updatedAt"`
 }
 
+type bookRule struct {
+	Rule       string `json:"rule"`
+	Checkpoint string `json:"checkpoint"`
+}
+
 type manifest struct {
 	CodexTransport string           `json:"codexTransport,omitempty"`
 	RunID          string           `json:"runId"`
@@ -49,6 +57,7 @@ type manifest struct {
 	SourceName     string           `json:"sourceName"`
 	Source         artifact         `json:"manuscript"`
 	Refs           []artifact       `json:"references,omitempty"`
+	BookRules      []bookRule       `json:"bookRules,omitempty"`
 	Stages         map[string]stage `json:"stages"`
 }
 
@@ -63,6 +72,7 @@ type stepResult[T any] struct {
 	Paths            []string
 	ProviderIDs      []string
 	Findings         []string
+	BookRules        []string
 	Approval         *downloadApproval
 	PendingDownloads []string
 }
@@ -134,13 +144,58 @@ func (s *runState) valid(file artifact) bool {
 	return err == nil && actual.SHA256 == file.SHA256
 }
 
-func (s *runState) update(name string, record stage) error {
+func (s *runState) bookRules() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rules := make([]string, 0, len(s.data.BookRules))
+	for _, entry := range s.data.BookRules {
+		rules = append(rules, entry.Rule)
+	}
+	return rules
+}
+
+var sentenceBreak = regexp.MustCompile(`[.!?]+["'”’)\]]* |[。！？]`)
+
+func acceptBookRules(rules []bookRule, checkpoint string, proposed []string) []bookRule {
+	accepted := 0
+	for _, text := range proposed {
+		rule := strings.Join(strings.Fields(text), " ")
+		sentence := strings.TrimRight(rule, ".!。！\"'”’")
+		if utf8.RuneCountInString(rule) > 160 || !strings.ContainsFunc(sentence, unicode.IsLetter) ||
+			strings.HasSuffix(sentence, "?") || sentenceBreak.MatchString(sentence) {
+			continue
+		}
+		duplicate := false
+		for _, existing := range rules {
+			if strings.EqualFold(existing.Rule, rule) {
+				duplicate = true
+				break
+			}
+		}
+		if duplicate {
+			continue
+		}
+		rules = append(rules, bookRule{Rule: rule, Checkpoint: checkpoint})
+		accepted++
+		if accepted == 3 {
+			break
+		}
+	}
+	return rules
+}
+
+func (s *runState) update(name string, record stage, proposedRules ...string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	record.Updated = time.Now().UTC()
 	previous, exists := s.data.Stages[name]
+	previousRules := s.data.BookRules
 	s.data.Stages[name] = record
+	if record.Status == "complete" && len(proposedRules) > 0 {
+		s.data.BookRules = acceptBookRules(previousRules, name, proposedRules)
+	}
 	if err := writeJSON(filepath.Join(s.root, "manifest.json"), s.data); err != nil {
+		s.data.BookRules = previousRules
 		if exists {
 			s.data.Stages[name] = previous
 		} else {
@@ -213,7 +268,7 @@ func checkpoint[T any](ctx context.Context, s *runState, name string, input any,
 			record.Status = "interrupted"
 		}
 	}
-	return result.Value, errors.Join(err, s.update(name, record))
+	return result.Value, errors.Join(err, s.update(name, record, result.BookRules...))
 }
 
 func lockRun(dir string) (func(), error) {

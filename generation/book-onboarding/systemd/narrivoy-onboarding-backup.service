@@ -1,0 +1,8 @@
+[Unit]
+Description=Back up Narrivoy onboarding runs to the private restic repository
+
+[Service]
+Type=oneshot
+UMask=0077
+EnvironmentFile=%h/.config/narrivoy/onboarding-backup.env
+ExecStart=/usr/bin/python3 %h/.local/lib/narrivoy/onboarding-backup.py backup
