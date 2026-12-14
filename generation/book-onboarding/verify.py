@@ -15,7 +15,10 @@ from num2words import num2words
 
 
 WORD = re.compile(r"\d+(?:[.,]\d+)?|[^\W\d_]+(?:['’][^\W\d_]+)*")
-ENGLISH_OPEN_COMPOUNDS = re.compile(r"\b(house\s+work|near\s+by)\b", re.IGNORECASE)
+OPEN_COMPOUNDS = {
+    "en": re.compile(r"\b(house\s+work|near\s+by|bed\s+room)\b", re.IGNORECASE),
+    "ru": re.compile(r"\bв\s+припрыжку\b", re.IGNORECASE),
+}
 # The Scottish National Dictionary records hi-spy and high-spy as the same game.
 HIGH_SPY = re.compile(r"\bhigh(?=[\s-]+spy\b)", re.IGNORECASE)
 UNSEGMENTED = {"ja", "km", "lo", "my", "th", "yue", "zh"}
@@ -37,10 +40,11 @@ def say_number(value, language):
 
 
 def words(text, language):
+    compound = OPEN_COMPOUNDS.get(language)
+    if compound:
+        # Open and closed spellings of these words share the same sounds.
+        text = compound.sub(lambda match: letters(match[0]), text)
     if language == "en":
-        # Earlier English editions separate this compound. Whisper commonly
-        # transcribes its modern spelling, with identical spoken sounds.
-        text = ENGLISH_OPEN_COMPOUNDS.sub(lambda match: letters(match[0]), text)
         text = HIGH_SPY.sub("hi", text)
     for match in WORD.finditer(text):
         word = match.group()
