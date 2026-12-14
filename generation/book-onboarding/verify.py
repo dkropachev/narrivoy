@@ -16,6 +16,8 @@ from num2words import num2words
 
 WORD = re.compile(r"\d+(?:[.,]\d+)?|[^\W\d_]+(?:['’][^\W\d_]+)*")
 ENGLISH_OPEN_COMPOUNDS = re.compile(r"\b(house\s+work|near\s+by)\b", re.IGNORECASE)
+# The Scottish National Dictionary records hi-spy and high-spy as the same game.
+HIGH_SPY = re.compile(r"\bhigh(?=[\s-]+spy\b)", re.IGNORECASE)
 UNSEGMENTED = {"ja", "km", "lo", "my", "th", "yue", "zh"}
 ASR_RATE = 16000
 
@@ -39,6 +41,7 @@ def words(text, language):
         # Earlier English editions separate this compound. Whisper commonly
         # transcribes its modern spelling, with identical spoken sounds.
         text = ENGLISH_OPEN_COMPOUNDS.sub(lambda match: letters(match[0]), text)
+        text = HIGH_SPY.sub("hi", text)
     for match in WORD.finditer(text):
         word = match.group()
         spoken = say_number(word, language) if word[0].isdecimal() else word
@@ -67,6 +70,16 @@ def normalized(text, language):
             for index, char in enumerate(value, match.start()):
                 for item in letters(char):
                     yield item, offsets[index], offsets[index + 1]
+
+
+def game_spelling(text, points, language):
+    """Use the same letters for the attested spellings, preserving their full range."""
+    if language == "en":
+        for match in reversed(list(HIGH_SPY.finditer(text))):
+            first = sum(1 for _ in normalized(text[:match.start()], language))
+            if "".join(point[0] for point in points[first:first + 4]) == "high":
+                points[first + 1:first + 4] = [("i", points[first + 1][1], points[first + 3][2])]
+    return points
 
 
 def silent_span(segment, audio):
@@ -105,7 +118,8 @@ def recognize(model, mono, audio, language, use_vad):
             for i, (char, _, _) in enumerate(chars):
                 spoken.append((char, start + (end - start) * i // len(chars),
                                 start + (end - start) * (i + 1) // len(chars)))
-    return "".join(transcript), spoken, ignored
+    text = "".join(transcript)
+    return text, game_spelling(text, spoken, language), ignored
 
 
 def decode_pcm(source, channels):
@@ -121,7 +135,7 @@ def verify(request, source, audio):
     model = WhisperModel(request["asrModel"], device="cpu", compute_type="int8")
     mono = decode_pcm(source, 1)
     samples = decode_pcm(source, 2).reshape(-1, 2)
-    expected = list(normalized(request["script"], language))
+    expected = game_spelling(request["script"], list(normalized(request["script"], language)), language)
     expected_text = "".join(item[0] for item in expected)
     expected_words = list(words(request["script"], language))
     inconclusive = []
