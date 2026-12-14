@@ -27,6 +27,7 @@ type PassageRequest = {
  submissionScope: string;
  asrPython: string;
  asrModel: string;
+ spokenContext?: {script:string; audio:string; sha256:string; startMs:number} | null;
 };
 
 const downloadResult = z.object({
@@ -143,6 +144,7 @@ export async function downloadSunoTake(call: SunoCall, id: string, out: string, 
 type Verification = {
  accepted: boolean; findings: string[]; durationMs?: number; timings?: unknown[];
  inputSha256?: string; audioSha256?: string; verifierSha256?: string; fallbackModel?: string;
+ contextSha256?: string;
 };
 
 async function verifyTake(input: PassageRequest, file: string, original: string, wav: string, report: string,
@@ -150,14 +152,16 @@ async function verifyTake(input: PassageRequest, file: string, original: string,
  const previous = await optional(report) as Verification | undefined;
  const inputSha256 = await sha256(original);
  const fallbackModel = process.env.BOOK_ONBOARD_ASR_FALLBACK_MODEL || undefined;
+ const contextSha256 = input.spokenContext ? hash(input.spokenContext) : undefined;
  if (inputSha256 && previous?.inputSha256 === inputSha256 && previous.verifierSha256 === verifierSha256 &&
-     previous.fallbackModel === fallbackModel &&
+     previous.fallbackModel === fallbackModel && previous.contextSha256 === contextSha256 &&
      (!previous.accepted || previous.audioSha256 && previous.audioSha256 === await sha256(wav))) return previous;
  await exec(input.asrPython, [verifyPath, file, original, wav, report], {signal, maxBuffer: 1024 * 1024});
  const result = await readJson(report) as Verification;
  result.inputSha256 = inputSha256;
  result.verifierSha256 = verifierSha256;
  result.fallbackModel = fallbackModel;
+ result.contextSha256 = contextSha256;
  if (result.accepted) result.audioSha256 = await sha256(wav);
  await atomicJson(report, result);
  return result;
@@ -218,7 +222,8 @@ async function recordFragmentedSubscriptionPassage(input: PassageRequest, fragme
  const received: string[] = [];
  for (const [i, script] of fragments.entries()) {
   const folder = join(directory, `fragment-${i + 1}-${hash({script, language: input.language})}`);
-  received.push(await recordVerifiedFragment({...input, script}, folder, verifyPath, verifierSha256));
+  received.push(await recordVerifiedFragment({...input, script, spokenContext: i === 0 ? input.spokenContext : undefined},
+   folder, verifyPath, verifierSha256));
  }
  const list = join(directory, 'fragments.txt');
  const assembled = join(directory, 'assembled.wav');

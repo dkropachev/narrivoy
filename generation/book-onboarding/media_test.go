@@ -190,6 +190,24 @@ func TestResumeRejectedSoundCues(t *testing.T) {
 	}
 }
 
+func TestPriorSpeechUsesTheVerifiedEndOfThePreviousPassage(t *testing.T) {
+	f, _, _, _ := setupFixture(t, "The cat paused.")
+	const script = "Se miraron. Luego estallaron en"
+	const audio = "previous.wav"
+	if err := os.WriteFile(filepath.Join(f.state.root, audio), []byte("recording"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	previous := take{Audio: audio, Timings: []speechTiming{
+		{span{0, 1}, 100, 125},
+		{span{strings.Index(script, "Luego"), strings.Index(script, "Luego") + 1}, 920, 950},
+	}}
+	result, err := priorSpeech(f.state, script, previous)
+	if err != nil || result == nil || result.Script != "Luego estallaron en" || result.StartMs != 780 ||
+		result.Audio != filepath.Join(f.state.root, audio) || result.SHA256 != digest([]byte("recording")) {
+		t.Fatalf("spoken context = %+v, error = %v", result, err)
+	}
+}
+
 func TestResumeNarrationRetainsPassagesAfterRejection(t *testing.T) {
 	f, _, editor, media := setupFixture(t, "The cat paused. The bell rang.")
 	story := storyPlan{ID: "story-001", Title: "The cat"}
