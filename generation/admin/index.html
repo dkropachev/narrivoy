@@ -33,6 +33,34 @@
   <section class="onboarding" id="onboarding-view" aria-labelledby="onboarding-title" hidden>
    <h1 id="onboarding-title">Book onboarding</h1>
    <p id="onboarding-status" class="view-status" role="status"></p>
+   <section id="onboarding-submissions" aria-labelledby="submissions-title" hidden>
+    <h2 id="submissions-title">Submitted books</h2>
+    <p id="submissions-status" role="status"></p>
+    <div class="submission-filters">
+     <label>Age range <select id="submissions-age"><option value="">All ages</option></select></label>
+     <label>Pipeline stage <select id="submissions-stage"><option value="">All stages</option></select></label>
+     <label>Find a title or author <input id="submissions-search" type="search"></label>
+    </div>
+    <details>
+     <summary>Catalog statistics</summary>
+     <div class="submission-table">
+      <table>
+       <caption>Titles by age, stage, and intended readers</caption>
+       <thead><tr><th scope="col">Age</th><th scope="col">Stage</th><th scope="col">Boys / men</th><th scope="col">Girls / women</th><th scope="col">Other</th><th scope="col">Total</th></tr></thead>
+       <tbody id="submissions-breakdown"></tbody>
+       <tfoot><tr id="submissions-totals"><th scope="row" colspan="2">Total</th><td>0</td><td>0</td><td>0</td><td>0</td></tr></tfoot>
+      </table>
+     </div>
+    </details>
+    <label>Submitted book <select id="submission-book" size="6" aria-describedby="submissions-status"></select></label>
+    <div id="submission-detail" hidden>
+     <p id="submission-summary"></p>
+     <p id="submission-stage"></p>
+     <p id="submission-note"></p>
+     <ul id="submission-sources"></ul>
+     <button type="button" id="submission-open">Prepare manuscript upload</button>
+    </div>
+   </section>
    <div class="onboarding-grid">
     <section class="onboard-create">
      <h2>New manuscript</h2>

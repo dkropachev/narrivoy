@@ -1,6 +1,6 @@
 use axum::{
     Json, Router,
-    extract::Path,
+    extract::{Path, State},
     http::{HeaderName, header},
     response::{IntoResponse, Redirect, Response},
     routing::get,
@@ -8,7 +8,8 @@ use axum::{
 use serde_json::json;
 
 use crate::{
-    api::App,
+    account,
+    api::{App, Subject},
     db::{Error, Result, setting},
     studio_worker,
 };
@@ -26,6 +27,7 @@ pub fn routes() -> Router<App> {
         .route("/admin", get(|| async { Redirect::to("/admin/") }))
         .route("/admin/", get(index))
         .route("/admin/auth/config", get(config))
+        .route("/admin/api/onboarding/submissions", get(submissions))
         .route(
             "/admin/api/{*path}",
             get(studio_worker::forward)
@@ -61,6 +63,29 @@ async fn config() -> impl IntoResponse {
         [(header::CACHE_CONTROL, "no-store")],
         Json(json!({"clientId": client_id, "hosted": true})),
     )
+}
+
+async fn submissions(State(app): State<App>, Subject(reader): Subject) -> Result<Response> {
+    if !account::is_admin(&app.db, &reader).await? {
+        return Err(Error::http(
+            403,
+            "This Google account does not have administrator access",
+        ));
+    }
+    let books: serde_json::Value = sqlx::query_scalar(
+        "SELECT COALESCE(jsonb_agg(source || jsonb_build_object(
+         'id', book_id, 'runId', run_id,
+         'stage', CASE WHEN books.published THEN 'published' ELSE stage END)
+         ORDER BY source->>'title', book_id), '[]'::jsonb)
+         FROM onboarding_submissions LEFT JOIN books ON books.id=book_id",
+    )
+    .fetch_one(&app.db)
+    .await?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(json!({ "books": books })),
+    )
+        .into_response())
 }
 
 fn page(content_type: &'static str, body: &'static [u8]) -> Response {

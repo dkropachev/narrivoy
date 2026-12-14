@@ -21,7 +21,10 @@ pub async fn migrate(db: &PgPool) -> Result<()> {
     sqlx::raw_sql(include_str!("../schema.sql"))
         .execute(db)
         .await?;
-    println!("Database schema ready");
+    let submissions: i64 = sqlx::query_scalar("SELECT count(*) FROM onboarding_submissions")
+        .fetch_one(db)
+        .await?;
+    println!("Database schema ready with {submissions} onboarding submissions");
     Ok(())
 }
 

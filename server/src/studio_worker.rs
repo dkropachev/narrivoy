@@ -7,6 +7,7 @@ use axum::{
     response::Response,
 };
 use reqwest::{Client, Url};
+use serde_json::Value;
 
 use crate::{
     account,
@@ -18,6 +19,7 @@ use crate::{
 const WORKER_TOKEN: &str = "x-narrivoy-worker-token";
 const ACCOUNT_ID: &str = "x-narrivoy-account-id";
 const REQUEST_LIMIT: usize = 18 * 1024 * 1024;
+const RUN_LIST_PATH: &str = "onboarding";
 
 #[derive(Clone)]
 pub struct StudioWorker {
@@ -106,6 +108,8 @@ pub async fn forward(
     let worker = app.studio_worker.as_ref().ok_or_else(unavailable)?;
     let mut destination = worker.base.join(path).map_err(Error::internal)?;
     destination.set_query(parts.uri.query());
+    let track_runs = group == RUN_LIST_PATH && path == RUN_LIST_PATH && parts.method == Method::GET;
+    let observed_at = chrono::Utc::now();
     let mut outgoing = worker
         .client
         .request(parts.method, destination)
@@ -152,6 +156,32 @@ pub async fn forward(
         );
     if let Some(disposition) = upstream.headers().get(header::CONTENT_DISPOSITION) {
         response = response.header(header::CONTENT_DISPOSITION, disposition);
+    }
+    if track_runs && status.is_success() && content_type.starts_with("application/json") {
+        let bytes = upstream.bytes().await.map_err(|_| unavailable())?;
+        if let Ok(list) = serde_json::from_slice::<Value>(&bytes)
+            && let Some(runs) = list.get("runs").filter(|runs| runs.is_array())
+        {
+            sqlx::query(
+                "UPDATE onboarding_submissions AS submission
+                 SET run_id=latest.run_id, stage=latest.stage, observed_at=$2
+                 FROM (
+                    SELECT DISTINCT ON (item->>'bookId')
+                     item->>'bookId' AS book_id, item->>'id' AS run_id, item->>'stage' AS stage
+                    FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS runs(item, position)
+                    WHERE item->>'stage' IN ('queued','running','awaiting-approval','blocked','review')
+                      AND item->>'id' ~ '^[a-z0-9-]{1,112}$'
+                    ORDER BY item->>'bookId', position
+                 ) AS latest
+                 WHERE submission.book_id=latest.book_id
+                   AND (submission.observed_at IS NULL OR submission.observed_at <= $2)",
+            )
+            .bind(runs)
+            .bind(observed_at)
+            .execute(&app.db)
+            .await?;
+        }
+        return response.body(Body::from(bytes)).map_err(Error::internal);
     }
     response
         .body(Body::from_stream(upstream.bytes_stream()))

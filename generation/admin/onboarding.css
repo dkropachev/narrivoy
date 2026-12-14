@@ -4,6 +4,14 @@
 .onboarding h3,.onboarding h4{margin:1rem 0 .5rem}
 .onboarding-grid{display:grid;grid-template-columns:minmax(17rem,1fr) minmax(0,1.45fr);gap:2rem}
 .onboard-create{border-inline-end:1px solid var(--sand);padding-inline-end:2rem}
+#onboarding-submissions{border-block-end:1px solid var(--sand);margin-block:1rem 1.5rem;padding-block-end:1rem}
+#onboarding-submissions label{display:block;margin-block:.75rem}
+.submission-filters{display:grid;grid-template-columns:1fr 1fr 2fr;gap:.75rem}
+.submission-table{overflow-x:auto;margin-block:.75rem}
+.submission-table table{width:100%;border-collapse:collapse}
+.submission-table caption{text-align:left;margin-bottom:.5rem}
+.submission-table th,.submission-table td{text-align:left;border-bottom:1px solid var(--sand);padding:.5rem;white-space:nowrap}
+#submission-sources{padding-inline-start:1.25rem}
 .onboarding label,.form-note{color:#455e5b;font-size:.9rem}
 .onboarding #notice:not(.error){color:#455e5b}
 .onboarding form{margin-top:1rem;display:grid;gap:1rem}
@@ -32,4 +40,4 @@
 .bundle-media audio{margin:0}
 .bundle-media pre{white-space:pre-wrap;max-height:22rem;overflow:auto}
 @media(max-width:54rem){.onboarding-grid{grid-template-columns:1fr}.onboard-create{border-inline-end:0;padding-inline-end:0;border-bottom:1px solid var(--sand);padding-bottom:1.5rem}}
-@media(max-width:27rem){.form-pair{grid-template-columns:1fr}}
+@media(max-width:27rem){.form-pair,.submission-filters{grid-template-columns:1fr}.submission-filters{gap:0}}

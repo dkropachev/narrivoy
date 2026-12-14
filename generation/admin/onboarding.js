@@ -2,6 +2,11 @@ export function setupOnboarding(session) {
  const $=id=>document.getElementById(id);
  const limit=12*1024*1024;
  let selected='',polling,requestNumber=0,ready=false,busy=false;
+ let submissions=[],runs=[];
+ const stageLabels={
+  sourced:'Sourced',queued:'Queued',running:'Processing','awaiting-approval':'Awaiting approval',
+  blocked:'Blocked',review:'Ready for review',published:'Published',
+ };
  let currentBundle='',renderedStages='',renderedPending='';
  const objectUrls=new Set();
 
@@ -13,6 +18,114 @@ export function setupOnboarding(session) {
   });
   return response.json();
  }
+ function selectedSubmission(){
+  return submissions.find(book=>book.id===$('submission-book').value);
+ }
+ function matchingRun(book){
+  return runs.find(run=>(run.bookId??run.id.replace(/-\d+$/u,''))===book.id);
+ }
+ function submissionStage(book){
+  return book.stage==='published'?book.stage:matchingRun(book)?.stage??book.stage??'sourced';
+ }
+ function refreshAgeOptions(){
+  const ageFilter=$('submissions-age');
+  const previous=ageFilter.value;
+  const ages=[...new Set(submissions.map(book=>book.age).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+  ageFilter.replaceChildren(new Option('All ages',''),...ages.map(age=>new Option(age,age)));
+  ageFilter.value=ages.includes(previous)?previous:'';
+ }
+ for(const [stage,label] of Object.entries(stageLabels))$('submissions-stage').add(new Option(label,stage));
+ function showBreakdown(books){
+  const groups=new Map();
+  for(const book of books){
+   const age=book.age||'Unspecified';
+   const stage=submissionStage(book);
+   const key=`${age}/${stage}`;
+   if(!groups.has(key))groups.set(key,{age,stage,boys:0,girls:0,other:0});
+   const group=groups.get(key);
+   if(book.readers==='Boys / men')++group.boys;
+   else if(book.readers==='Girls / women')++group.girls;
+   else ++group.other;
+  }
+  const rows=[...groups.values()].sort((a,b)=>a.age.localeCompare(b.age,undefined,{numeric:true})||
+   stageLabels[a.stage].localeCompare(stageLabels[b.stage]));
+  const total=rows.reduce((sum,row)=>[sum[0]+row.boys,sum[1]+row.girls,sum[2]+row.other],[0,0,0]);
+  $('submissions-totals').querySelectorAll('td').forEach((cell,index)=>{cell.textContent=[...total,books.length][index];});
+  $('submissions-breakdown').replaceChildren(...rows.map(({age,stage,boys,girls,other})=>{
+   const row=document.createElement('tr');
+   for(const value of [age,stageLabels[stage],boys,girls,other,boys+girls+other]){
+    const cell=document.createElement('td');
+    cell.textContent=value;
+    row.append(cell);
+   }
+   return row;
+  }));
+ }
+ function showSubmission(){
+  const book=selectedSubmission();
+  $('submission-detail').hidden=!book;
+  if(!book)return;
+  $('submission-summary').textContent=[book.author,book.age,book.readers,book.subject].filter(Boolean).join(' · ');
+  $('submission-stage').textContent=stageLabels[submissionStage(book)];
+  $('submission-note').textContent=book.note??'';
+  $('submission-sources').replaceChildren(...book.editions.filter(edition=>/^https?:\/\//u.test(edition.url)).map(edition=>{
+   const row=document.createElement('li');
+   const link=document.createElement('a');
+   link.href=edition.url;
+   link.target='_blank';
+   link.rel='noopener noreferrer';
+   link.textContent=[edition.title,edition.lang.toUpperCase(),edition.translator,edition.rights].filter(Boolean).join(' · ');
+   row.append(link);
+   return row;
+  }));
+  const run=matchingRun(book);
+  $('submission-open').disabled=!!book.runId&&!run;
+  $('submission-open').textContent=run?'Open onboarding run':book.runId?'Run details unavailable':'Prepare manuscript upload';
+ }
+ function showSubmissions(){
+  const list=$('submission-book');
+  const previous=list.value;
+  const query=$('submissions-search').value.trim().toLowerCase();
+  const age=$('submissions-age').value;
+  const stage=$('submissions-stage').value;
+  const matches=submissions.filter(book=>(!age||book.age===age)&&(!stage||submissionStage(book)===stage)&&
+   [book.title,book.author,book.id].some(value=>value.toLowerCase().includes(query)));
+  list.replaceChildren(...matches.map(book=>new Option(book.title,book.id)));
+  list.value=matches.some(book=>book.id===previous)?previous:matches[0]?.id??'';
+  $('submissions-status').textContent=(query||age||stage)?`${matches.length} of ${submissions.length} books`:`${submissions.length} submitted books`;
+  showBreakdown(matches);
+  showSubmission();
+ }
+ async function loadSubmissions(){
+  $('onboarding-submissions').hidden=false;
+  try{
+   const {books}=await api('/onboarding/submissions');
+   submissions=books;
+   refreshAgeOptions();
+   showSubmissions();
+  }catch(error){
+   if(error.name!=='AbortError')$('submissions-status').textContent=error.message;
+  }
+ }
+ $('submissions-search').oninput=showSubmissions;
+ $('submissions-age').onchange=showSubmissions;
+ $('submissions-stage').onchange=showSubmissions;
+ $('submission-book').onchange=showSubmission;
+ $('submission-open').onclick=()=>action(async()=>{
+  const book=selectedSubmission();
+  if(!book)return;
+  const run=matchingRun(book);
+  if(run){
+   $('run-select').value=run.id;
+   await chooseRun(run.id);
+   $('run-select').focus();
+   return;
+  }
+  $('book-id').value=book.id;
+  const source=book.editions.find(edition=>['en','es','ru'].includes(edition.lang));
+  if(source)$('source-language').value=source.lang;
+  $('manuscript').focus();
+ });
  function addNarration(){
   const row=document.createElement('div');
   row.className='narration-pair';
@@ -76,7 +189,8 @@ export function setupOnboarding(session) {
  };
 
  async function loadRuns(id=selected){
-  const {runs}=await api('/onboarding');
+  ({runs}=await api('/onboarding'));
+  if(submissions.length)showSubmissions();
   $('run-select').replaceChildren(new Option('Choose a run',''),...runs.map(run=>new Option(`${run.name} (${run.id})`,run.id)));
   $('run-select').value=id||runs[0]?.id||'';
   await chooseRun($('run-select').value);
@@ -262,13 +376,20 @@ export function setupOnboarding(session) {
  };
 
  return {
-  load:()=>action(loadRuns),
+  load:hosted=>Promise.all([hosted?loadSubmissions():undefined,action(loadRuns)]),
   setCodexStatus(status){
    ready=status==='signed-in';
    updateControls();
   },
   reset(){
    ready=false;
+   submissions=[];
+   runs=[];
+   $('onboarding-submissions').hidden=true;
+   $('submissions-search').value='';
+   $('submissions-stage').value='';
+   refreshAgeOptions();
+   showSubmissions();
    $('manuscript-form').reset();
    $('narrations').replaceChildren();
    addNarration();

@@ -130,6 +130,31 @@ try {
  await page.getByRole('button',{name:'Sign out'}).click();
  assert.equal(await page.locator('#rows tr').count(),0);
  await page.getByRole('heading',{name:'Narrivoy back office'}).waitFor();
+
+ await page.unroute('**/admin/auth/config');
+ await page.route('**/admin/auth/config',route=>route.fulfill({json:{clientId:'example.apps.googleusercontent.com',hosted:true}}));
+ await page.route('**/admin/auth/profile',route=>route.fulfill({json:{accountId:'a'.repeat(64),isAdmin:true}}));
+ await page.unroute('**/admin/api/onboarding');
+ await page.route('**/admin/api/onboarding',route=>route.fulfill({status:503,json:{error:'The workstation is unavailable.'}}));
+ await page.route('**/admin/api/onboarding/submissions',route=>{
+  assert.equal(route.request().headers().authorization,'Bearer test-google-token');
+  return route.fulfill({json:{books:[
+   {id:'rabbit',title:'Peter Rabbit',author:'Beatrix Potter',age:'4–7',readers:'Boys / men',subject:'Adventure',stage:'blocked',runId:'rabbit-1',editions:[]},
+   {id:'hen',title:'The Little Red Hen',author:'Florence White Williams',age:'4–7',readers:'Girls / women',subject:'Folk tale',stage:'sourced',
+    editions:[{title:'The Little Red Hen',lang:'en',url:'https://www.gutenberg.org/ebooks/18735',rights:'U.S. public domain'}]},
+  ]}});
+ });
+ await page.reload();
+ await page.getByRole('button',{name:'Sign in with Google'}).click();
+ await page.getByText('2 submitted books',{exact:true}).waitFor();
+ await page.getByText('Catalog statistics',{exact:true}).click();
+ assert.deepEqual(await page.locator('#submissions-totals td').allTextContents(),['1','1','0','2']);
+ await page.getByLabel('Pipeline stage').selectOption('sourced');
+ assert.deepEqual(await page.locator('#submissions-totals td').allTextContents(),['0','1','0','1']);
+ assert.match(await page.locator('#submission-summary').textContent()??'',/Girls \/ women/);
+ await page.getByRole('button',{name:'Prepare manuscript upload'}).click();
+ assert.equal(await page.getByLabel('Book ID').inputValue(),'hen');
+ assert.equal(await page.getByLabel('Source language').inputValue(),'en');
  assert.deepEqual(errors,[]);
  console.log('Sales, studio sign-in and browser onboarding checks passed with simulated providers.');
 } finally {

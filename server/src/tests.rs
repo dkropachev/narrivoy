@@ -198,6 +198,7 @@ async fn reader_serves_one_backoffice_and_requires_identity() {
         (Method::GET, "/admin/api/books", 401),
         (Method::GET, "/admin/onboarding.html", 303),
         (Method::GET, "/admin/api/onboarding", 401),
+        (Method::GET, "/admin/api/onboarding/submissions", 401),
         (Method::GET, "/admin/sales/", 303),
         (Method::GET, "/admin/sales/api", 401),
         (Method::GET, "/admin/api/sales", 401),
@@ -312,6 +313,45 @@ async fn existing_reader(db: &PgPool, reader: &str) {
         .execute(db)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL"]
+async fn postgres_backoffice_submissions_are_seeded_and_admin_only() {
+    with_postgres(|db| async move {
+        let root = TempDir::new().unwrap();
+        let app = app(db.clone(), &root, Arc::default());
+        crate::ownership::ensure_reader(&db, "catalog-admin")
+            .await
+            .unwrap();
+        crate::admin::change_role(&db, "grant", &hash("catalog-admin"))
+            .await
+            .unwrap();
+        jobs::migrate(&db).await.unwrap();
+
+        let url = "/admin/api/onboarding/submissions";
+        let response = request(&app, Method::GET, url, Some("regular-reader"), None, &[]).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let body = assert_json(get(&app, url, "catalog-admin").await, StatusCode::OK).await;
+        let books = body["books"].as_array().unwrap();
+        assert_eq!(books.len(), 140);
+        assert!(books.iter().any(|book| book["title"] == "I Like to Read!"));
+        assert_eq!(
+            books
+                .iter()
+                .filter(|book| book["stage"] == "blocked")
+                .count(),
+            5
+        );
+        assert_eq!(
+            books
+                .iter()
+                .filter(|book| book["readers"] == "Boys / men")
+                .count(),
+            70
+        );
+    })
+    .await;
 }
 
 async fn seed_book(db: &PgPool, id: &str, price: i32) {

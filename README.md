@@ -122,10 +122,18 @@ Checkpoints bind input content, model settings and generation revision; complete
 
 Keep scene backgrounds, cover artwork and separate animation layers in the book’s `assets/` directory. Scene coordinates and cues travel inside the package and can be adjusted in the studio.
 
-## Onboard a manuscript locally
+## Onboard a manuscript
 
-In the back office, open **Book onboarding** (`/admin/#onboarding`). Keep the workstation and its studio worker running. Sign
-in with your administrator account and connect Codex if prompted. Upload the
+In the hosted back office, open **Book onboarding** (`/admin/#onboarding`)
+and sign in with your administrator account. **Submitted books** lists the
+sourcing catalog with its editions and source links. Select a book to open its
+existing run or prepare a manuscript upload. The list is stored in the hosted
+database and is available when the generation worker is offline. Use **Catalog
+statistics** to count titles by age range, intended readers, and pipeline stage.
+The stages are retained from the last successful run refresh.
+
+For manuscript processing, keep the studio worker running and connect Codex if
+prompted. Upload the
 manuscript, select the source language, and enter the target languages,
 personas, and approved Suno references. The run starts on the studio machine.
 You can return to it from **Onboarding runs** to check progress, stop or resume

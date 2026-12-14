@@ -182,9 +182,17 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    if(!entry.isDirectory()||!runId.safeParse(entry.name).success)continue;
    const file=join(runs,entry.name,'manifest.json');
    const data=manifest.safeParse(await optionalJSON(file));
-   if(data.success&&data.data.runId===entry.name)options.push({id:entry.name,name:data.data.sourceName,modified:(await stat(file)).mtimeMs});
+   if(!data.success||data.data.runId!==entry.name)continue;
+   const state=data.data;
+   const stages=Object.values(state.stages);
+   let stage='queued';
+   if(await isRunning(entry.name,join(runs,entry.name)))stage='running';
+   else if(state.stages.bundle?.status==='complete')stage='review';
+   else if(stages.some(stage=>stage.pendingSunoDownloadIds?.length||stage.downloadApproval))stage='awaiting-approval';
+   else if(stages.some(stage=>['blocked','failed','running'].includes(stage.status)))stage='blocked';
+   options.push({id:entry.name,name:state.sourceName,bookId:state.config.bookId,stage,modified:(await stat(file)).mtimeMs});
   }
-  return {runs:options.sort((a,b)=>b.modified-a.modified).map(({id,name})=>({id,name}))};
+  return {runs:options.sort((a,b)=>b.modified-a.modified).map(({id,name,bookId,stage})=>({id,name,bookId,stage}))};
  });
 
  api.post('/onboarding',{bodyLimit:18*1024*1024},async(req,reply)=>{

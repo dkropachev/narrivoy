@@ -7,10 +7,12 @@ import {setupSales} from './sales.js';
 const $ = id => document.getElementById(id);
 let activeView;
 let signedIn = false;
+let hosted = false;
 
 const session = adminSession({
  signIn: $('sign-in'), signOut: $('sign-out'), status: $('notice'),
- onSignIn: () => {
+ onSignIn: configuration => {
+  hosted = configuration.hosted;
   signedIn = true;
   $('sign-in-panel').hidden = true;
   $('backoffice-nav').hidden = false;
@@ -64,7 +66,8 @@ function showView() {
  }
  $('codex-tools').hidden = view === 'sales';
  if (view !== 'books') $('audio').pause();
- void views[view].load();
+ if (view === 'onboarding') void onboarding.load(hosted);
+ else void views[view].load();
  if (view !== 'sales') void codexAction(codex.refresh);
 }
 
