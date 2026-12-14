@@ -8,8 +8,8 @@ use axum::{
 use serde_json::json;
 
 use crate::{
-    account,
-    api::{App, Subject},
+    admin::Administrator,
+    api::App,
     db::{Error, Result, setting},
     studio_worker,
 };
@@ -65,13 +65,7 @@ async fn config() -> impl IntoResponse {
     )
 }
 
-async fn submissions(State(app): State<App>, Subject(reader): Subject) -> Result<Response> {
-    if !account::is_admin(&app.db, &reader).await? {
-        return Err(Error::http(
-            403,
-            "This Google account does not have administrator access",
-        ));
-    }
+async fn submissions(State(app): State<App>, _: Administrator) -> Result<Response> {
     let books: serde_json::Value = sqlx::query_scalar(
         "SELECT COALESCE(jsonb_agg(source || jsonb_build_object(
          'id', book_id, 'runId', run_id, 'milestones', milestones, 'observedAt', observed_at,

@@ -13,12 +13,13 @@ try {
  const page=await browser.newPage({viewport:{width:1440,height:900}});
  page.on('pageerror',error=>errors.push(error.message));
  await page.route('**/admin/auth/config',route=>route.fulfill({json:{clientId:'example.apps.googleusercontent.com',localStudio:true}}));
- await page.route('https://accounts.google.com/gsi/client',route=>route.fulfill({contentType:'text/javascript',body:`
+ const googleScript=`
   window.google={accounts:{id:{
    initialize(options){window.testGoogleCallback=options.callback;},
    renderButton(container){const button=document.createElement('button');button.textContent='Sign in with Google';
     button.onclick=()=>window.testGoogleCallback({credential:'test-google-token'});container.append(button);}
-  }}};`}));
+  }}};`;
+ await page.route('https://accounts.google.com/gsi/client',route=>route.fulfill({contentType:'text/javascript',body:googleScript}));
  let isAdmin=false;
  let signIns=0;
  await page.route('**/me',route=>{
@@ -151,11 +152,28 @@ try {
 
  await page.unroute('**/admin/auth/config');
  await page.route('**/admin/auth/config',route=>route.fulfill({json:{clientId:'example.apps.googleusercontent.com',hosted:true}}));
- await page.route('**/admin/auth/profile',route=>route.fulfill({json:{accountId:'a'.repeat(64),isAdmin:true}}));
+ const hostedProfile={accountId:'a'.repeat(64),isAdmin:true};
+ const hostedCookie='__Host-narrivoy-admin=test-browser-session';
+ let hostedSignIns=0;
+ await page.route('**/admin/auth/profile',route=>{
+  assert.equal(route.request().headers().authorization,'Bearer test-google-token');
+  hostedSignIns++;
+  return route.fulfill({json:hostedProfile,headers:{'set-cookie':`${hostedCookie}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800`}});
+ });
+ await page.route('**/admin/auth/session',async route=>{
+  if(route.request().method()==='DELETE'){
+   assert.equal(route.request().headers()['x-narrivoy-admin'],'1');
+   return route.fulfill({status:204,headers:{'set-cookie':'__Host-narrivoy-admin=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'}});
+  }
+  const headers=await route.request().allHeaders();
+  return headers.cookie===hostedCookie?route.fulfill({json:hostedProfile}):route.fulfill({status:401});
+ });
  await page.unroute('**/admin/api/onboarding');
  await page.route('**/admin/api/onboarding',route=>route.fulfill({status:503,json:{error:'The workstation is unavailable.'}}));
- await page.route('**/admin/api/onboarding/submissions',route=>{
-  assert.equal(route.request().headers().authorization,'Bearer test-google-token');
+ await page.route('**/admin/api/onboarding/submissions',async route=>{
+  const headers=await route.request().allHeaders();
+  assert.equal(headers.authorization,undefined);
+  assert.equal(headers.cookie,hostedCookie);
   return route.fulfill({json:{books:[
    {id:'rabbit',title:'Peter Rabbit',author:'Beatrix Potter',age:'4–7',readers:'Boys / men',subject:'Adventure',stage:'blocked',runId:'rabbit-1',editions:[],milestones:{
     extract:{state:'done'},sections:{state:'done'},plan:{state:'blocked',detail:'Production plan still needs changes.',
@@ -169,6 +187,41 @@ try {
  await page.reload();
  await page.getByRole('button',{name:'Sign in with Google'}).click();
  await page.getByText('1–2 of 2 books',{exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>sessionStorage.getItem('narrivoy-admin-sign-in')),null);
+ assert.equal(await page.evaluate(()=>document.cookie),'');
+ const restoredPage=await browser.newPage({storageState:await page.context().storageState()});
+ try{
+  let googleLoads=0;
+  await restoredPage.route('https://accounts.google.com/gsi/client',route=>{
+   googleLoads++;
+   return route.fulfill({contentType:'text/javascript',body:googleScript});
+  });
+  await restoredPage.route('**/admin/auth/config',route=>route.fulfill({json:{hosted:true}}));
+  let allowRestore!:()=>void;
+  const continueRestore=new Promise<void>(resolve=>{allowRestore=resolve;});
+  const restoreStarted=restoredPage.waitForRequest('**/admin/auth/session');
+  await restoredPage.route('**/admin/auth/session',async route=>{
+   assert.equal((await route.request().allHeaders()).cookie,hostedCookie);
+   await continueRestore;
+   return route.fulfill({json:hostedProfile});
+  });
+  await restoredPage.route('**/admin/api/onboarding/submissions',route=>route.fulfill({json:{books:[]}}));
+  await restoredPage.route('**/admin/api/onboarding/rabbit-1',route=>route.fulfill({json:{id:'rabbit-1',name:'Peter Rabbit',stages:[]}}));
+  await restoredPage.route('**/admin/api/codex',route=>route.fulfill({json:{status:'signed-in'}}));
+  await restoredPage.goto(`${address}/admin/#runs/rabbit-1`,{waitUntil:'domcontentloaded'});
+  await restoreStarted;
+  assert.equal(await restoredPage.locator('#sign-in-panel').isVisible(),false);
+  assert.equal(await restoredPage.locator('#session-status').textContent(),'Opening back office…');
+  allowRestore();
+  await restoredPage.getByRole('heading',{name:'Run details',exact:true}).waitFor();
+  assert.ok(restoredPage.url().endsWith('/admin/#runs/rabbit-1'));
+  assert.equal(await restoredPage.locator('#sign-in-panel').isVisible(),false);
+  assert.equal(googleLoads,0);
+  await restoredPage.reload();
+  await restoredPage.getByRole('heading',{name:'Run details',exact:true}).waitFor();
+  assert.equal(googleLoads,0);
+ }finally{await restoredPage.close();}
+ assert.equal(hostedSignIns,1);
  const catalogViewport=page.viewportSize()!;
  await page.setViewportSize({width:1440,height:900});
  const progress=page.getByRole('button',{name:/Peter Rabbit: 2 of 10/}).first();
@@ -292,6 +345,12 @@ try {
  assert.equal(await page.evaluate(()=>document.activeElement?.id),'stage-popover-title');
  await page.keyboard.press('Escape');
  assert.equal(await page.locator('#run-progress .milestone-trigger').getAttribute('aria-expanded'),'false');
+ await page.getByRole('button',{name:'Sign out'}).click();
+ await page.getByText('Signed out.',{exact:true}).waitFor();
+ assert.equal((await page.context().cookies()).length,0);
+ await page.reload();
+ await page.getByRole('button',{name:'Sign in with Google'}).waitFor();
+ assert.equal(hostedSignIns,1);
  assert.deepEqual(errors,[]);
  console.log('Sales, studio sign-in and browser onboarding checks passed with simulated providers.');
 } finally {

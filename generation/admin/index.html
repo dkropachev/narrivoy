@@ -11,13 +11,14 @@
   </aside>
   <div class="work">
    <header class="topbar">
-    <p><span id="scope-label">Narrivoy</span> <span class="breadcrumb-separator">/</span> <strong id="breadcrumb">Sign in</strong></p>
+    <p><span id="scope-label">Narrivoy</span> <span class="breadcrumb-separator">/</span> <strong id="breadcrumb">Loading…</strong></p>
     <button class="button" id="sign-out" type="button" hidden>Sign out</button>
    </header>
    <main id="workspace" tabindex="-1">
-  <section id="sign-in-panel" class="panel sign-in-panel" aria-labelledby="sign-in-title">
+  <p id="session-status" class="view-status" role="status">Opening back office…</p>
+  <section id="sign-in-panel" hidden class="panel sign-in-panel" aria-labelledby="sign-in-title">
    <h1 id="sign-in-title">Narrivoy back office</h1>
-   <p id="notice" role="status">Loading Google sign-in…</p>
+   <p id="notice" role="status"></p>
    <div id="sign-in"></div>
   </section>
 

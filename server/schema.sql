@@ -51,6 +51,13 @@ CREATE TABLE IF NOT EXISTS admin_invite_redemptions (
  redeemed_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS admin_sessions (
+ token_hash text PRIMARY KEY,
+ reader_id text NOT NULL REFERENCES readers ON DELETE CASCADE,
+ expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS admin_sessions_expiry ON admin_sessions(expires_at);
+
 CREATE TABLE IF NOT EXISTS admin_book_grants (
  reader_id text NOT NULL REFERENCES readers ON DELETE CASCADE,
  book_id text NOT NULL REFERENCES books ON DELETE CASCADE,

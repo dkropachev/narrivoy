@@ -13,7 +13,7 @@ let signedIn=false;
 let hosted=false;
 
 const session=adminSession({
- signIn:$('sign-in'),signOut:$('sign-out'),status:$('notice'),
+ signIn:$('sign-in'),signOut:$('sign-out'),status:$('notice'),loading:$('session-status'),
  onSignIn:configuration=>{
   hosted=configuration.hosted;
   signedIn=true;

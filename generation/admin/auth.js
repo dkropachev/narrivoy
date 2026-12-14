@@ -1,78 +1,132 @@
-export function adminSession({signIn,signOut,status,onSignIn,onSignOut}) {
+export function adminSession({signIn,signOut,status,loading,onSignIn,onSignOut}) {
  const storageKey='narrivoy-admin-sign-in';
- let credential;
- let accountId;
+ const sessionUrl='/admin/auth/session';
+ const sessionHeaders={'X-Narrivoy-Admin':'1'};
  let configuration;
+ let session;
+ let googleSignIn;
+ let signingIn=false;
 
- function end(message) {
-  credential=undefined;
-  accountId=undefined;
-  try {sessionStorage.removeItem(storageKey);} catch { /* Signing out still clears the in-memory session. */ }
-  signIn.hidden=false;
+ function clearRetainedCredential() {
+  try {sessionStorage.removeItem(storageKey);} catch { /* Browser settings may disable storage. */ }
+ }
+
+ function showSignIn(message='') {
+  status.textContent=message;
+  session=undefined;
+  clearRetainedCredential();
+  loading.hidden=true;
+  loading.textContent='';
   signOut.hidden=true;
   onSignOut();
-  status.textContent=message;
+  if(!configuration.clientId){
+   status.textContent='Google sign-in is unavailable for this server.';
+   return;
+  }
+  googleSignIn??=new Promise((resolve,reject)=>{
+   const script=document.createElement('script');
+   script.src='https://accounts.google.com/gsi/client';
+   script.onload=()=>{
+    try {
+     google.accounts.id.initialize({client_id:configuration.clientId,callback:signedIn});
+     google.accounts.id.renderButton(signIn,{theme:'outline',size:'large',text:'signin_with'});
+     resolve();
+    } catch(error) {reject(error);}
+   };
+   script.onerror=reject;
+   document.head.append(script);
+  }).catch(()=>{
+   status.textContent='Could not load Google sign-in. Refresh the page to retry.';
+  });
  }
 
  async function request(url,options={}) {
-  const current=credential;
-  const response=await fetch(url,{
-   ...options,headers:{...options.headers,Authorization:`Bearer ${current}`},cache:'no-store',
-  });
-  if(current!==credential) throw new DOMException('Sign-in changed','AbortError');
-  if(response.ok) return response;
+  const current=session;
+  if(!current)throw new DOMException('Sign-in changed','AbortError');
+  const auth=current.token?{Authorization:`Bearer ${current.token}`}:sessionHeaders;
+  const response=await fetch(url,{...options,headers:{...options.headers,...auth},cache:'no-store'});
+  if(current!==session)throw new DOMException('Sign-in changed','AbortError');
+  if(response.ok)return response;
   const {error}=await response.json().catch(()=>({}));
-  const message=error||'The request could not be completed.';
-  if(response.status===401) end('Your sign-in expired. Sign in again.');
-  if(response.status===403) end(accountId?`${message}. Your account ID is ${accountId}.`:message);
-  throw Error(status.textContent && [401,403].includes(response.status)?status.textContent:message);
+  if(current!==session)throw new DOMException('Sign-in changed','AbortError');
+  let message=error||'The request could not be completed.';
+  if(response.status===401)message='Your sign-in expired. Sign in again.';
+  if(response.status===403)message=`${message}. Your account ID is ${current.accountId}.`;
+  if([401,403].includes(response.status))showSignIn(message);
+  throw Error(message);
+ }
+
+ function openWorkspace(profile,token) {
+  session={accountId:profile.accountId,token};
+  if(token){
+   try {sessionStorage.setItem(storageKey,token);} catch { /* Browser settings may disable storage. */ }
+  }else clearRetainedCredential();
+  loading.hidden=true;
+  loading.textContent='';
+  signOut.hidden=false;
+  status.textContent='';
+  onSignIn(configuration);
+ }
+
+ async function checkGoogle(token) {
+  const response=await fetch(configuration.hosted?'/admin/auth/profile':'/me',{
+   method:'POST',headers:{Authorization:`Bearer ${token}`},cache:'no-store',
+  });
+  if(response.status===401)return 'Your sign-in expired. Sign in again.';
+  if(!response.ok)throw Error('Could not check administrator access. Try again.');
+  const profile=await response.json();
+  if(!profile.isAdmin)return `This account needs administrator access. Your account ID is ${profile.accountId}.`;
+  openWorkspace(profile,configuration.hosted?undefined:token);
  }
 
  async function signedIn({credential:token}) {
-  credential=token;
-  accountId=undefined;
+  if(signingIn||session)return;
+  signingIn=true;
   status.textContent='Checking administrator access…';
-  try {
-   const profile=await (await request(configuration.hosted?'/admin/auth/profile':'/me',{method:'POST'})).json();
-   if(credential!==token) return;
-   accountId=profile.accountId;
-   if(!profile.isAdmin) {
-    end(`This account needs administrator access. Your account ID is ${accountId}.`);
-    return;
-   }
-   signIn.hidden=true;
-   try {sessionStorage.setItem(storageKey,token);} catch { /* Private browser settings may disable storage. */ }
-   signOut.hidden=false;
-   status.textContent='';
-   await onSignIn(configuration);
-  } catch(error) {
-   if (credential===token && error.name!=='AbortError') end(error.message);
-  }
+  try {status.textContent=await checkGoogle(token)||'';}
+  catch(error) {status.textContent=error.message;}
+  finally {signingIn=false;}
  }
 
  async function initialize() {
   try {
-   const response=await fetch('/admin/auth/config');
-   if(!response.ok) throw Error('Could not load Google sign-in. Refresh the page to retry.');
+   const response=await fetch('/admin/auth/config',{cache:'no-store'});
+   if(!response.ok)throw Error('Could not load sign-in. Refresh the page to retry.');
    configuration=await response.json();
-   const {clientId}=configuration;
-   if(!clientId) throw Error('Google sign-in is unavailable for this server.');
-   const script=document.createElement('script');
-   script.src='https://accounts.google.com/gsi/client';
-   script.onload=()=>{
-    google.accounts.id.initialize({client_id:clientId,callback:signedIn});
-    google.accounts.id.renderButton(signIn,{theme:'outline',size:'large',text:'signin_with'});
-    let retained;
-    try {retained=sessionStorage.getItem(storageKey);} catch { /* A blocked store leaves Google sign-in available. */ }
-    if(retained)void signedIn({credential:retained});
-    else status.textContent='';
-   };
-   script.onerror=()=>{status.textContent='Could not load Google sign-in. Refresh the page to retry.';};
-   document.head.append(script);
-  } catch(error) {status.textContent=error.message;}
+   if(configuration.hosted){
+    const restored=await fetch(sessionUrl,{cache:'no-store'});
+    if(restored.ok){
+     openWorkspace(await restored.json());
+     return;
+    }
+    if(restored.status===403){
+     showSignIn('This account no longer has administrator access.');
+     return;
+    }
+    if(restored.status!==401)throw Error('Could not check your session. Refresh the page to retry.');
+   }
+   let retained;
+   try {retained=sessionStorage.getItem(storageKey);} catch { /* A blocked store leaves Google sign-in available. */ }
+   const message=retained?await checkGoogle(retained):'';
+   if(!session)showSignIn(message);
+  } catch(error) {
+   loading.textContent=error instanceof TypeError?'Could not connect to the back office. Refresh the page to retry.':error.message;
+  }
  }
 
- signOut.addEventListener('click',()=>end('Signed out.'));
+ signOut.addEventListener('click',async()=>{
+  signOut.disabled=true;
+  try {
+   if(configuration.hosted){
+    const response=await fetch(sessionUrl,{method:'DELETE',headers:sessionHeaders,cache:'no-store'});
+    if(!response.ok)throw Error('Sign-out failed');
+   }
+   showSignIn('Signed out.');
+  } catch {
+   loading.textContent='Could not sign out. Try again.';
+   loading.hidden=false;
+  } finally {signOut.disabled=false;}
+ });
  void initialize();
- return {request,isSignedIn:()=>Boolean(credential)};
+ return {request,isSignedIn:()=>Boolean(session)};
 }

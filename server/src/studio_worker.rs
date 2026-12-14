@@ -11,8 +11,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
-    account,
-    api::{App, Subject},
+    admin::Administrator,
+    api::App,
     db::{Error, Result, setting},
     ownership,
 };
@@ -123,16 +123,9 @@ impl StudioWorker {
 
 pub async fn forward(
     State(app): State<App>,
-    Subject(reader): Subject,
+    Administrator(reader): Administrator,
     request: Request,
 ) -> Result<Response> {
-    if !account::is_admin(&app.db, &reader).await? {
-        return Err(Error::http(
-            403,
-            "This Google account does not have administrator access",
-        ));
-    }
-
     let (parts, incoming) = request.into_parts();
     let path = parts
         .uri
