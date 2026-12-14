@@ -21,7 +21,9 @@ OPEN_COMPOUNDS = {
     "ru": re.compile(r"\bв\s+припрыжку\b", re.IGNORECASE),
 }
 # The Scottish National Dictionary records hi-spy and high-spy as the same game.
+# Spanish editions can retain the English name.
 HIGH_SPY = re.compile(r"\bhigh(?=[\s-]+spy\b)", re.IGNORECASE)
+HIGH_SPY_LANGUAGES = {"en", "es"}
 # A Spanish recognizer may transcribe the loanword using its English spelling.
 SPANISH_LOANWORDS = {"biscuit": "bisquet", "biscuits": "bisquets"}
 UNSEGMENTED = {"ja", "km", "lo", "my", "th", "yue", "zh"}
@@ -47,7 +49,7 @@ def words(text, language):
     if compound:
         # Open and closed spellings of these words share the same sounds.
         text = compound.sub(lambda match: letters(match[0]), text)
-    if language == "en":
+    if language in HIGH_SPY_LANGUAGES:
         text = HIGH_SPY.sub("hi", text)
     for match in WORD.finditer(text):
         word = match.group()
@@ -84,7 +86,7 @@ def normalized(text, language):
 
 def game_spelling(text, points, language):
     """Use the same letters for the attested spellings, preserving their full range."""
-    if language == "en":
+    if language in HIGH_SPY_LANGUAGES:
         for match in reversed(list(HIGH_SPY.finditer(text))):
             first = sum(1 for _ in normalized(text[:match.start()], language))
             if "".join(point[0] for point in points[first:first + 4]) == "high":
