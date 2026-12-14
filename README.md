@@ -238,8 +238,9 @@ media while plans for later stories are reviewed in manuscript order. The run
 manifest keeps book rules from reviewers and passes them to later plan authors,
 fixers, and reviewers. It records the rules provided to each draft. Reviewers
 use that snapshot for editorial conventions and check each draft against the
-manuscript and production requirements. Each section uses a fresh agent for
-each role with a six-minute limit for startup and work.
+manuscript and production requirements. Approval carries forward when the
+section, source, and surrounding review context are unchanged. Each fresh
+session has a six-minute limit for startup and work.
 
 Illustrations, sound effects and music cues receive up to two new candidate
 reviews per run. If both candidates are rejected, resume to carry the findings

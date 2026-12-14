@@ -264,6 +264,12 @@ func approveStory(ctx context.Context, s *runState, e engine, doc sourceDocument
 				return out, fmt.Errorf("approved metadata is missing verified reviewer evidence for section %d", i+1)
 			}
 			out.Paths = append(out.Paths, evidence.Output.Path)
+			for _, original := range evidence.Artifacts {
+				if !s.valid(original) {
+					return out, fmt.Errorf("approved metadata is missing original reviewer evidence for section %d", i+1)
+				}
+				out.Paths = append(out.Paths, original.Path)
+			}
 		}
 		return out, writeJSON(filepath.Join(s.root, metadataPath), document)
 	})

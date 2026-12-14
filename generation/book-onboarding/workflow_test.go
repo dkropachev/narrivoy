@@ -437,8 +437,9 @@ func TestOfflineBundleInterruptedResume(t *testing.T) {
 	if err := workflow(context.Background(), saved, editor, media, []string{sampleClip}); err != nil {
 		t.Fatal(err)
 	}
+	// Independent work must overlap without exceeding its configured limit.
 	if f.submissions != 2 || f.narratorCalls != afterFirst+2 || f.images != images || f.reviews["Story One"] != 4 ||
-		len(f.authors["Story One"]) != 4 || f.max != 4 || !f.mixed || f.active != 0 {
+		len(f.authors["Story One"]) != 4 || f.max > saved.data.Config.MaxConcurrentAgents || !f.mixed || f.active != 0 {
 		t.Fatalf("wrong resume/gating/concurrency: calls=%d submissions=%d images=%d reviews=%v max=%d mixed=%t active=%d",
 			f.narratorCalls, f.submissions, f.images, f.reviews, f.max, f.mixed, f.active)
 	}
