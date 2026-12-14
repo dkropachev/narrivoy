@@ -336,6 +336,17 @@ async fn postgres_backoffice_submissions_are_seeded_and_admin_only() {
         let books = body["books"].as_array().unwrap();
         assert_eq!(books.len(), 140);
         assert!(books.iter().any(|book| book["title"] == "I Like to Read!"));
+        let peter = books.iter().find(|book| book["id"] == "04-07-b03").unwrap();
+        let milestones = peter["milestones"].as_object().unwrap();
+        assert_eq!(milestones.len(), 10);
+        assert_eq!(
+            milestones
+                .values()
+                .filter(|checkpoint| checkpoint["state"] == "done")
+                .count(),
+            2
+        );
+        assert_eq!(milestones["plan"]["state"], "blocked");
         assert_eq!(
             books
                 .iter()

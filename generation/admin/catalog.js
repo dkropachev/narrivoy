@@ -101,7 +101,7 @@ function coverageView(){
  }).filter(Boolean));
  return header('Catalog coverage','Compare intended audiences across age ranges and onboarding stages.',button('Browse titles','browse',{icon:'arrow'}))+
  `<section class="panel analytics">
- <h2>Titles by age and audience</h2><p class="muted num">${matches.length} titles · ${total[0]} Boys / men · ${total[1]} Girls / women${total[2]?` · ${total[2]} other`:''}</p>
+ <h2>Titles by age and audience</h2><p class="muted num">${matches.length} ${matches.length===1?'title':'titles'} · ${total[0]} Boys / men · ${total[1]} Girls / women${total[2]?` · ${total[2]} other`:''}</p>
  <div class="toolbar">${select('coverage-age','Coverage age range','All ages',ageOptions(),state.coverage.age)}
  ${select('coverage-stage','Coverage pipeline stage','All stages',stageOptions,state.coverage.stage)}</div>
  <div class="legend"><span><i class="swatch boys"></i>Boys / men</span><span><i class="swatch girls"></i>Girls / women</span>${total[2]?'<span><i class="swatch other"></i>Other</span>':''}</div>
@@ -109,7 +109,7 @@ function coverageView(){
  </section>
  <section class="panel coverage-table" style="margin-top:16px"><div class="table-scroll" tabindex="0" role="region" aria-label="Breakdown by pipeline stage"><table>
  <caption>Breakdown by pipeline stage</caption><thead><tr><th scope="col">Age</th><th scope="col">Stage</th><th scope="col">Boys / men</th><th scope="col">Girls / women</th><th scope="col">Other</th><th scope="col">Total</th></tr></thead><tbody>
- ${rows.map(({age,id,list})=>`<tr><td>${escape(age)}</td><td>${badge(id)}</td>${counts(list).map(count=>`<td>${count}</td>`).join('')}<td><a href="#onboarding" data-action="drill" data-id="${escape(age)}" data-stage="${id}" aria-label="Show ${list.length} ${stages[id].toLowerCase()} titles for age ${escape(age)}">${list.length}</a></td></tr>`).join('')||'<tr><td colspan="6">No titles match these filters.</td></tr>'}</tbody></table></div><p class="table-scroll-note small muted">Scroll across to see every audience count.</p></section>`;
+ ${rows.map(({age,id,list})=>`<tr><td>${escape(age)}</td><td>${badge(id)}</td>${counts(list).map(count=>`<td>${count}</td>`).join('')}<td><a href="#onboarding" data-action="drill" data-id="${escape(age)}" data-stage="${id}" aria-label="Show ${list.length} ${stages[id].toLowerCase()} ${list.length===1?'title':'titles'} for age ${escape(age)}">${list.length}</a></td></tr>`).join('')||'<tr><td colspan="6">No titles match these filters.</td></tr>'}</tbody></table></div><p class="table-scroll-note small muted">Scroll across to see every audience count.</p></section>`;
 }
 
  function renderCatalog(){

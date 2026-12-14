@@ -180,9 +180,9 @@ try {
  await page.getByRole('link',{name:'Coverage',exact:true}).click();
  await page.getByText('2 titles · 1 Boys / men · 1 Girls / women').waitFor();
  await page.getByLabel('Coverage pipeline stage').selectOption('sourced');
- await page.getByText('1 titles · 0 Boys / men · 1 Girls / women').waitFor();
+ await page.getByText('1 title · 0 Boys / men · 1 Girls / women').waitFor();
  if(screenshotDir)await page.screenshot({path:join(screenshotDir,'coverage.png'),fullPage:true});
- await page.getByRole('link',{name:/Show 1 sourced titles/}).click();
+ await page.getByRole('link',{name:/Show 1 sourced title/}).click();
  await page.getByRole('button',{name:'The Little Red Hen',exact:true}).click();
  await page.getByRole('button',{name:'Prepare manuscript'}).click();
  assert.equal(await page.getByLabel('Book ID').inputValue(),'hen');
