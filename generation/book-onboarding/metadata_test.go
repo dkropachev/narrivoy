@@ -154,6 +154,37 @@ func TestResumeOldFixLimitAtRoundFour(t *testing.T) {
 	}
 }
 
+func TestResumeRejectedPlanContinuesFromSavedReview(t *testing.T) {
+	f, _, editor, _ := setupFixture(t, "The cat paused.")
+	story := storyPlan{ID: "story-001", Title: "Story One"}
+	source := []sectionSource{{Passages: []string{"The cat paused."}}}
+	f.approvalRound = map[string]int{story.Title: 9}
+	ctx := context.Background()
+	var rejected *metadataRejection
+	if _, err := produceMetadata(ctx, f.state, editor, story, source); !errors.As(err, &rejected) || rejected.revision != 8 {
+		t.Fatalf("expected pause after round eight, got %v", err)
+	}
+	saved, err := loadRun(f.state.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls []editorialCall
+	f.edit = func(_ context.Context, call editorialCall, out any) (any, error) {
+		calls = append(calls, call)
+		return out, nil
+	}
+	draft, err := produceMetadata(ctx, saved, editor, story, source)
+	if err != nil || draft.Revision != 9 || len(calls) != 2 ||
+		calls[0].role != "fixer" || calls[0].revision != 9 || calls[1].role != "reviewer" || calls[1].revision != 9 {
+		t.Fatalf("resume = revision %d, calls %+v, error %v", draft.Revision, calls, err)
+	}
+	for name, stage := range f.state.data.Stages {
+		if !reflect.DeepEqual(saved.data.Stages[name], stage) {
+			t.Errorf("resume rewrote checkpoint %s", name)
+		}
+	}
+}
+
 func TestRejectedSectionNeedsFindingEvenWithBookRule(t *testing.T) {
 	f, _, editor, _ := setupFixture(t, "The cat paused.")
 	f.edit = func(_ context.Context, call editorialCall, out any) (any, error) {
