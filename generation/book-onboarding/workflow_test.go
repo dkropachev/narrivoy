@@ -30,7 +30,9 @@ type fixture struct {
 	reviews                                            map[string]int
 	authors                                            map[string]map[string]bool
 	liveReviewIDs                                      map[string]bool
-	limited                                            bool
+	approvalRound                                      map[string]int
+	edit                                               func(context.Context, editorialCall, any) (any, error)
+	startAgent                                         func(context.Context) error
 	pause                                              bool
 	waiting                                            chan struct{}
 	png                                                []byte
@@ -59,7 +61,13 @@ func (f *fixture) enter(media bool) func() {
 
 func (f *fixture) ValidateContent(sdk.Request) error { return nil }
 
-func (f *fixture) Start(context.Context, sdk.Request) error { f.enter(false); return nil }
+func (f *fixture) Start(ctx context.Context, _ sdk.Request) error {
+	f.enter(false)
+	if f.startAgent != nil {
+		return f.startAgent(ctx)
+	}
+	return nil
+}
 func (f *fixture) CloseAgent(context.Context, string) error {
 	f.mu.Lock()
 	f.active--
@@ -67,23 +75,33 @@ func (f *fixture) CloseAgent(context.Context, string) error {
 	return nil
 }
 
-func (f *fixture) Run(_ context.Context, request sdk.Request, _ func(sdk.Event)) (sdk.Response, error) {
+type editorialCall struct {
+	role, story, agentID, continuity string
+	section, revision                int
+	rules                            []string
+}
+
+func (f *fixture) Run(ctx context.Context, request sdk.Request, _ func(sdk.Event)) (sdk.Response, error) {
 	if len(request.Content) == 0 {
 		return sdk.Response{}, fmt.Errorf("no prompt content")
 	}
 	prompt, arguments, _ := strings.Cut(request.Content[0].Text, "\n\nInput JSON:\n")
 	var in struct {
-		Story     string          `json:"story"`
-		Excerpt   string          `json:"excerpt"`
-		Source    sectionSource   `json:"source"`
-		Chunk     int             `json:"chunkNumber"`
-		Seam      int             `json:"seamByte"`
-		Revision  json.RawMessage `json:"priorSection"`
-		Candidate sectionMetadata `json:"candidate"`
+		Story      string           `json:"story"`
+		Excerpt    string           `json:"excerpt"`
+		Source     sectionSource    `json:"source"`
+		Chunk      int              `json:"chunkNumber"`
+		Seam       int              `json:"seamByte"`
+		Section    int              `json:"sectionNumber"`
+		Prior      *sectionMetadata `json:"priorSection"`
+		Candidate  sectionMetadata  `json:"candidate"`
+		Continuity string           `json:"previousContinuity"`
+		Rules      []string         `json:"bookRules"`
 	}
 	if err := json.Unmarshal([]byte(arguments), &in); err != nil {
 		return sdk.Response{}, err
 	}
+	call := editorialCall{story: in.Story, agentID: request.AgentID, continuity: in.Continuity, section: in.Section, rules: in.Rules}
 	var out any
 	switch {
 	case strings.HasPrefix(prompt, "Identify structural"):
@@ -113,6 +131,7 @@ func (f *fixture) Run(_ context.Context, request sdk.Request, _ func(sdk.Event))
 		}
 		out = proposals{boundaries}
 	case strings.HasPrefix(prompt, "Prepare production"):
+		call.role = "author"
 		f.mu.Lock()
 		if f.authors[in.Story] == nil {
 			f.authors[in.Story] = map[string]bool{}
@@ -131,18 +150,18 @@ func (f *fixture) Run(_ context.Context, request sdk.Request, _ func(sdk.Event))
 					[]languageAnchors{{"en", english, anchor{1, "paused", 0}}, {"es", spanish, anchor{1, "pausa", 0}}}})
 		}
 		continuity := "revision-0"
-		if in.Revision != nil {
-			var previous sectionMetadata
-			if err := json.Unmarshal(in.Revision, &previous); err != nil {
-				return sdk.Response{}, err
-			}
-			continuity = previous.Continuity + "-fix"
+		if in.Prior != nil {
+			call.role = "fixer"
+			continuity = in.Prior.Continuity + "-fix"
+			call.revision = strings.Count(continuity, "-fix")
 		}
 		out = sectionMetadata{Continuity: continuity, Scenes: []string{"The cat listens."},
 			Illustrations: []illustration{{"cat", "A quiet cat in golden light.", false}}, Cues: cues,
 			Editions: []edition{{"es", translation}},
 			Delivery: []delivery{{"en", "voice-a", "Soft, with a pause."}, {"es", "voice-b", "Suave, con una pausa."}}}
 	case strings.HasPrefix(prompt, "Review the production"):
+		call.role = "reviewer"
+		call.revision = strings.Count(in.Candidate.Continuity, "-fix")
 		f.mu.Lock()
 		f.reviews[in.Story]++
 		if f.liveReviewIDs[request.AgentID] {
@@ -151,12 +170,15 @@ func (f *fixture) Run(_ context.Context, request sdk.Request, _ func(sdk.Event))
 		}
 		f.liveReviewIDs[request.AgentID] = true
 		f.mu.Unlock()
-		count := strings.Count(in.Candidate.Continuity, "-fix")
-		if count < 3 || (f.limited && in.Story == "Story Two") {
-			out = verdict{false, []string{"Check the scene continuity."}}
-		} else {
-			out = verdict{true, []string{}}
+		round, configured := f.approvalRound[in.Story]
+		if !configured {
+			round = 3
 		}
+		review := productionReview{verdict{true, []string{}}, []string{}}
+		if call.revision < round {
+			review.verdict = verdict{false, []string{"Check the scene continuity."}}
+		}
+		out = review
 	case strings.HasPrefix(prompt, "Write one production"):
 		out = map[string]string{"prompt": "Draw the cat in golden light."}
 	case strings.HasPrefix(prompt, "Inspect the first"):
@@ -170,6 +192,13 @@ func (f *fixture) Run(_ context.Context, request sdk.Request, _ func(sdk.Event))
 		out = musicScore{500, []musicNote{{"pad", 55, 0, 500, .2}, {"piano", 62, 70, 380, .15}}}
 	default:
 		return sdk.Response{}, fmt.Errorf("unknown prompt %q", prompt)
+	}
+	if call.role != "" && f.edit != nil {
+		var err error
+		out, err = f.edit(ctx, call, out)
+		if err != nil {
+			return sdk.Response{}, err
+		}
 	}
 	data, err := json.Marshal(out)
 	return sdk.Response{Structured: data}, err
@@ -207,7 +236,12 @@ func (f *fixture) Listen(ctx context.Context, _, _ string, audio []audioSample) 
 func (f *fixture) metadataReleased() bool {
 	f.state.mu.Lock()
 	defer f.state.mu.Unlock()
-	return f.state.data.Stages["story-001/metadata/approval"].Status == "complete"
+	for name, stage := range f.state.data.Stages {
+		if strings.HasSuffix(name, "/metadata/approval") && stage.Status == "complete" {
+			return true
+		}
+	}
+	return false
 }
 
 const sampleClip = "11111111-2222-4333-8444-555555555555"
@@ -447,19 +481,24 @@ func TestOfflineBundleInterruptedResume(t *testing.T) {
 	}
 }
 
-func TestRejectedStoryDoesNotBlockSibling(t *testing.T) {
+func TestRejectedStoryDoesNotBlockLaterStory(t *testing.T) {
 	f, _, editor, media := setupFixture(t, "STORY ONE\nThe bell rang. The cat paused.\n\nSTORY TWO\nThe other cat left.")
-	f.limited = true
-	if err := workflow(context.Background(), f.state, editor, media, nil); err == nil || !strings.Contains(err.Error(), "third fix") {
+	f.approvalRound = map[string]int{"Story One": 9, "Story Two": 8}
+	if err := workflow(context.Background(), f.state, editor, media, nil); err == nil || !strings.Contains(err.Error(), "8 fix rounds") {
 		t.Fatalf("expected final rejected review, got %v", err)
 	}
-	if f.reviews["Story One"] != 4 || f.reviews["Story Two"] != 4 || len(f.authors["Story Two"]) != 4 || f.submissions != 2 || f.images != 1 {
+	if f.reviews["Story One"] != 9 || f.reviews["Story Two"] != 9 || len(f.authors["Story Two"]) != 9 || f.submissions != 2 || f.images != 1 {
 		t.Fatalf("wrong review or release count: reviews=%v authors=%v Suno=%d images=%d", f.reviews, f.authors, f.submissions, f.images)
 	}
 	for key := range f.state.data.Stages {
-		if strings.HasPrefix(key, "story-002/media") || strings.HasPrefix(key, "story-002/narration") {
+		if strings.HasPrefix(key, "story-001/media") || strings.HasPrefix(key, "story-001/narration") {
 			t.Fatalf("rejected story reached %s", key)
 		}
+	}
+	blocked := f.state.data.Stages["story-001/metadata/approval"]
+	if blocked.Status != "blocked" || !strings.Contains(blocked.Error, "8 fix rounds") || len(blocked.Findings) != 1 ||
+		blocked.Findings[0] != "Section 1 · Check the scene continuity." {
+		t.Fatalf("missing final review details: %+v", blocked)
 	}
 	var index struct {
 		Stories    []storyBundle `json:"stories"`
@@ -468,7 +507,45 @@ func TestRejectedStoryDoesNotBlockSibling(t *testing.T) {
 	if err := readJSON(filepath.Join(f.state.root, "bundle", "index.json"), &index); err != nil {
 		t.Fatal(err)
 	}
-	if len(index.Stories) != 1 || len(index.Incomplete) != 1 || index.Incomplete[0] != "story-002" {
+	if len(index.Stories) != 1 || index.Stories[0].ID != "story-002" || len(index.Incomplete) != 1 || index.Incomplete[0] != "story-001" {
 		t.Fatalf("bad partial index %+v", index)
+	}
+}
+
+func TestApprovedMediaRunsDuringLaterReview(t *testing.T) {
+	f, _, editor, media := setupFixture(t, "STORY ONE\nThe cat paused.\n\nSTORY TWO\nThe other cat left.")
+	f.approvalRound = map[string]int{"Story One": 0, "Story Two": 0}
+	mediaStarted, reviewStarted := make(chan struct{}), make(chan struct{})
+	var started sync.Once
+	narrate := media.narrate
+	media.narrate = func(ctx context.Context, request, dir string) error {
+		if strings.Contains(dir, "/story-001/") {
+			started.Do(func() { close(mediaStarted) })
+			select {
+			case <-reviewStarted:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return narrate(ctx, request, dir)
+	}
+	f.edit = func(ctx context.Context, call editorialCall, out any) (any, error) {
+		if call.story == "Story Two" && call.role == "reviewer" {
+			close(reviewStarted)
+			select {
+			case <-mediaStarted:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return out, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := workflow(ctx, f.state, editor, media, nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.reviews["Story One"] != 1 || f.reviews["Story Two"] != 1 || f.active != 0 {
+		t.Fatalf("wrong early approval or cleanup: reviews=%v active=%d", f.reviews, f.active)
 	}
 }

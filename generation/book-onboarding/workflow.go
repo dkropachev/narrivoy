@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 type cueAsset struct {
@@ -222,17 +223,16 @@ func renderTracks(ctx context.Context, s *runState, e engine, p providers, sourc
 	return bundle, err
 }
 
-func processStory(ctx context.Context, s *runState, e engine, p providers, doc sourceDocument, story storyPlan, approvals []string) (storyBundle, error) {
-	bundle := storyBundle{ID: story.ID, Title: story.Title}
-	base := filepath.Join("bundle", "stories", story.ID)
-	sourcePath := filepath.Join(base, "source.txt")
-	metadataPath := filepath.Join(base, "production.json")
-	source := splitSections(doc, story)
-	draft, err := checkpoint(ctx, s, story.ID+"/metadata/approval", []any{s.data.Config, s.data.Refs, story, source}, func() (stepResult[approvedMetadata], error) {
+func approveStory(ctx context.Context, s *runState, e engine, doc sourceDocument, story storyPlan, source []sectionSource, sourcePath, metadataPath string) (approvedMetadata, error) {
+	return checkpoint(ctx, s, story.ID+"/metadata/approval", []any{s.data.Config, s.data.Refs, story, source}, func() (stepResult[approvedMetadata], error) {
 		var out stepResult[approvedMetadata]
 		var err error
 		out.Value, err = produceMetadata(ctx, s, e, story, source)
 		if err != nil {
+			var rejected *metadataRejection
+			if errors.As(err, &rejected) {
+				out.Findings = rejected.findings
+			}
 			return out, err
 		}
 		if err := atomicFile(filepath.Join(s.root, sourcePath), func(w io.Writer) error {
@@ -258,11 +258,10 @@ func processStory(ctx context.Context, s *runState, e engine, p providers, doc s
 		}
 		return out, writeJSON(filepath.Join(s.root, metadataPath), document)
 	})
-	if err != nil {
-		return bundle, fmt.Errorf("%s metadata: %w", story.ID, err)
-	}
-	bundle.Source, bundle.Metadata = bundlePath(sourcePath), bundlePath(metadataPath)
+}
 
+func processStoryMedia(ctx context.Context, s *runState, e engine, p providers, source []sectionSource, draft approvedMetadata, approvals []string, bundle storyBundle) (storyBundle, error) {
+	story := draft.Story
 	var illustrations []illustrationJob
 	var assets []cueAsset
 	for n, section := range draft.Sections {
@@ -355,16 +354,36 @@ func workflow(ctx context.Context, s *runState, e engine, p providers, approvals
 		return fmt.Errorf("story boundaries: %w", err)
 	}
 	stories := make([]*storyBundle, len(layout.Stories))
-	failed := make([]string, len(stories))
-	err = each(layout.Stories, func(i int, story storyPlan) error {
-		value, err := processStory(ctx, s, e, p, extracted, story, approvals)
-		if err != nil {
-			failed[i] = story.ID
-		} else {
-			stories[i] = &value
+	failures := make([]error, len(stories))
+	var media sync.WaitGroup
+	for i, story := range layout.Stories {
+		if err := ctx.Err(); err != nil {
+			failures[i] = err
+			break
 		}
-		return err
-	})
+		base := filepath.Join("bundle", "stories", story.ID)
+		sourcePath := filepath.Join(base, "source.txt")
+		metadataPath := filepath.Join(base, "production.json")
+		source := splitSections(extracted, story)
+		draft, err := approveStory(ctx, s, e, extracted, story, source, sourcePath, metadataPath)
+		if err != nil {
+			failures[i] = fmt.Errorf("%s metadata: %w", story.ID, err)
+			continue
+		}
+		media.Add(1)
+		go func() {
+			defer media.Done()
+			bundle := storyBundle{ID: story.ID, Title: story.Title, Source: bundlePath(sourcePath), Metadata: bundlePath(metadataPath)}
+			value, err := processStoryMedia(ctx, s, e, p, source, draft, approvals, bundle)
+			if err != nil {
+				failures[i] = err
+			} else {
+				stories[i] = &value
+			}
+		}()
+	}
+	media.Wait()
+	err = errors.Join(failures...)
 	audioReview := "listening"
 	if s.data.CodexTransport == "plain-codex" {
 		audioReview = "visual and signal-level inspection"
@@ -382,7 +401,7 @@ func workflow(ctx context.Context, s *runState, e engine, p providers, approvals
 		if story != nil {
 			bundle.Stories = append(bundle.Stories, *story)
 		} else {
-			bundle.Incomplete = append(bundle.Incomplete, failed[i])
+			bundle.Incomplete = append(bundle.Incomplete, layout.Stories[i].ID)
 		}
 	}
 	index := "bundle/index.json"

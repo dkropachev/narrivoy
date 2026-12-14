@@ -9,6 +9,7 @@ import (
 
 const sectionLimit = 5400
 const passageLimit = 900
+const maxMetadataFixRounds = 8
 
 type anchor struct {
 	Passage    int    `json:"passage"`
@@ -62,6 +63,19 @@ type sectionMetadata struct {
 type verdict struct {
 	Approved bool     `json:"approved"`
 	Findings []string `json:"findings"`
+}
+
+type productionReview struct {
+	verdict
+	BookRules []string `json:"bookRules"`
+}
+
+type metadataRejection struct {
+	findings []string
+}
+
+func (*metadataRejection) Error() string {
+	return fmt.Sprintf("Production plan still needs changes after %d fix rounds.", maxMetadataFixRounds)
 }
 
 type sectionSource struct {
@@ -257,53 +271,49 @@ func validateSection(config configuration, source sectionSource, metadata sectio
 
 const authorPrompt = `Prepare production metadata for this bounded section. The cumulative continuity field must carry forward important character appearances, settings, recurring objects and established story facts from the incoming continuity in at most 4200 UTF-8 bytes. Describe the scenes. Prepare one to three concrete, consistent illustration briefs. Set useReferences when the supplied approved visual references apply. Use distinct lowercase slug IDs within each list. For an environmental sound or instrumental music cue, cite exact evidence in the source. Include only events actually heard or textures and music the story supports. Use silence when appropriate. A short event is a one-shot (durationMs 50–30000, empty end anchor with passage 0, phrase "", occurrence 0). A bed is a loop (durationMs 0, end anchor). Give exact start/end spoken wording in each configured narration language. All passage numbers are 1-based within this section. Occurrence 0 means unique, or specify the 1-based occurrence if repeated. Start at phrase onset and end at phrase finish. A loop may span multiple passages within this section. Gain is in dB from -60 to 0, intended under voice. Use exact source passages for the source-language anchors. Supply a faithful spoken translation for each requested translation language and exactly one translated passage per source passage in the same order, preserving all details and dialogue without adding commentary. Spell out spoken numbers in translations. Do not return an edition for the original language. Provide delivery notes for each configured language and persona. Never alter the source-language script.`
 
-const reviewPrompt = `Review the production metadata against every source passage and prior continuity. Look for omitted source details, translation drift in every passage, contradictions between scenes, narration, illustration briefs and cues, fabricated or premature events, poor cue placement, and spoken-script or delivery problems. Compare current cumulative continuity against prior continuity. Other sections will be reviewed separately. Report actionable findings for this section only. Approve only if no fix is needed. An approved review has no findings; a rejected review includes findings.`
+const reviewPrompt = `Review the production metadata against every source passage, prior continuity, and the supplied bookRules. Look for omitted source details, translation drift in every passage, contradictions between scenes, narration, illustration briefs and cues, fabricated or premature events, poor cue placement, and spoken-script or delivery problems. Compare current cumulative continuity against prior continuity. Other sections will be reviewed separately. Use findings for specific changes required in this section. Approve if there are no findings. Separately, suggest up to three new bookRules that agents can apply to future work across the book. An approved section can still add bookRules. If this section needs a change, always report a finding even if you also suggest a rule. Write each rule as one actionable sentence of at most 160 characters. Use an imperative with an observable result, for example "Add flavor descriptors only where the manuscript states a flavor." Return an empty bookRules array if none are needed.`
 
-// A single story author owns all sections. Each review revision and fix uses
-// a fresh session. Already committed sections can be reused after interruption.
-func metadataPass[T any](ctx context.Context, e engine, role string, count int, work func(int, func() (agentSession, error)) (T, error)) ([]T, error) {
-	out := make([]T, count)
-	err := e.worker(ctx, func() (err error) {
-		var a agentSession
-		defer func() {
-			if a != nil {
-				err = errors.Join(err, a.Close())
+func metadataCheckpoint[T any](ctx context.Context, s *runState, e engine, name, role string, input map[string]any, work func(context.Context, agentSession) (stepResult[T], error)) (T, error) {
+	return checkpoint(ctx, s, name, input, func() (stepResult[T], error) {
+		var out stepResult[T]
+		err := e.worker(ctx, func() (err error) {
+			sessionCtx, cancel := context.WithTimeout(ctx, e.metadataTimeout)
+			defer cancel()
+			// Rules apply when work starts. Keep the original checkpoint binding
+			// so new rules do not invalidate completed work, including older runs.
+			input["bookRules"] = s.bookRules()
+			agent, err := e.start(sessionCtx, role)
+			if err == nil {
+				defer func() { err = errors.Join(err, agent.Close()) }()
+				out, err = work(sessionCtx, agent)
 			}
-		}()
-		get := func() (agentSession, error) {
-			if a != nil {
-				return a, nil
+			if errors.Is(sessionCtx.Err(), context.DeadlineExceeded) {
+				return fmt.Errorf("Production plan %s timed out after %s. Resume run to retry this checkpoint (%w)", role, e.metadataTimeout, sessionCtx.Err())
 			}
-			a, err = e.start(ctx, role)
-			return a, err
-		}
-		for i := range count {
-			out[i], err = work(i, get)
-			if err != nil {
-				return err
-			}
-		}
-		return nil
+			return errors.Join(err, sessionCtx.Err())
+		})
+		return out, err
 	})
-	return out, err
 }
 
 func produceMetadata(ctx context.Context, s *runState, e engine, story storyPlan, source []sectionSource) (approvedMetadata, error) {
 	config := s.data.Config
 	var current []sectionMetadata
-	var reviews []verdict
-	for revision := 0; revision <= 3; revision++ {
+	reviews := make([]verdict, len(source))
+	var remaining []string
+	for revision := 0; revision <= maxMetadataFixRounds; revision++ {
 		prefix := fmt.Sprintf("%s/metadata/revision-%d", story.ID, revision)
 		role := "author"
 		if revision > 0 {
 			role = "fixer"
 		}
 		continuity := ""
-		draft, err := metadataPass(ctx, e, role, len(source), func(i int, get func() (agentSession, error)) (sectionMetadata, error) {
+		draft := make([]sectionMetadata, len(source))
+		for i := range source {
 			input := map[string]any{"story": story.Title, "sectionNumber": i + 1, "sectionCount": len(source),
 				"source": source[i], "sourceLanguage": config.SourceLanguage, "translationLanguages": translations(config),
 				"narrations": config.Narrations, "previousContinuity": continuity, "availableReferences": s.data.Refs}
-			prompt := authorPrompt
+			prompt := authorPrompt + "\nApply the supplied bookRules to this section."
 			if revision > 0 {
 				input["priorSection"] = current[i]
 				input["review"] = reviews[i]
@@ -312,12 +322,9 @@ func produceMetadata(ctx context.Context, s *runState, e engine, story storyPlan
 					input["nextSectionScenes"] = current[i+1].Scenes
 				}
 			}
-			out, err := checkpoint(ctx, s, fmt.Sprintf("%s/draft-%04d", prefix, i+1), input, func() (stepResult[sectionMetadata], error) {
+			out, err := metadataCheckpoint(ctx, s, e, fmt.Sprintf("%s/draft-%04d", prefix, i+1), role, input, func(ctx context.Context, agent agentSession) (stepResult[sectionMetadata], error) {
 				var out stepResult[sectionMetadata]
-				agent, err := get()
-				if err != nil {
-					return out, err
-				}
+				var err error
 				for range 2 {
 					out.Value, err = ask[sectionMetadata](ctx, agent, prompt, input)
 					if err != nil {
@@ -330,14 +337,16 @@ func produceMetadata(ctx context.Context, s *runState, e engine, story storyPlan
 				}
 				return out, err
 			})
+			if err != nil {
+				return approvedMetadata{}, err
+			}
 			continuity = out.Continuity
-			return out, err
-		})
-		if err != nil {
-			return approvedMetadata{}, err
+			draft[i] = out
 		}
 		current = draft
-		reviews, err = metadataPass(ctx, e, "reviewer", len(source), func(i int, get func() (agentSession, error)) (verdict, error) {
+		remaining = nil
+		approved := true
+		for i := range source {
 			input := map[string]any{"story": story.Title, "sectionNumber": i + 1, "sourceLanguage": config.SourceLanguage,
 				"source": source[i], "candidate": current[i], "narrations": config.Narrations}
 			if i > 0 {
@@ -347,30 +356,25 @@ func produceMetadata(ctx context.Context, s *runState, e engine, story storyPlan
 			if i+1 < len(source) {
 				input["nextScenes"] = current[i+1].Scenes
 			}
-			return checkpoint(ctx, s, fmt.Sprintf("%s/review-%04d", prefix, i+1), input, func() (stepResult[verdict], error) {
-				var out stepResult[verdict]
-				agent, err := get()
-				if err != nil {
-					return out, err
-				}
-				out.Value, err = ask[verdict](ctx, agent, reviewPrompt, input)
-				out.Findings = out.Value.Findings
+			review, err := metadataCheckpoint(ctx, s, e, fmt.Sprintf("%s/review-%04d", prefix, i+1), "production-reviewer", input, func(ctx context.Context, agent agentSession) (stepResult[verdict], error) {
+				result, err := ask[productionReview](ctx, agent, reviewPrompt, input)
 				if err == nil {
-					err = ensureReview(out.Value)
+					err = ensureReview(result.verdict)
 				}
-				return out, err
+				return stepResult[verdict]{Value: result.verdict, Findings: result.Findings, BookRules: result.BookRules}, err
 			})
-		})
-		if err != nil {
-			return approvedMetadata{}, err
-		}
-		approved := true
-		for _, review := range reviews {
+			if err != nil {
+				return approvedMetadata{}, err
+			}
+			reviews[i] = review
 			approved = approved && review.Approved
+			for _, finding := range review.Findings {
+				remaining = append(remaining, fmt.Sprintf("Section %d · %s", i+1, finding))
+			}
 		}
 		if approved {
 			return approvedMetadata{Revision: revision, Story: story, Sections: current}, nil
 		}
 	}
-	return approvedMetadata{}, fmt.Errorf("metadata rejected after review of the third fix")
+	return approvedMetadata{}, &metadataRejection{findings: remaining}
 }

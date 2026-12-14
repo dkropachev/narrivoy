@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	sdk "github.com/dkropachev/universal-ai-sdk"
 )
@@ -19,8 +20,9 @@ type agentSession interface {
 }
 
 type engine struct {
-	start func(context.Context, string) (agentSession, error)
-	slots chan struct{}
+	start           func(context.Context, string) (agentSession, error)
+	slots           chan struct{}
+	metadataTimeout time.Duration
 }
 
 func (e engine) worker(ctx context.Context, work func() error) error {
@@ -78,7 +80,10 @@ func newTeam(backend sdk.Backend, directory, model string, cap int) (*sdk.Orches
 	if err != nil {
 		return nil, engine{}, err
 	}
-	return team, engine{func(ctx context.Context, role string) (agentSession, error) { return team.Start(ctx, role) }, make(chan struct{}, cap)}, nil
+	return team, engine{
+		start: func(ctx context.Context, role string) (agentSession, error) { return team.Start(ctx, role) },
+		slots: make(chan struct{}, cap), metadataTimeout: 6 * time.Minute,
+	}, nil
 }
 
 func codexBackend(directory string) sdk.Backend {
@@ -128,7 +133,8 @@ func schemas() map[string]schema {
 		"midi": integer, "startMs": integer, "durationMs": integer, "gain": number}))})
 	return map[string]schema{
 		"reader": reader, "seam": reader, "author": section, "fixer": section, "reviewer": review,
-		"illustrator": obj(schema{"prompt": str}), "image-reviewer": review,
+		"production-reviewer": obj(schema{"approved": scalar("boolean"), "findings": arr(str), "bookRules": arr(str)}),
+		"illustrator":         obj(schema{"prompt": str}), "image-reviewer": review,
 		"sound": sound, "music": music,
 	}
 }
