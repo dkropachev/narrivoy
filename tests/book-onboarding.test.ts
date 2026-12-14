@@ -3,7 +3,7 @@ import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
-import {downloadSunoTake} from '../generation/book-onboarding-bridge.js';
+import {downloadSunoTake,subscriptionFragments} from '../generation/book-onboarding-bridge.js';
 import {recordSubscriptionPassageWithRetry} from '../generation/onboarding-speech.js';
 import {SpeechDisconnectedError} from '../generation/rpc.js';
 import type {SunoCall} from '../generation/suno.js';
@@ -41,6 +41,19 @@ test('Codex narration retries the same passage after an App Server disconnect', 
   if (++attempts === 1) throw new SpeechDisconnectedError('SIGTERM');
  });
  assert.equal(attempts, 2);
+});
+
+test('Codex fallback fragments reconstruct the exact passage across sentence and word breaks', () => {
+ const first = 'The three bears stopped at the cottage near the edge of the forest.';
+ const second = 'Golden Hair turned from the doorway, waved to her grandmother and led the three bears toward the quiet room.';
+ const third = 'The small bear listened while the others put down their belongings beside the old wooden door.';
+ assert.deepEqual(subscriptionFragments('The bear paused.', 'en'), ['The bear paused.']);
+ assert.deepEqual(subscriptionFragments(`${first} ${second}\n\n${third}`, 'en'), [`${first} ${second}`, third]);
+ const phrase = 'Золотоволоска медленно вышла из дома и оглянулась на деревья';
+ const sentence = Array(8).fill(phrase).join(' ') + '.';
+ const parts = subscriptionFragments(sentence, 'ru');
+ assert(parts.every(part => part.length >= 70 && part.length <= 200));
+ assert.equal(parts.join(' '), sentence);
 });
 
 test('Codex narration bounds disconnect recovery and stops for rejection or cancellation', async () => {

@@ -1,8 +1,8 @@
 import {execFile} from 'node:child_process';
 import {createReadStream, createWriteStream} from 'node:fs';
 import {createHash, randomUUID} from 'node:crypto';
-import {mkdir, mkdtemp, rename, rm} from 'node:fs/promises';
-import {dirname, join, resolve} from 'node:path';
+import {mkdir, mkdtemp, rename, rm, writeFile} from 'node:fs/promises';
+import {dirname, join, relative, resolve} from 'node:path';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -160,8 +160,73 @@ async function verifyTake(input: PassageRequest, file: string, original: string,
  return result;
 }
 
+export function subscriptionFragments(script: string, language: string) {
+ const maximum = 200;
+ const minimum = 70;
+ const sentenceEnds = [...new Intl.Segmenter(language, {granularity: 'sentence'}).segment(script)]
+  .map(({index, segment}) => index + segment.length);
+ const clauseEnds = [...script.matchAll(/;\s+/gu)].map(match => match.index + match[0].length);
+ const boundaries = [...sentenceEnds, ...clauseEnds].sort((a, b) => a - b);
+ const fragments: string[] = [];
+ let start = 0;
+ while (script.length - start > maximum) {
+  const limit = Math.min(start + maximum, script.length - minimum);
+  const preferred = boundaries.filter(end => end >= start + minimum && end <= limit).at(-1);
+  const wordEnd = [...script.slice(start, limit + 1).matchAll(/\s+/gu)].at(-1)?.index;
+  const end = preferred ?? (wordEnd === undefined ? start : start + wordEnd);
+  if (end < start + minimum) break;
+  fragments.push(script.slice(start, end).trim());
+  start = end;
+ }
+ fragments.push(script.slice(start).trim());
+ return fragments;
+}
+
+async function recordVerifiedFragment(input: PassageRequest, directory: string,
+ verifyPath: string, verifierSha256: string) {
+ await mkdir(directory, {recursive: true, mode: 0o700});
+ const request = join(directory, 'script.json');
+ await atomicJson(request, input);
+ const notes = `${input.deliveryNotes ?? ''} Read this part as a continuous audiobook passage. Begin with the first printed word and stop after the last. Use no acknowledgments or commentary.`;
+ let fresh = 0;
+ let findings: string[] = [];
+ for (let number = 1; fresh < 3; number++) {
+  signal.throwIfAborted();
+  const original = join(directory, `capture-${number}.wav`);
+  if (!await sha256(original)) {
+   const temporary = join(directory, 'recording.wav');
+   await recordSubscriptionPassageWithRetry(input.script, input.language, temporary, notes, signal);
+   await rename(temporary, original);
+   fresh++;
+  }
+  const audio = join(directory, `verified-${number}.wav`);
+  const report = join(directory, `verification-${number}.json`);
+  const checked = await verifyTake(input, request, original, audio, report, verifyPath, verifierSha256);
+  if (checked.accepted) return audio;
+  findings = checked.findings;
+ }
+ throw Error(`Codex did not produce a verified passage fragment in three new attempts. ${findings.join(' ')}`);
+}
+
+async function recordFragmentedSubscriptionPassage(input: PassageRequest, fragments: string[],
+ output: string, verifyPath: string, verifierSha256: string) {
+ const directory = dirname(output);
+ const received: string[] = [];
+ for (const [i, script] of fragments.entries()) {
+  const folder = join(directory, `fragment-${i + 1}-${hash({script, language: input.language})}`);
+  received.push(await recordVerifiedFragment({...input, script}, folder, verifyPath, verifierSha256));
+ }
+ const list = join(directory, 'fragments.txt');
+ const assembled = join(directory, 'assembled.wav');
+ await writeFile(list, received.map(file => `file '${relative(directory, file)}'\n`).join(''), {mode: 0o600});
+ await exec('ffmpeg', ['-nostdin', '-v', 'error', '-xerror', '-y', '-f', 'concat', '-i', list,
+  '-map', '0:a:0', '-c:a', 'pcm_s16le', assembled], {signal});
+ await rename(assembled, output);
+}
+
 async function narrateCodex(input: PassageRequest, file: string, verifyPath: string, verifierSha256: string) {
  const directory = dirname(file);
+ const fragments = subscriptionFragments(input.script, input.language);
  const findings: string[] = [];
  let freshTakes = 0;
  for (let attempt = 1; freshTakes < 3; attempt++) {
@@ -175,7 +240,11 @@ async function narrateCodex(input: PassageRequest, file: string, verifyPath: str
   const original = join(take, 'take.wav');
   if (!await sha256(original)) {
    const capture = join(take, 'capture.wav');
-   await recordSubscriptionPassageWithRetry(input.script, input.language, capture, input.deliveryNotes ?? '', signal);
+   if (attempt >= 4 && attempt % 2 === 0 && fragments.length > 1) {
+    await recordFragmentedSubscriptionPassage(input, fragments, capture, verifyPath, verifierSha256);
+   } else {
+    await recordSubscriptionPassageWithRetry(input.script, input.language, capture, input.deliveryNotes ?? '', signal);
+   }
    await rename(capture, original);
    freshTakes++;
   }

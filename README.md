@@ -209,7 +209,9 @@ overrides.
 Set `narrationProvider` to `codex` to use the workstation's signed-in Codex
 voice through Google Chrome. Omit the Suno references for those narration
 pairs. Each take is independently transcribed and timed against the whole
-approved passage. Set `animatedScenes` to `true` to include reviewed motion
+approved passage. After repeated rejection of a long passage, a later attempt
+can record its phrases separately and verify the assembled narration against
+the same approved passage. Set `animatedScenes` to `true` to include reviewed motion
 briefs and per-language shot timings keyed to the verified narration in the
 bundle. Illustrations are complete still references. The motion briefs describe
 alternate poses, crops, and layered action. This mode requires a source-language
