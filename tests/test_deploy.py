@@ -1,5 +1,6 @@
 """Exercise production failure boundaries without Google credentials or writes."""
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -64,6 +65,95 @@ class ConfigurationTests(unittest.TestCase):
         with patch.dict(os.environ, self.env, clear=True), self.assertRaisesRegex(SystemExit, 'Invalid workload'):
             writer.main()
         self.assertFalse(self.path.exists())
+
+
+class StageApiTests(unittest.TestCase):
+    def setUp(self):
+        config = {'project_number': '123456', 'service': 'narrivoy-api'}
+        for name, value in [('CONFIG', config), ('PROJECT', 'narrivoy'), ('REGION', 'us-east1')]:
+            patcher = patch.object(deploy, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.source = {
+            'latestReadyRevision': 'current-reader-00003',
+            'latestCreatedRevision': 'current-reader-00003',
+            'trafficStatuses': [{'revision': 'current-reader-00003', 'percent': 100}],
+            'ingress': 'INGRESS_TRAFFIC_ALL',
+            'invokerIamDisabled': True,
+            'uri': 'https://current-reader.run.app',
+            'template': {
+                'revision': 'current-reader-00003',
+                'serviceAccount': 'reader@narrivoy.iam.gserviceaccount.com',
+                'volumes': [{'name': 'cloudsql', 'cloudSqlInstance': {'instances': ['narrivoy:us-east1:reader-db']}}],
+                'containers': [{
+                    'image': 'us-east1-docker.pkg.dev/narrivoy/backend/api@sha256:' + 'a' * 64,
+                    'env': [
+                        {'name': 'DB_PASSWORD', 'valueSource': {'secretKeyRef': {'secret': 'reader-db', 'version': '1'}}},
+                        {'name': 'PUBSUB_AUDIENCE', 'value': 'https://current-reader.run.app/play/notifications'},
+                    ],
+                }],
+            },
+        }
+
+    def test_stages_new_service_with_same_runtime_and_new_notification_audience(self):
+        calls = [io.BytesIO(json.dumps(self.source).encode()), io.BytesIO(b'{"name":"operations/staging"}')]
+        with (
+            patch.object(deploy, 'gc', return_value='test-token') as gc,
+            patch.object(deploy.urllib.request, 'urlopen', side_effect=calls) as urlopen,
+            patch('builtins.print'),
+        ):
+            deploy.stage_api('current-reader', validate_only=False)
+
+        gc.assert_called_once_with('auth', 'print-access-token', capture=True)
+        read, create = [call.args[0] for call in urlopen.call_args_list]
+        services = 'https://run.googleapis.com/v2/projects/narrivoy/locations/us-east1/services'
+        self.assertEqual(read.full_url, services + '/current-reader')
+        self.assertEqual(read.get_method(), 'GET')
+        self.assertEqual(create.full_url, services + '?serviceId=narrivoy-api&validateOnly=false')
+        self.assertEqual(create.get_method(), 'POST')
+        body = json.loads(create.data)
+        self.assertFalse(body['invokerIamDisabled'])
+        self.assertNotIn('trafficStatuses', body)
+        self.assertNotIn('uri', body)
+        template = body['template']
+        self.assertNotIn('revision', template)
+        expected = self.source['template']
+        self.assertEqual(template['volumes'], expected['volumes'])
+        self.assertEqual(template['serviceAccount'], expected['serviceAccount'])
+        container = template['containers'][0]
+        self.assertEqual(container['image'], expected['containers'][0]['image'])
+        self.assertEqual(container['env'][0], expected['containers'][0]['env'][0])
+        self.assertEqual(container['env'][1], {
+            'name': 'PUBSUB_AUDIENCE',
+            'value': 'https://narrivoy-api-123456.us-east1.run.app/play/notifications',
+        })
+
+    def test_validate_only_submits_a_non_persisting_request(self):
+        calls = [io.BytesIO(json.dumps(self.source).encode()), io.BytesIO(b'{"done":true}')]
+        with (
+            patch.object(deploy, 'gc', return_value='test-token'),
+            patch.object(deploy.urllib.request, 'urlopen', side_effect=calls) as urlopen,
+            patch('builtins.print'),
+        ):
+            deploy.stage_api('current-reader', validate_only=True)
+        self.assertTrue(urlopen.call_args.args[0].full_url.endswith('&validateOnly=true'))
+
+    def test_does_not_copy_an_unreleased_template(self):
+        self.source['latestCreatedRevision'] = 'current-reader-00004'
+        response = io.BytesIO(json.dumps(self.source).encode())
+        with (
+            patch.object(deploy, 'gc', return_value='test-token'),
+            patch.object(deploy.urllib.request, 'urlopen', return_value=response) as urlopen,
+        ):
+            with self.assertRaisesRegex(RuntimeError, 'latest ready revision'):
+                deploy.stage_api('current-reader', validate_only=False)
+        urlopen.assert_called_once()
+
+    def test_refuses_to_stage_over_the_source(self):
+        with patch.object(deploy, 'gc') as gc:
+            with self.assertRaisesRegex(RuntimeError, 'names must differ'):
+                deploy.stage_api('narrivoy-api', validate_only=False)
+        gc.assert_not_called()
 
 
 class ReleaseTests(unittest.TestCase):

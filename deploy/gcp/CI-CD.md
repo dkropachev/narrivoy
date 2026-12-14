@@ -97,6 +97,92 @@ require the workstation to be online. **Stage reader package** validates the
 output for the production publication job, which publishes the package to the
 live reader catalog.
 
+## Move production to the Narrivoy hostname
+
+Cloud Run assigns a permanent URL to each service. To move the hosted back
+office and reader API to `narrivoy-api`, stage a second service in the same
+project and region. Keep both services on the same Cloud SQL database and
+package bucket during the hostname transition.
+[Cloud Run service management](https://docs.cloud.google.com/run/docs/managing/services).
+
+1. Read the current service name from the GitHub `production` environment's
+   `GCP_API_SERVICE`. Record the current job prefix (`GCP_RESOURCE_PREFIX`,
+   or the current service name with `-api` removed), the old API origin, the
+   Android release origin, and the Pub/Sub push endpoint, audience and identity.
+   Finish any active production deployment before staging.
+2. In the owner's private deployment config, set `service` to
+   `narrivoy-api`, `resource_prefix` to the current job prefix, and
+   `sql_instance` to the current instance. Set the numeric `project_number`.
+   Validate and then stage the replacement with the project owner account.
+
+   ```sh
+   current_service=$(gh variable get GCP_API_SERVICE --env production)
+   python3 deploy/gcp/manage.py stage-api --source "$current_service" --validate-only
+   python3 deploy/gcp/manage.py stage-api --source "$current_service"
+   ```
+
+   The command creates a private service from the current serving template and
+   pinned image. It carries over the runtime identity, SQL attachment, sizing,
+   and secret references. If a previous staging attempt already created the
+   service, inspect that service and its operation in Cloud Run before
+   continuing. Wait for its revision to be ready. Set the new service's
+   public access to match the existing API and add
+   `https://narrivoy-api-187757930898.us-east1.run.app` to the existing Google
+   OAuth web client's authorized JavaScript origins. Keep the old origin
+   listed while old clients use it.
+3. Open a deep link on the new origin and sign in again. Browser sessions are
+   scoped to the origin. Verify the catalog and a private package on the new
+   host, and check that hosted run details can reach the workstation worker.
+   Update back-office bookmarks, store listings and the workstation's
+   `BACKOFFICE_SALES_ORIGIN` if it points at the old host.
+4. Update the existing `play-purchases-api` Pub/Sub push subscription's
+   endpoint and OIDC audience to the new HTTPS origin plus
+   `/play/notifications`. The staged service expects that audience. Keep the
+   existing push identity and subscription, then verify a Play test
+   notification reaches the new endpoint.
+   [Pub/Sub push authentication](https://docs.cloud.google.com/pubsub/docs/authenticate-push-subscriptions).
+5. Set `GCP_RESOURCE_PREFIX` to the current job prefix in `production` before
+   changing `GCP_API_SERVICE` to `narrivoy-api`. This keeps deploying the
+   existing migration, publication and reconciliation jobs. Run the production
+   workflow for the current `prod` commit and verify it updates the new
+   service. Set `GCP_API_SERVICE` and `BACKEND_URL` in `release-preparation` to
+   the new service and HTTPS origin, then prepare and verify a signed Android
+   release. Older APKs have the old API origin compiled in. Keep the old API
+   serving those clients until they have migrated. Deliver compatible backend
+   releases to both services while they share the database.
+
+For rollback during the transition, restore the previous production and
+release-preparation variables, subscription endpoint and OIDC audience, and
+use the old origin for browser sign-in. Both services use the same data, so
+this rollback does not require a database restore.
+
+### Retire the internal resource names
+
+Migrate the internal names after the hostname transition. A Cloud SQL instance
+name requires a replacement instance.
+[Cloud SQL instance naming](https://docs.cloud.google.com/sql/docs/postgres/troubleshooting).
+
+- Prepare Narrivoy-named API, jobs, scheduler and push identities with their
+  existing Cloud SQL, storage, Secret Manager, Play Console and scheduler or
+  Pub/Sub permissions. Grant the production deployer access to use the new
+  API and job identities. Provision Narrivoy-named migration, publication and
+  reconciliation jobs and retain a single active reconciliation schedule.
+  Create a Narrivoy-named database password secret using the cloned database's
+  existing credential and update the service and job secret references as they
+  move to the new instance.
+- Pause writes from both API services, publication, reconciliation and Play
+  notifications before the final Cloud SQL clone to `narrivoy-postgres`.
+  Keep Pub/Sub messages queued during this window. Update the SQL attachment
+  and `INSTANCE_CONNECTION_NAME` on both API services and all active jobs.
+  Validate the cloned data and apply the current schema before resuming
+  writes. Once writes resume on the new instance, a switch back requires
+  reconciling those writes.
+- Update `GCP_SQL_INSTANCE`, the owner's private config and the production
+  job prefix to match the newly provisioned resources. Verify the production
+  workflow targets them before retiring the old jobs and identities. Keep
+  any runtime identity and secret references that an active service still
+  uses. Retire the old Cloud Run service only after client traffic has moved.
+
 ## Deploy to production
 
 The production target is the existing Cloud Run service in project
