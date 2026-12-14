@@ -2,7 +2,9 @@ import {icon,escape} from './ui.js';
 
 export const stages={sourced:'Sourced',queued:'Queued',running:'Processing','awaiting-approval':'Awaiting approval',blocked:'Blocked',review:'Ready for review',published:'Published'};
 export const phaseView=book=>Object.hasOwn(stages,book.stage)?book.stage:'sourced';
-export const badge=stage=>`<span class="stage ${stage}">${stages[stage]}</span>`;
+export const isProcessing=book=>phaseView(book)==='running'&&!book.recorded;
+export const needsAttention=book=>['blocked','awaiting-approval'].includes(phaseView(book));
+export const badge=(stage,recorded=false)=>`<span class="stage ${stage}${stage==='running'&&!recorded?' live-stage':''}">${recorded&&stage==='running'?'Was processing':stages[stage]}</span>`;
 
 const milestoneNames=[
  ['extract','Manuscript extraction'],
@@ -25,7 +27,7 @@ function stageItems(book){
  return milestoneNames.map(([id,name])=>{
   const item=book.milestones?.[id];
   const state=Object.hasOwn(milestoneText,item?.state)?item.state:book.runId?'unknown':'waiting';
-  return {id,name,state,detail:item?.findings?.[0]??item?.detail??''};
+  return {id,name,state,label:state==='running'&&book.recorded?'Was in progress':milestoneText[state],detail:item?.findings?.[0]??item?.detail??''};
  });
 }
 
@@ -34,29 +36,39 @@ function planBlocker(plan){
  const reason=first??plan?.detail;
  if(!reason)return '';
  return `<section class="note warning plan-blocker" aria-label="Production plan blocked">
-  <h3>Production plan blocked</h3><p>${escape(reason)}</p>
+  <h2>Production plan blocked</h2><p>${escape(reason)}</p>
   ${more.length?`<details><summary>${more.length} more ${more.length===1?'finding':'findings'}</summary>
    <ul>${more.map(finding=>`<li>${escape(finding)}</li>`).join('')}</ul></details>`:''}
  </section>`;
 }
 
-function segmentBar(items){
- return `<span class="milestone-track" aria-hidden="true">${items.map(item=>`<span class="${item.state}"></span>`).join('')}</span>`;
+function segmentBar(items,live){
+ return `<span class="milestone-track" aria-hidden="true">${items.map(item=>`<span class="${item.state}${live&&item.state==='running'?' live-segment':''}"></span>`).join('')}</span>`;
 }
 function doneCount(items){
  return items.filter(item=>item.state==='done'||item.state==='skipped').length;
 }
 const summaries=new WeakMap();
+export function activityText(book){
+ const items=stageItems(book);
+ if(isProcessing(book))return items.filter(item=>item.state==='running').map(item=>item.name).join(' · ')||'Checkpoint details pending';
+ if(book.recorded)return 'Last recorded';
+ if(phaseView(book)==='awaiting-approval')return 'Suno download approval';
+ if(phaseView(book)==='blocked')return items.find(item=>item.state==='blocked')?.name??'';
+ return '';
+}
 function buttonLabel(book,items){
  const status=phaseView(book);
  const summary=items.every(item=>item.state==='unknown')?'Checkpoints unrecorded':
   `${doneCount(items)} of ${items.length} stages complete${items.some(item=>item.state==='skipped')?' or not needed':''}`;
- return `${book.title}: ${summary}, ${stages[status]}. Show stage details`;
+ const phase=book.recorded&&status==='running'?'Was processing':stages[status];
+ return `${book.title}: ${summary}, ${phase}${book.recorded?', last recorded':''}. Show stage details`;
 }
 function buttonContent(book,items){
- return `<span class="milestone-label">${badge(phaseView(book))}<span class="milestone-count num">${items.every(item=>item.state==='unknown')?'–':doneCount(items)}/${items.length}</span></span>
- ${segmentBar(items)}`;
+ return `<span class="milestone-label">${badge(phaseView(book),book.recorded)}<span class="milestone-count num">${items.every(item=>item.state==='unknown')?'–':doneCount(items)}/${items.length}</span></span>
+ ${segmentBar(items,isProcessing(book))}`;
 }
+export const progressCell=book=>`${progressButton(book)}<span class="progress-context">${escape(activityText(book))}</span>`;
 export function progressButton(book){
  const items=stageItems(book);
  return `<button type="button" class="milestone-trigger" data-action="stage-popover" data-progress="${escape(book.runId??book.id)}"
@@ -69,17 +81,17 @@ export function pipelineDetails(book,detailed=false){
  const blocker=detailed?planBlocker(blockedPlan(book)):'';
  return `${blocker}
  <div class="milestone-heading">
-  <div><h3 ${detailed?'':'id="stage-popover-title" tabindex="-1"'}>${detailed?'Pipeline stages':escape(book.title)}</h3>
+  <div>${detailed?'<h2>Pipeline stages</h2>':`<h3 id="stage-popover-title" tabindex="-1">${escape(book.title)}</h3>`}
    <p class="small muted num">${items.every(item=>item.state==='unknown')?'Checkpoints unrecorded':`${done} of ${items.length} stages complete${items.some(item=>item.state==='skipped')?' or not needed':''}`}${stateLabel}</p></div>
   ${detailed?'':`<button type="button" class="button quiet icon stage-close" data-action="close-stage-popover" aria-label="Close stage details">${icon('close')}</button>`}
  </div>
- ${detailed?segmentBar(items):''}
+ ${detailed?segmentBar(items,isProcessing(book)):''}
  <ul class="milestone-list ${detailed?'milestone-full':''}">${items.map(item=>`
-  <li>
+  <li data-state="${item.state}"${isProcessing(book)&&item.state==='running'?' class="live-checkpoint"':''}>
    <span class="milestone-dot ${item.state}" aria-hidden="true">${item.state==='done'?icon('check'):''}</span>
    <div class="milestone-description"><strong>${item.name}</strong>
     ${item.detail&&!(blocker&&item.id==='plan')&&(detailed||['running','blocked','approval'].includes(item.state))?`<p>${escape(item.detail)}</p>`:''}</div>
-   <span class="milestone-state ${item.state}">${milestoneText[item.state]}</span>
+   <span class="milestone-state ${item.state}">${item.label}</span>
   </li>`).join('')}</ul>`;
 }
 
@@ -190,6 +202,11 @@ export function bindProgress(root,books){
   const content=buttonContent(book,items);
   if(label!==trigger.getAttribute('aria-label'))trigger.setAttribute('aria-label',label);
   if(trigger.innerHTML.trim()!==content.trim())trigger.innerHTML=content;
+  const context=trigger.nextElementSibling;
+  if(context?.classList.contains('progress-context')){
+   const activity=activityText(book);
+   if(context.textContent!==activity)context.textContent=activity;
+  }
   if(stageTrigger!==trigger)continue;
   const popover=document.getElementById('stage-popover');
   const details=document.createElement('template');
@@ -197,7 +214,9 @@ export function bindProgress(root,books){
   const heading=popover.querySelector('.milestone-heading div');
   heading.querySelector('h3').textContent=book.title;
   heading.querySelector('p').textContent=details.content.querySelector('.milestone-heading p').textContent;
-  popover.querySelector('.milestone-list').replaceWith(details.content.querySelector('.milestone-list'));
+  const list=popover.querySelector('.milestone-list');
+  const next=details.content.querySelector('.milestone-list');
+  if(!list.isEqualNode(next))list.replaceWith(next);
   positionStagePopover();
  }
 }

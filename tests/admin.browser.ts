@@ -124,7 +124,7 @@ try {
  await page.getByText('Production plan still needs changes after 8 fix rounds.').waitFor();
  await page.getByText('Section 1 · Check the scene continuity.').waitFor();
  await page.getByRole('button',{name:'Resume run',exact:true}).click();
- await page.getByRole('button',{name:'Approval',exact:true}).click();
+ await page.getByRole('button',{name:'Review Suno take'}).click();
  await page.getByRole('button',{name:'Approve download and resume'}).click();
  await page.getByRole('dialog').getByRole('button',{name:'Approve and resume'}).click();
  await page.locator('#run-state').getByText('Ready for review',{exact:true}).waitFor();
@@ -206,19 +206,20 @@ try {
    return route.fulfill({json:hostedProfile});
   });
   await restoredPage.route('**/admin/api/onboarding/submissions',route=>route.fulfill({json:{books:[]}}));
-  await restoredPage.route('**/admin/api/onboarding/rabbit-1',route=>route.fulfill({json:{id:'rabbit-1',name:'Peter Rabbit',stages:[]}}));
+  await restoredPage.route('**/admin/api/onboarding',route=>route.fulfill({json:{runs:[{id:'rabbit-1',bookId:'rabbit',name:'Peter Rabbit',stage:'blocked'}]}}));
+  await restoredPage.route('**/admin/api/onboarding/rabbit-1',route=>route.fulfill({json:{id:'rabbit-1',stage:'blocked',running:false,complete:false,stages:[]}}));
   await restoredPage.route('**/admin/api/codex',route=>route.fulfill({json:{status:'signed-in'}}));
   await restoredPage.goto(`${address}/admin/#runs/rabbit-1`,{waitUntil:'domcontentloaded'});
   await restoreStarted;
   assert.equal(await restoredPage.locator('#sign-in-panel').isVisible(),false);
   assert.equal(await restoredPage.locator('#session-status').textContent(),'Opening back office…');
   allowRestore();
-  await restoredPage.getByRole('heading',{name:'Run details',exact:true}).waitFor();
+  await restoredPage.getByRole('heading',{name:'Peter Rabbit',exact:true}).waitFor();
   assert.ok(restoredPage.url().endsWith('/admin/#runs/rabbit-1'));
   assert.equal(await restoredPage.locator('#sign-in-panel').isVisible(),false);
   assert.equal(googleLoads,0);
   await restoredPage.reload();
-  await restoredPage.getByRole('heading',{name:'Run details',exact:true}).waitFor();
+  await restoredPage.getByRole('heading',{name:'Peter Rabbit',exact:true}).waitFor();
   assert.equal(googleLoads,0);
  }finally{await restoredPage.close();}
  assert.equal(hostedSignIns,1);
@@ -314,19 +315,19 @@ try {
   await page.setViewportSize({width:390,height:844});
   await page.screenshot({path:join(screenshotDir,'runs-mobile.png'),fullPage:true});
  }
- let voiceComplete=false;
+ let voiceComplete=false,workerOnline=true,runLoading=true,detailOnline=true;
  const milestones=()=>({
   extract:{state:'done'},sections:{state:'done'},plan:{state:'done'},translation:{state:'done'},
   art:{state:'done'},voice:{state:voiceComplete?'done':'running'},effects:{state:'done'},music:{state:'running'},
   mix:{state:'waiting'},bundle:{state:'waiting'},
  });
  await page.unroute('**/admin/api/onboarding');
- await page.route('**/admin/api/onboarding',route=>route.fulfill({json:{runs:[
-  {id:'rabbit-1',bookId:'rabbit',name:'Peter Rabbit',stage:'running',milestones:milestones()},
- ]}}));
- await page.route('**/admin/api/onboarding/rabbit-1',route=>route.fulfill({json:{
+ await page.route('**/admin/api/onboarding',route=>workerOnline?route.fulfill({json:{runs:[
+  {id:'rabbit-1',bookId:'rabbit',name:'Peter Rabbit',stage:runLoading?'running':'review',milestones:milestones()},
+ ]}}):route.fulfill({status:503,json:{error:'The workstation is unavailable.'}}));
+ await page.route('**/admin/api/onboarding/rabbit-1',route=>detailOnline?route.fulfill({json:{
   id:'rabbit-1',stage:'running',running:true,complete:false,stages:[],milestones:milestones(),
- }}));
+ }}):route.fulfill({status:503,json:{error:'The workstation is unavailable.'}}));
  await page.getByRole('button',{name:'Refresh',exact:true}).click();
  await page.locator('#run-state').getByText(/Processing/).waitFor();
  await page.setViewportSize({width:1440,height:900});
@@ -345,6 +346,44 @@ try {
  assert.equal(await page.evaluate(()=>document.activeElement?.id),'stage-popover-title');
  await page.keyboard.press('Escape');
  assert.equal(await page.locator('#run-progress .milestone-trigger').getAttribute('aria-expanded'),'false');
+
+ const animation=()=>page.locator('#run-progress .live-stage').evaluate(node=>getComputedStyle(node,'::after').animationName);
+ assert.equal(await animation(),'checkpoint-pulse');
+ await page.emulateMedia({reducedMotion:'reduce'});
+ assert.equal(await animation(),'none');
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ detailOnline=false;
+ await page.locator('#run-state').getByText('Was processing',{exact:true}).waitFor({timeout:12000});
+ assert.equal(await page.locator('#run-detail .live-stage, #run-detail .live-segment').count(),0);
+
+ await page.getByRole('link',{name:'Runs',exact:true}).click();
+ await page.locator('#runs-connection').getByText('Live updates',{exact:true}).waitFor();
+ await page.getByRole('button',{name:/^Processing 1$/}).click();
+ await page.getByRole('table',{name:'Recent runs'}).getByText('Peter Rabbit').waitFor();
+ const runSearch=page.getByRole('searchbox',{name:'Search book title or run ID'});
+ await runSearch.fill('rabbit');
+ await runSearch.focus();
+ if(screenshotDir)await page.screenshot({path:join(screenshotDir,'runs-live.png')});
+ runLoading=false;
+ await page.getByText('No runs match that search.').waitFor({timeout:12000});
+ assert.equal(await runSearch.inputValue(),'rabbit');
+ assert.equal(await page.evaluate(()=>document.activeElement?.id),'run-search');
+
+ runLoading=true;
+ await page.getByRole('link',{name:'Book list',exact:true}).click();
+ await page.locator('#catalog-connection').getByText('Live updates',{exact:true}).waitFor();
+ await page.getByRole('button',{name:/^Processing 1$/}).click();
+ await page.getByRole('link',{name:'Open run for Peter Rabbit'}).waitFor();
+ if(screenshotDir)await page.screenshot({path:join(screenshotDir,'catalog-live.png')});
+ workerOnline=false;
+ await page.locator('#catalog-connection').getByText(/Worker offline/).waitFor({timeout:12000});
+ await page.getByText('No books are processing',{exact:true}).waitFor();
+ await page.getByRole('button',{name:/^All titles/}).click();
+ await page.locator('#onboarding-view').getByText('Was processing',{exact:true}).waitFor();
+ assert.equal(await page.locator('#onboarding-view .live-stage, #onboarding-view .live-segment').count(),0);
+ workerOnline=true;
+ await page.locator('#catalog-connection').getByText('Live updates',{exact:true}).waitFor({timeout:12000});
+ await page.locator('#onboarding-view .live-stage').getByText('Processing',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Sign out'}).click();
  await page.getByText('Signed out.',{exact:true}).waitFor();
  assert.equal((await page.context().cookies()).length,0);
