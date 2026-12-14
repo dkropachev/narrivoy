@@ -38,6 +38,7 @@ type stage struct {
 	Artifacts        []artifact        `json:"artifacts,omitempty"`
 	ProviderIDs      []string          `json:"providerIds,omitempty"`
 	Findings         []string          `json:"findings,omitempty"`
+	RuleContext      *[]string         `json:"ruleContext,omitempty"`
 	Approval         *downloadApproval `json:"downloadApproval,omitempty"`
 	PendingDownloads []string          `json:"pendingSunoDownloadIds,omitempty"`
 	Error            string            `json:"error,omitempty"`
@@ -73,6 +74,7 @@ type stepResult[T any] struct {
 	ProviderIDs      []string
 	Findings         []string
 	BookRules        []string
+	RuleContext      *[]string
 	Approval         *downloadApproval
 	PendingDownloads []string
 }
@@ -150,6 +152,25 @@ func (s *runState) bookRules() []string {
 	rules := make([]string, 0, len(s.data.BookRules))
 	for _, entry := range s.data.BookRules {
 		rules = append(rules, entry.Rule)
+	}
+	return rules
+}
+
+func (s *runState) rulesForDraft(name string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	draft := s.data.Stages[name]
+	if draft.RuleContext != nil {
+		return append([]string{}, (*draft.RuleContext)...)
+	}
+	// Older drafts preceded the snapshot field. Use the retained provenance
+	// to recover rules already recorded when the draft completed.
+	rules := make([]string, 0, len(s.data.BookRules))
+	for _, entry := range s.data.BookRules {
+		origin := s.data.Stages[entry.Checkpoint]
+		if origin.Status == "complete" && !origin.Updated.After(draft.Updated) {
+			rules = append(rules, entry.Rule)
+		}
 	}
 	return rules
 }
@@ -238,6 +259,7 @@ func checkpoint[T any](ctx context.Context, s *runState, name string, input any,
 	}
 	result, err := work()
 	record.Findings = result.Findings
+	record.RuleContext = result.RuleContext
 	if result.ProviderIDs != nil {
 		record.ProviderIDs = result.ProviderIDs
 	}

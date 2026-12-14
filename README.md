@@ -236,8 +236,10 @@ verified review, with up to eight more fix rounds before the next pause. It
 retries a timed-out checkpoint in the same round. Approved stories can generate
 media while plans for later stories are reviewed in manuscript order. The run
 manifest keeps book rules from reviewers and passes them to later plan authors,
-fixers, and reviewers. Each section uses a fresh agent for each role with a
-six-minute limit for startup and work.
+fixers, and reviewers. It records the rules provided to each draft. Reviewers
+use that snapshot for editorial conventions and check each draft against the
+manuscript and production requirements. Each section uses a fresh agent for
+each role with a six-minute limit for startup and work.
 
 `RUN_DIR/bundle/index.json` lists the available stories and any incomplete
 story IDs. Paths in the index and cue timelines are relative to `bundle/`. The

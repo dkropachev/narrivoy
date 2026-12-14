@@ -68,6 +68,13 @@ func TestBookRulesAcrossSectionsStoriesAndRestart(t *testing.T) {
 	if got := saved.bookRules(); !reflect.DeepEqual(got, rules) {
 		t.Fatalf("rules after restart = %v, want %v", got, rules)
 	}
+	legacyKey := "story-001/metadata/revision-0/draft-0002"
+	legacy := saved.data.Stages[legacyKey]
+	legacy.RuleContext = nil
+	saved.data.Stages[legacyKey] = legacy
+	if got := saved.rulesForDraft(legacyKey); len(got) != 0 {
+		t.Fatalf("older draft gained rules after it was written: %v", got)
+	}
 	ctx = context.Background()
 	draft, err := produceMetadata(ctx, saved, editor, first, source)
 	if err != nil || draft.Revision != 1 {
@@ -97,6 +104,14 @@ func TestBookRulesAcrossSectionsStoriesAndRestart(t *testing.T) {
 		}
 		if !reflect.DeepEqual(call.rules, want) {
 			t.Errorf("call %d (%s %s section %d) rules = %v, want %v", i, call.story, call.role, call.section, call.rules, want)
+		}
+		if call.role == "reviewer" {
+			if i == 3 {
+				want = []string{}
+			}
+			if !reflect.DeepEqual(call.draftRules, want) {
+				t.Errorf("review %d received draft rules %v, want %v", i, call.draftRules, want)
+			}
 		}
 	}
 	if calls[3].role != "reviewer" || calls[3].section != 2 || calls[4].role != "fixer" || calls[5].role != "fixer" ||

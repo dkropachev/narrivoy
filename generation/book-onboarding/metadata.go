@@ -290,11 +290,13 @@ func metadataCheckpoint[T any](ctx context.Context, s *runState, e engine, name,
 			defer cancel()
 			// Rules apply when work starts. Keep the original checkpoint binding
 			// so new rules do not invalidate completed work, including older runs.
-			input["bookRules"] = s.bookRules()
+			rules := s.bookRules()
+			input["bookRules"] = rules
 			agent, err := e.start(sessionCtx, role)
 			if err == nil {
 				defer func() { err = errors.Join(err, agent.Close()) }()
 				out, err = work(sessionCtx, agent)
+				out.RuleContext = &rules
 			}
 			if errors.Is(sessionCtx.Err(), context.DeadlineExceeded) {
 				return fmt.Errorf("Production plan %s timed out after %s. Resume run to retry this checkpoint (%w)", role, e.metadataTimeout, sessionCtx.Err())
@@ -376,9 +378,10 @@ func produceMetadata(ctx context.Context, s *runState, e engine, story storyPlan
 				// Pass review context only to fresh sessions so old checkpoints retain their binding.
 				input["sectionCount"] = len(source)
 				input["previousFindings"] = reviews[i].Findings
-				prompt := reviewPrompt
+				input["draftBookRules"] = s.rulesForDraft(fmt.Sprintf("%s/draft-%04d", prefix, i+1))
+				prompt := reviewPrompt + "\nUse draftBookRules as the editorial conventions supplied to this draft. Newer bookRules can guide later drafts. When a newer rule points to a problem with this draft, substantiate the finding with the source, established continuity, or a production requirement."
 				if config.AnimatedScenes {
-					prompt += "\nCheck that each animated shot depicts the same supported action in every language while its exact anchors are spoken. Flag unsupported or premature motion."
+					prompt += "\nCheck that each animated shot depicts the same supported action in every language while its exact anchors are spoken. Check the actual staging described in the shot. A shot may hold a still setup until the spoken action starts. Its illustration is a design reference, and the shot brief can specify what is visible in its own opening. Flag unsupported or premature motion and contradictions with synchronized cues."
 				}
 				result, err := ask[productionReview](ctx, agent, prompt, input)
 				if err == nil {

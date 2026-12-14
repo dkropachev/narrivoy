@@ -79,6 +79,7 @@ type editorialCall struct {
 	role, story, agentID, continuity string
 	section, revision                int
 	rules                            []string
+	draftRules                       []string
 }
 
 func (f *fixture) Run(ctx context.Context, request sdk.Request, _ func(sdk.Event)) (sdk.Response, error) {
@@ -97,11 +98,13 @@ func (f *fixture) Run(ctx context.Context, request sdk.Request, _ func(sdk.Event
 		Candidate  sectionMetadata  `json:"candidate"`
 		Continuity string           `json:"previousContinuity"`
 		Rules      []string         `json:"bookRules"`
+		DraftRules []string         `json:"draftBookRules"`
 	}
 	if err := json.Unmarshal([]byte(arguments), &in); err != nil {
 		return sdk.Response{}, err
 	}
-	call := editorialCall{story: in.Story, agentID: request.AgentID, continuity: in.Continuity, section: in.Section, rules: in.Rules}
+	call := editorialCall{story: in.Story, agentID: request.AgentID, continuity: in.Continuity, section: in.Section,
+		rules: in.Rules, draftRules: in.DraftRules}
 	var out any
 	switch {
 	case strings.HasPrefix(prompt, "Identify structural"):
