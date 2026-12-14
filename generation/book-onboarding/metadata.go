@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 )
 
@@ -307,6 +309,38 @@ func metadataCheckpoint[T any](ctx context.Context, s *runState, e engine, name,
 	})
 }
 
+func reuseApprovedReview(ctx context.Context, s *runState, name, previous string, input map[string]any) (bool, error) {
+	data, err := json.Marshal(input)
+	if err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	current, prior := s.data.Stages[name], s.data.Stages[previous]
+	s.mu.Unlock()
+	if current.Status != "" || prior.Status != "complete" || prior.InputHash != digest(data) || prior.Output == nil || !s.valid(*prior.Output) {
+		return false, nil
+	}
+	var result verdict
+	if err := readJSON(filepath.Join(s.root, prior.Output.Path), &result); err != nil {
+		return false, err
+	}
+	if !result.Approved || ensureReview(result) != nil {
+		return false, nil
+	}
+	evidence := *prior.Output
+	if len(prior.Artifacts) > 0 {
+		// A carried-forward review keeps the original independent verdict.
+		evidence = prior.Artifacts[0]
+		if !s.valid(evidence) {
+			return false, nil
+		}
+	}
+	_, err = checkpoint(ctx, s, name, input, func() (stepResult[verdict], error) {
+		return stepResult[verdict]{Value: result, Paths: []string{evidence.Path}, RuleContext: prior.RuleContext}, nil
+	})
+	return err == nil, err
+}
+
 func produceMetadata(ctx context.Context, s *runState, e engine, story storyPlan, source []sectionSource) (approvedMetadata, error) {
 	config := s.data.Config
 	var current []sectionMetadata
@@ -373,7 +407,18 @@ func produceMetadata(ctx context.Context, s *runState, e engine, story storyPlan
 			if i+1 < len(source) {
 				input["nextScenes"] = current[i+1].Scenes
 			}
-			review, err := metadataCheckpoint(ctx, s, e, fmt.Sprintf("%s/review-%04d", prefix, i+1), "production-reviewer", input, func(ctx context.Context, agent agentSession) (stepResult[verdict], error) {
+			key := fmt.Sprintf("%s/review-%04d", prefix, i+1)
+			if revision > 0 && reviews[i].Approved {
+				prior := fmt.Sprintf("%s/review-%04d", metadataRevisionPrefix(config, story.ID, revision-1), i+1)
+				reused, err := reuseApprovedReview(ctx, s, key, prior, input)
+				if err != nil {
+					return approvedMetadata{}, err
+				}
+				if reused {
+					continue
+				}
+			}
+			review, err := metadataCheckpoint(ctx, s, e, key, "production-reviewer", input, func(ctx context.Context, agent agentSession) (stepResult[verdict], error) {
 				reviewed = true
 				// Pass review context only to fresh sessions so old checkpoints retain their binding.
 				input["sectionCount"] = len(source)

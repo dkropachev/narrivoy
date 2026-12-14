@@ -123,6 +123,50 @@ func TestBookRulesAcrossSectionsStoriesAndRestart(t *testing.T) {
 	}
 }
 
+func TestCarryForwardApprovalWithUnchangedReviewInput(t *testing.T) {
+	for _, mode := range []string{"unchanged context", "changed next scene"} {
+		t.Run(mode, func(t *testing.T) {
+			f, _, editor, _ := setupFixture(t, "The cat paused.")
+			story := storyPlan{ID: "story-001", Title: "Story One"}
+			source := []sectionSource{{Passages: []string{"The cat paused."}}, {Passages: []string{"The cat left."}}}
+			f.approvalRound = map[string]int{story.Title: 0}
+			f.edit = func(_ context.Context, call editorialCall, out any) (any, error) {
+				switch call.role {
+				case "fixer":
+					draft := out.(sectionMetadata)
+					if call.section == 1 {
+						draft.Continuity = "revision-0"
+					} else if mode == "changed next scene" {
+						draft.Scenes = []string{"The cat leaves."}
+					}
+					return draft, nil
+				case "reviewer":
+					if call.section == 2 && call.revision == 0 {
+						review := out.(productionReview)
+						review.verdict = verdict{false, []string{"Preserve the cat's departure."}}
+						return review, nil
+					}
+				}
+				return out, nil
+			}
+			approved, err := produceMetadata(context.Background(), f.state, editor, story, source)
+			if err != nil || approved.Revision != 1 {
+				t.Fatalf("revision = %d, error = %v", approved.Revision, err)
+			}
+			first := f.state.data.Stages["story-001/metadata/revision-0/review-0001"]
+			second := f.state.data.Stages["story-001/metadata/revision-1/review-0001"]
+			if mode == "unchanged context" {
+				if f.reviews[story.Title] != 3 || second.InputHash != first.InputHash || len(second.Artifacts) != 1 ||
+					second.Artifacts[0] != *first.Output {
+					t.Fatalf("missing original approval evidence: reviews = %v, stage = %+v", f.reviews, second)
+				}
+			} else if f.reviews[story.Title] != 4 || second.InputHash == first.InputHash || len(second.Artifacts) != 0 {
+				t.Fatalf("changed context was not independently reviewed: reviews = %v, stage = %+v", f.reviews, second)
+			}
+		})
+	}
+}
+
 func TestResumeOldFixLimitAtRoundFour(t *testing.T) {
 	f, _, editor, _ := setupFixture(t, "The cat paused.")
 	doc := sourceDocument{Text: "The cat paused."}
