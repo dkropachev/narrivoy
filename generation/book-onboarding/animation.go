@@ -7,7 +7,7 @@ import (
 
 const animationSectionLimit = 1800
 
-const animationPrompt = `Plan ordered shots of character or environmental motion supported by the manuscript. Describe who moves, what they do, and what should be visible. Use each illustration as a visual reference. Anchor the same action in every narration language using exact start and end phrases in a single passage. Keep windows in narration order and leave them disjoint. Cite evidence inside the source-language window. Use the wording in the final translations when choosing anchors. Provide one to twenty-four shots.`
+const animationPrompt = `Plan ordered shots of character or environmental motion supported by the manuscript. Describe who moves, what they do, and what should be visible. Each illustration brief must specify one standalone still as a visual reference. Describe alternate poses, crops, moving parts and layered timing in the shot action. Anchor the same action in every narration language using exact start and end phrases in a single passage. Keep windows in narration order and leave them disjoint. Cite evidence inside the source-language window. Use the wording in the final translations when choosing anchors. Provide one to twenty-four shots.`
 
 type animatedShot struct {
 	ID             string            `json:"id"`

@@ -161,13 +161,19 @@ func makeIllustration(ctx context.Context, s *runState, e engine, p providers, s
 			"references": refs, "model": s.data.Config.ImageModel, "transport": s.data.CodexTransport}
 		_, err := checkpoint(ctx, s, key, input, func() (stepResult[string], error) {
 			var out stepResult[string]
-			prompt, err := checkpoint(ctx, s, key+"/prompt", input, func() (stepResult[string], error) {
+			brief := "Write one production prompt for OpenAI Image adhering to the scene brief and continuity. Avoid text on the image. Approved references, if available, will be attached to the image request."
+			promptInput := any(input)
+			if s.data.Config.AnimatedScenes {
+				brief = "Write one production prompt for OpenAI Image for a single static illustration in one scene. Choose a concrete moment from the production brief and specify the characters, positions, props, lighting and framing appropriate to that moment. Preserve the approved visual continuity and manuscript details. Treat alternate views, future animation poses and editable layers as directions for later animation. Do not request a multi-panel image, layers or a contact sheet. Include story-critical lettering explicitly requested for this moment in the source language, and avoid other text. Approved references will be attached when available."
+				promptInput = map[string]any{"production": input, "sourceLanguage": s.data.Config.SourceLanguage, "output": "one static reference illustration"}
+			}
+			prompt, err := checkpoint(ctx, s, key+"/prompt", promptInput, func() (stepResult[string], error) {
 				var prompt stepResult[string]
 				err := e.session(ctx, "illustrator", func(a agentSession) error {
 					type answer struct {
 						Prompt string `json:"prompt"`
 					}
-					x, err := ask[answer](ctx, a, "Write one production prompt for OpenAI Image adhering to the scene brief and continuity. Avoid text on the image. Approved references, if available, will be attached to the image request.", input)
+					x, err := ask[answer](ctx, a, brief, promptInput)
 					prompt.Value = strings.TrimSpace(x.Prompt)
 					if err == nil && prompt.Value == "" {
 						return fmt.Errorf("illustrator returned an empty prompt")
@@ -178,6 +184,13 @@ func makeIllustration(ctx context.Context, s *runState, e engine, p providers, s
 			})
 			if err != nil {
 				return out, err
+			}
+			reviewInput := any(input)
+			if s.data.Config.AnimatedScenes {
+				// Make the agreed still visible to the reviewer and keep old
+				// decisions about a different render brief out of this review.
+				reviewInput = map[string]any{"production": promptInput, "stillPrompt": prompt}
+				prompt = "Create one finished storybook illustration showing a single scene. Use one full-frame composition.\n" + prompt
 			}
 			fresh := 0
 			for attempt := 1; fresh < mediaCandidatesPerRun; attempt++ {
@@ -197,9 +210,9 @@ func makeIllustration(ctx context.Context, s *runState, e engine, p providers, s
 					return out, err
 				}
 				candidateKey := fmt.Sprintf("%s/candidate-%d-review", key, attempt)
-				review, err := checkpoint(ctx, s, candidateKey, []any{input, digest(data)}, func() (stepResult[verdict], error) {
+				review, err := checkpoint(ctx, s, candidateKey, []any{reviewInput, digest(data)}, func() (stepResult[verdict], error) {
 					fresh++
-					return reviewIllustration(ctx, s, e, input, data, refs, id)
+					return reviewIllustration(ctx, s, e, reviewInput, data, refs, id)
 				})
 				if err != nil {
 					return out, err
@@ -245,7 +258,11 @@ func reviewIllustration(ctx context.Context, s *runState, e engine, input any, d
 	}
 	err = e.session(ctx, "image-reviewer", func(a agentSession) error {
 		var err error
-		out.Value, err = ask[verdict](ctx, a, "Inspect the first attached image against the scene brief and continuity. Compare to any later attachments, which are the approved references. Reject visible contradictions, missing key scene details, or image artifacts with specific findings.", input, blocks...)
+		prompt := "Inspect the first attached image against the scene brief and continuity. Compare to any later attachments, which are the approved references. Reject visible contradictions, missing key scene details, or image artifacts with specific findings."
+		if s.data.Config.AnimatedScenes {
+			prompt = "Inspect the first attached image as a single finished static illustration. Check that stillPrompt chose a coherent moment supported by the approved production brief and that the image depicts it with the required details and continuity. Compare to any later attachments, which are the approved references. Reject contact sheets, mismatched characters, incorrect props, missing details required in this moment, and visible artifacts. Give specific corrections. Alternate poses, motion and editable layers belong to the animation brief and do not appear in a static reference."
+		}
+		out.Value, err = ask[verdict](ctx, a, prompt, input, blocks...)
 		out.Findings = out.Value.Findings
 		if err != nil {
 			return err

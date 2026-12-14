@@ -81,6 +81,7 @@ type editorialCall struct {
 	rules                            []string
 	draftRules                       []string
 	findings                         []string
+	stillPrompt                      string
 }
 
 func (f *fixture) Run(ctx context.Context, request sdk.Request, _ func(sdk.Event)) (sdk.Response, error) {
@@ -89,24 +90,25 @@ func (f *fixture) Run(ctx context.Context, request sdk.Request, _ func(sdk.Event
 	}
 	prompt, arguments, _ := strings.Cut(request.Content[0].Text, "\n\nInput JSON:\n")
 	var in struct {
-		Story      string           `json:"story"`
-		Excerpt    string           `json:"excerpt"`
-		Source     sectionSource    `json:"source"`
-		Chunk      int              `json:"chunkNumber"`
-		Seam       int              `json:"seamByte"`
-		Section    int              `json:"sectionNumber"`
-		Prior      *sectionMetadata `json:"priorSection"`
-		Candidate  sectionMetadata  `json:"candidate"`
-		Continuity string           `json:"previousContinuity"`
-		Rules      []string         `json:"bookRules"`
-		DraftRules []string         `json:"draftBookRules"`
-		Findings   []string         `json:"reviewFindings"`
+		Story       string           `json:"story"`
+		Excerpt     string           `json:"excerpt"`
+		Source      sectionSource    `json:"source"`
+		Chunk       int              `json:"chunkNumber"`
+		Seam        int              `json:"seamByte"`
+		Section     int              `json:"sectionNumber"`
+		Prior       *sectionMetadata `json:"priorSection"`
+		Candidate   sectionMetadata  `json:"candidate"`
+		Continuity  string           `json:"previousContinuity"`
+		Rules       []string         `json:"bookRules"`
+		DraftRules  []string         `json:"draftBookRules"`
+		Findings    []string         `json:"reviewFindings"`
+		StillPrompt string           `json:"stillPrompt"`
 	}
 	if err := json.Unmarshal([]byte(arguments), &in); err != nil {
 		return sdk.Response{}, err
 	}
 	call := editorialCall{story: in.Story, agentID: request.AgentID, continuity: in.Continuity, section: in.Section,
-		rules: in.Rules, draftRules: in.DraftRules, findings: in.Findings}
+		rules: in.Rules, draftRules: in.DraftRules, findings: in.Findings, stillPrompt: in.StillPrompt}
 	var out any
 	switch {
 	case strings.HasPrefix(prompt, "Identify structural"):

@@ -78,6 +78,33 @@ func TestResumeRejectedIllustrations(t *testing.T) {
 	}
 }
 
+func TestAnimatedIllustrationRendersAnIndependentlyReviewedStill(t *testing.T) {
+	f, _, editor, media := setupFixture(t, "The cat paused.")
+	f.state.data.Config.AnimatedScenes = true
+	provider := &retryMedia{fixture: f}
+	media.media = provider
+	story := storyPlan{ID: "story-001", Title: "The cat"}
+	if err := f.state.update(story.ID+"/metadata/approval", stage{Status: "complete"}); err != nil {
+		t.Fatal(err)
+	}
+	var reviewed string
+	f.edit = func(_ context.Context, call editorialCall, out any) (any, error) {
+		if call.role == "image-reviewer" {
+			reviewed = call.stillPrompt
+		}
+		return out, nil
+	}
+	image := illustration{"cat", "The cat pauses in golden light. Split the moving head and tail into layers.", false}
+	section := sectionMetadata{Continuity: "The cat has amber fur."}
+	if _, err := makeIllustration(context.Background(), f.state, editor, media, story, 0, section, image); err != nil {
+		t.Fatal(err)
+	}
+	if reviewed != "Draw the cat in golden light." || len(provider.prompts) != 1 ||
+		!strings.Contains(provider.prompts[0], "single scene") || !strings.Contains(provider.prompts[0], reviewed) {
+		t.Fatalf("prompt = %q, reviewed still = %q", provider.prompts, reviewed)
+	}
+}
+
 func TestResumeRejectedSoundCues(t *testing.T) {
 	f, _, editor, media := setupFixture(t, "The bell rang.")
 	provider := &retryMedia{fixture: f}
