@@ -1,4 +1,4 @@
-"""Verify an entire Suno passage using independent local Faster Whisper."""
+"""Verify an entire recorded passage using independent local Faster Whisper."""
 import json
 import math
 import os

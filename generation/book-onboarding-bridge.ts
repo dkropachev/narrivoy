@@ -1,6 +1,6 @@
 import {execFile} from 'node:child_process';
 import {createReadStream, createWriteStream} from 'node:fs';
-import {createHash} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, rename, rm} from 'node:fs/promises';
 import {dirname, join, resolve} from 'node:path';
 import {Readable} from 'node:stream';
@@ -10,6 +10,7 @@ import {promisify} from 'node:util';
 import {z} from 'zod';
 import {atomicJson, hash, readJson} from '../shared/io.js';
 import {renderAmbience, type RenderCue} from './ambience-audio.js';
+import {recordSubscriptionPassage} from './onboarding-speech.js';
 import {generateReferencePassage, referenceCoverRequest} from './reference-narration.js';
 import {SunoToolError, withSuno, type SunoCall} from './suno.js';
 
@@ -18,6 +19,8 @@ type PassageRequest = {
  language: string;
  persona: string;
  reference: string;
+ narrationProvider?: 'codex' | 'suno';
+ deliveryNotes?: string;
  passage: string;
  script: string;
  approvedDownloads: string[];
@@ -137,6 +140,57 @@ export async function downloadSunoTake(call: SunoCall, id: string, out: string, 
  return 'downloaded' as const;
 }
 
+type Verification = {
+ accepted: boolean; findings: string[]; durationMs?: number; timings?: unknown[];
+ inputSha256?: string; audioSha256?: string; verifierSha256?: string;
+};
+
+async function verifyTake(input: PassageRequest, file: string, original: string, wav: string, report: string,
+ verifyPath: string, verifierSha256: string) {
+ const previous = await optional(report) as Verification | undefined;
+ const inputSha256 = await sha256(original);
+ if (inputSha256 && previous?.inputSha256 === inputSha256 && previous.verifierSha256 === verifierSha256 &&
+     (!previous.accepted || previous.audioSha256 && previous.audioSha256 === await sha256(wav))) return previous;
+ await exec(input.asrPython, [verifyPath, file, original, wav, report], {signal, maxBuffer: 1024 * 1024});
+ const result = await readJson(report) as Verification;
+ result.inputSha256 = inputSha256;
+ result.verifierSha256 = verifierSha256;
+ if (result.accepted) result.audioSha256 = await sha256(wav);
+ await atomicJson(report, result);
+ return result;
+}
+
+async function narrateCodex(input: PassageRequest, file: string, verifyPath: string, verifierSha256: string) {
+ const directory = dirname(file);
+ const findings: string[] = [];
+ let freshTakes = 0;
+ for (let attempt = 1; freshTakes < 3; attempt++) {
+  signal.throwIfAborted();
+  const take = join(directory, `codex-${attempt}`);
+  await mkdir(take, {recursive: true, mode: 0o700});
+  const identity = join(take, 'id.json');
+  const retained = await optional(identity);
+  const clipId = retained ? uuid.parse(retained) : randomUUID();
+  if (!retained) await atomicJson(identity, clipId);
+  const original = join(take, 'take.wav');
+  if (!await sha256(original)) {
+   const capture = join(take, 'capture.wav');
+   await recordSubscriptionPassage(input.script, input.language, capture, input.deliveryNotes ?? '', signal);
+   await rename(capture, original);
+   freshTakes++;
+  }
+  const wav = join(take, 'passage.wav');
+  const review = join(take, 'verification.json');
+  const checked = await verifyTake(input, file, original, wav, review, verifyPath, verifierSha256);
+  if (!checked.accepted) findings.push(...checked.findings.map(note => `${clipId}: ${note}`));
+  await atomicJson(join(directory, 'journal.json'), {findings: findings.slice(-12)});
+  if (checked.accepted) return atomicJson(join(directory, 'accepted.json'), {
+   clipId, audio: wav, review, original, durationMs: checked.durationMs, timings: checked.timings,
+  });
+ }
+ throw Error('Codex did not produce a verified full-script take in three attempts.');
+}
+
 async function narrate(file: string) {
  const input = await readJson(file) as PassageRequest;
  const approvals = input.approvedDownloads ?? [];
@@ -146,6 +200,7 @@ async function narrate(file: string) {
  const verifyPath = join(import.meta.dirname, 'book-onboarding', 'verify.py');
  const verifierSha256 = await sha256(verifyPath);
  if (!verifierSha256) throw Error('The local Faster Whisper verifier is missing.');
+ if (input.narrationProvider === 'codex') return narrateCodex(input, file, verifyPath, verifierSha256);
  const directory = dirname(file);
  const base = referenceCoverRequest(input.reference, input.script, input.title,
   Math.max(40, Math.min(180, Math.ceil(input.script.length / 8) + 8)));
@@ -185,28 +240,15 @@ async function narrate(file: string) {
      const original = join(take, 'take.mp3');
      const wav = join(take, 'passage.wav');
      const verifier = join(take, 'verification.json');
-     let checked = await optional(verifier) as {
-      accepted: boolean; findings: string[]; durationMs?: number; timings?: unknown[];
-      inputSha256?: string; audioSha256?: string; verifierSha256?: string;
-     } | undefined;
-     if (checked?.verifierSha256 !== verifierSha256 || !checked?.inputSha256 || checked.inputSha256 !== await sha256(original) ||
-       (checked.accepted && (!checked.audioSha256 || checked.audioSha256 !== await sha256(wav)))) {
-      const status = await downloadSunoTake(call, clip.id, original, approvals.includes(clip.id));
-      if (status === 'requires_credit') {
-       pending.add(clip.id);
-       await save();
-       continue;
-      }
-      pending.delete(clip.id);
+     const status = await downloadSunoTake(call, clip.id, original, approvals.includes(clip.id));
+     if (status === 'requires_credit') {
+      pending.add(clip.id);
       await save();
-      await exec(input.asrPython, [verifyPath, file, original, wav, verifier],
-       {signal, maxBuffer: 1024 * 1024});
-      checked = await readJson(verifier) as NonNullable<typeof checked>;
-      checked.inputSha256 = await sha256(original);
-      checked.verifierSha256 = verifierSha256;
-      if (checked.accepted) checked.audioSha256 = await sha256(wav);
-      await atomicJson(verifier, checked);
+      continue;
      }
+     pending.delete(clip.id);
+     await save();
+     const checked = await verifyTake(input, file, original, wav, verifier, verifyPath, verifierSha256);
      if (checked.accepted) {
       pending.clear();
       await save();

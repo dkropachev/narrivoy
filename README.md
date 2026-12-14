@@ -206,6 +206,13 @@ Paths in the config resolve relative to that file. `asrModel` defaults to
 directory. `codexModel`, `imageModel`, and `audioReviewModel` are optional model
 overrides.
 
+Set `narrationProvider` to `codex` to use the workstation's signed-in Codex
+voice through Google Chrome. Omit the Suno references for those narration
+pairs. Each take is independently transcribed and timed against the whole
+approved passage. Set `animatedScenes` to `true` to include reviewed motion
+briefs and per-language shot timings keyed to the verified narration in the
+bundle. This mode requires a source-language narrator.
+
 ```sh
 npm run book:onboard -- run manuscript.epub --config config.json
 npm --silent run book:onboard -- status RUN_DIR

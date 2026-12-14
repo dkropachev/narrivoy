@@ -69,6 +69,12 @@ jobs:
           cat "$RUNNER_TEMP/ffmpeg-install.log"
           test "$rust_status" -eq 0 && test "$ffmpeg_status" -eq 0
       - run: npm test
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: generation/book-onboarding/go.mod
+          cache-dependency-path: generation/book-onboarding/go.sum
+      - run: go -C generation/book-onboarding test -race ./...
+      - run: go -C generation/book-onboarding build -o "$RUNNER_TEMP/book-onboard" .
       - run: npm run test:db
       - run: python3 -m unittest discover -s tests -p 'test_deploy.py' -v
 

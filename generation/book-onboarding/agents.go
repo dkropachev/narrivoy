@@ -114,16 +114,24 @@ func schemas() map[string]schema {
 	reader := obj(schema{"boundaries": arr(boundary)})
 	review := obj(schema{"approved": scalar("boolean"), "findings": arr(str)})
 	anchor := obj(schema{"passage": integer, "phrase": str, "occurrence": integer})
+	anchors := arr(obj(schema{"language": str, "start": anchor, "end": anchor}))
 	cue := obj(schema{"id": str, "kind": enumeration("sound", "music"), "brief": str, "evidence": anchor,
 		"mode": enumeration("loop", "one-shot"), "durationMs": integer, "gainDb": number,
-		"anchors": arr(obj(schema{"language": str, "start": anchor, "end": anchor}))})
-	section := obj(schema{
+		"anchors": anchors})
+	sectionFields := schema{
 		"continuity": str, "scenes": arr(str),
 		"illustrations": arr(obj(schema{"id": str, "brief": str, "useReferences": scalar("boolean")})),
 		"cues":          arr(cue),
 		"editions":      arr(obj(schema{"language": str, "passages": arr(str)})),
 		"delivery":      arr(obj(schema{"language": str, "persona": str, "notes": str})),
-	})
+	}
+	section := obj(sectionFields)
+	animatedFields := make(schema, len(sectionFields)+1)
+	for key, field := range sectionFields {
+		animatedFields[key] = field
+	}
+	animatedFields["animation"] = arr(obj(schema{"id": str, "illustrationId": str, "action": str, "evidence": anchor, "anchors": anchors}))
+	animatedSection := obj(animatedFields)
 	sound := obj(schema{"seed": integer, "durationMs": integer, "layers": arr(obj(schema{
 		"wave": enumeration("sine", "triangle", "noise"), "startMs": integer, "durationMs": integer, "gain": number,
 		"hz": number, "endHz": number, "lowHz": number, "highHz": number, "attackMs": integer, "releaseMs": integer,
@@ -133,6 +141,7 @@ func schemas() map[string]schema {
 		"midi": integer, "startMs": integer, "durationMs": integer, "gain": number}))})
 	return map[string]schema{
 		"reader": reader, "seam": reader, "author": section, "fixer": section, "reviewer": review,
+		"animation-author": animatedSection, "animation-fixer": animatedSection,
 		"production-reviewer": obj(schema{"approved": scalar("boolean"), "findings": arr(str), "bookRules": arr(str)}),
 		"illustrator":         obj(schema{"prompt": str}), "image-reviewer": review,
 		"sound": sound, "music": music,
