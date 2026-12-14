@@ -80,6 +80,7 @@ type editorialCall struct {
 	section, revision                int
 	rules                            []string
 	draftRules                       []string
+	findings                         []string
 }
 
 func (f *fixture) Run(ctx context.Context, request sdk.Request, _ func(sdk.Event)) (sdk.Response, error) {
@@ -99,12 +100,13 @@ func (f *fixture) Run(ctx context.Context, request sdk.Request, _ func(sdk.Event
 		Continuity string           `json:"previousContinuity"`
 		Rules      []string         `json:"bookRules"`
 		DraftRules []string         `json:"draftBookRules"`
+		Findings   []string         `json:"reviewFindings"`
 	}
 	if err := json.Unmarshal([]byte(arguments), &in); err != nil {
 		return sdk.Response{}, err
 	}
 	call := editorialCall{story: in.Story, agentID: request.AgentID, continuity: in.Continuity, section: in.Section,
-		rules: in.Rules, draftRules: in.DraftRules}
+		rules: in.Rules, draftRules: in.DraftRules, findings: in.Findings}
 	var out any
 	switch {
 	case strings.HasPrefix(prompt, "Identify structural"):
@@ -185,11 +187,13 @@ func (f *fixture) Run(ctx context.Context, request sdk.Request, _ func(sdk.Event
 	case strings.HasPrefix(prompt, "Write one production"):
 		out = map[string]string{"prompt": "Draw the cat in golden light."}
 	case strings.HasPrefix(prompt, "Inspect the first"):
+		call.role = "image-reviewer"
 		if len(request.Content) != 2 || !bytes.Equal(request.Content[1].Image.Data, f.png) {
 			return sdk.Response{}, fmt.Errorf("illustration reviewer did not receive the actual image")
 		}
 		out = verdict{true, []string{}}
 	case strings.HasPrefix(prompt, "Design a procedural"):
+		call.role = "sound"
 		out = soundRecipe{1, 160, []soundLayer{{Wave: "sine", StartMs: 0, DurationMs: 160, Gain: .5, Hz: 1500, EndHz: 1300, AttackMs: 20, ReleaseMs: 120}}}
 	case strings.HasPrefix(prompt, "Compose a brief"):
 		out = musicScore{500, []musicNote{{"pad", 55, 0, 500, .2}, {"piano", 62, 70, 380, .15}}}

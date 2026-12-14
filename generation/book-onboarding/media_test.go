@@ -1,0 +1,125 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+type retryMedia struct {
+	*fixture
+	prompts    []string
+	cueDigests []string
+}
+
+func (p *retryMedia) Image(ctx context.Context, model, prompt string, refs []string) ([]byte, string, error) {
+	p.prompts = append(p.prompts, prompt)
+	return p.fixture.Image(ctx, model, prompt, refs)
+}
+
+func (p *retryMedia) Listen(ctx context.Context, model, brief string, samples []audioSample) (verdict, string, error) {
+	review, id, err := p.fixture.Listen(ctx, model, brief, samples)
+	if err != nil {
+		return review, id, err
+	}
+	digest, err := fileHash(samples[0].Path)
+	if err != nil {
+		return verdict{}, id, err
+	}
+	p.cueDigests = append(p.cueDigests, digest)
+	if len(p.cueDigests) <= 2 {
+		return verdict{false, []string{fmt.Sprintf("Cue finding %d.", len(p.cueDigests))}}, id, nil
+	}
+	return review, id, nil
+}
+
+func TestResumeRejectedIllustrations(t *testing.T) {
+	f, _, editor, media := setupFixture(t, "The cat paused.")
+	provider := &retryMedia{fixture: f}
+	media.media = provider
+	story := storyPlan{ID: "story-001", Title: "The cat"}
+	if err := f.state.update(story.ID+"/metadata/approval", stage{Status: "complete"}); err != nil {
+		t.Fatal(err)
+	}
+	reviews := 0
+	f.edit = func(_ context.Context, call editorialCall, out any) (any, error) {
+		if call.role != "image-reviewer" {
+			return out, nil
+		}
+		reviews++
+		if reviews <= 2 {
+			return verdict{false, []string{fmt.Sprintf("Image finding %d.", reviews)}}, nil
+		}
+		return out, nil
+	}
+	image := illustration{"cat", "The cat pauses.", false}
+	section := sectionMetadata{Continuity: "The cat has amber fur."}
+	if _, err := makeIllustration(context.Background(), f.state, editor, media, story, 0, section, image); err == nil || reviews != 2 {
+		t.Fatalf("first run error = %v, reviews = %d", err, reviews)
+	}
+	saved, err := loadRun(f.state.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.state = saved
+	path, err := makeIllustration(context.Background(), saved, editor, media, story, 0, section, image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reviews != 3 || len(provider.prompts) != 3 || !strings.Contains(provider.prompts[2], "Image finding 2.") {
+		t.Fatalf("reviews = %d, prompts = %v", reviews, provider.prompts)
+	}
+	if _, err := os.Stat(filepath.Join(saved.root, path)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestResumeRejectedSoundCues(t *testing.T) {
+	f, _, editor, media := setupFixture(t, "The bell rang.")
+	provider := &retryMedia{fixture: f}
+	media.media = provider
+	story := storyPlan{ID: "story-001", Title: "The bell"}
+	if err := f.state.update(story.ID+"/metadata/approval", stage{Status: "complete"}); err != nil {
+		t.Fatal(err)
+	}
+	var feedback []string
+	f.edit = func(_ context.Context, call editorialCall, out any) (any, error) {
+		if call.role != "sound" {
+			return out, nil
+		}
+		feedback = append(feedback, strings.Join(call.findings, " "))
+		recipe := out.(soundRecipe)
+		recipe.Layers[0].Hz += 100 * float64(len(feedback))
+		return recipe, nil
+	}
+	effect := cue{ID: "bell", Kind: "sound", Brief: "A short bell rings.", Mode: "one-shot"}
+	path, _, err := makeCueAsset(context.Background(), f.state, editor, media, story, 0, effect)
+	if err == nil || len(provider.cueDigests) != 2 {
+		t.Fatalf("first run error = %v, reviews = %d", err, len(provider.cueDigests))
+	}
+	if _, err := os.Stat(filepath.Join(f.state.root, path)); !os.IsNotExist(err) {
+		t.Fatalf("a rejected cue reached the bundle: %v", err)
+	}
+	saved, err := loadRun(f.state.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.state = saved
+	path, duration, err := makeCueAsset(context.Background(), saved, editor, media, story, 0, effect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := fileHash(filepath.Join(saved.root, path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(feedback, []string{"", "Cue finding 1.", "Cue finding 2."}) || len(provider.cueDigests) != 3 ||
+		provider.cueDigests[0] == provider.cueDigests[1] || provider.cueDigests[1] == digest ||
+		digest != provider.cueDigests[2] || duration != 160 {
+		t.Fatalf("feedback = %v, rendered candidates = %v, accepted digest = %s, duration = %d", feedback, provider.cueDigests, digest, duration)
+	}
+}
