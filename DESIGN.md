@@ -208,6 +208,7 @@ The desktop workspace places a sticky, full-height rail (222px) beside a white b
 - **At 1150px and below**, narrow the rail to 178px, switch workspace side padding from 34px to 22px, and tighten table and panel gaps.
 - **At 950px and below**, use one-column list and detail layouts. Catalog starts on the list and opens detail when a title is chosen. Move focus to the detail heading and return it to the title on Back. Disable sticky detail positioning.
 - **At 850px and below**, stack the editorial library and its scene preview.
+- **At 720px and below**, show a short scroll hint for the wide coverage and sales tables.
 - **At 680px and below**, turn the rail into a compact header with wrapping icon-and-text navigation. Use 14px workspace gutters, a full-width search field, wrapping filters, and one-column manuscript fields. Keep title and progress in the Catalog table. Age and audience remain available in title details.
 - **At 600px and below**, open the progress panel within 12px of the bottom and both sides, with internal scrolling for a long list.
 
@@ -215,7 +216,7 @@ The desktop workspace places a sticky, full-height rail (222px) beside a white b
 
 ## Elevation & Depth
 
-Use a flat hierarchy of petrol navigation, cool canvas, white panels, and state tints. Give each panel a fine border. Use a stronger border on the progress overlay to separate it from the table when it opens above the workspace.
+Use a flat hierarchy of petrol navigation, cool canvas, white panels, and state tints. Give each panel a fine border. Use a stronger border on the progress overlay to separate it from the table when it opens above the workspace. Modal confirmations dim the background with a translucent petrol backdrop.
 
 ## Shapes
 
@@ -233,13 +234,17 @@ Fields use a white fill, fine border, and compact radius. Keep native search, se
 
 Use the Narrivoy mark above grouped destinations on desktop. Keep a visible label beside each icon and mark the current destination with a tinted background and `aria-current`. Within a panel, use labeled buttons with a teal underline for the active view and expose the choice through `aria-pressed`. Use borders to divide panel headings, results, and related sections. Include a skip link to the workspace and use status regions for asynchronous results.
 
+### Bundle review and approvals
+
+Keep Manuscript, Illustration, and Audio in labeled story views. Preserve line breaks and a readable measure (65ch) for review text, keep native audio controls, and pause playback when an operator moves to another view. Use a native modal confirmation before an operator spends a narration download credit and focus Cancel when it opens.
+
 ### Stage badge and checkpoint progress
 
 Catalog and Runs share a progress control with a labeled stage badge, a completed count, and ten segments. The segments represent manuscript extraction, story sections, production plan, translation, illustrations, narration, sound effects, background music, audio timing and mix, and the review bundle. Show each checkpoint's state independently so concurrent work can appear anywhere in the track. Count Done and Not needed toward completion. Distinguish Waiting from Unrecorded and identify when a title has no manuscript run.
 
-On desktop, mouse hover and keyboard focus reveal the contextual panel. Click or tap keeps it open. Let the pointer cross between the control and panel before dismissing it. Close on an outside pointer press. Escape and the explicit Close control dismiss the panel and return focus to its trigger. Use viewport-aware placement beside the trigger on wider screens and bottom placement on phones. The trigger exposes its title, count, overall stage, and expanded state to assistive technology.
+Mouse hover on wider screens and keyboard focus reveal the contextual panel. Click or tap keeps it open and moves focus to the panel heading. Let the pointer cross between the control and panel before dismissing it. Close on an outside pointer press. Escape and the explicit Close control dismiss the panel and return focus to its trigger. Anchor the panel above or below the trigger as space permits and place it at the bottom on phones. The trigger exposes its title, count, overall stage, and expanded state to assistive technology.
 
-The full run view shows the same checklist with checkpoint messages. The contextual panel shows details for running, blocked, and approval checkpoints. When the worker is unavailable, label the data as last recorded and explain how to regain access to approvals and the bundle. Update views immediately. The coverage bar adjusts in 190ms with ease-out and respects reduced-motion settings.
+The full run view shows the same checklist with checkpoint messages. The contextual panel shows details for running, blocked, and approval checkpoints. As polling returns new data, update the open panel in place. When the worker is unavailable, label the data as last recorded and explain how to regain access to approvals and the bundle. Update views immediately. The coverage bar adjusts in 190ms with ease-out and respects reduced-motion settings.
 
 ## Do's and Don'ts
 

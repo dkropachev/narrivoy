@@ -28,7 +28,7 @@ function productionSalesUrl(origin:string|undefined){
  return new URL('/admin/sales/api',parsed);
 }
 
-export function createStudioApp(options:{bookRoot?:string;packageRoot?:string;readerPort?:number;workerToken?:string;workerOnly?:boolean}={}){
+export function createStudioApp(options:{bookRoot?:string;packageRoot?:string;readerPort?:number;workerToken?:string;workerOnly?:boolean;archivedBooks?:ReadonlySet<string>}={}){
  const productionSales=productionSalesUrl(process.env.BACKOFFICE_SALES_ORIGIN);
  const app=Fastify({logger:false,bodyLimit:2*1024*1024,serverFactory:options.readerPort===undefined?undefined:readerProxy(options.readerPort)});
  app.setErrorHandler((err:any,_req,reply)=>{
@@ -78,8 +78,8 @@ export function createStudioApp(options:{bookRoot?:string;packageRoot?:string;re
    const {books}=await response.json();
    return {books,source:productionSales?'production':'local'};
   });
-  registerStudioOnboarding(api,async()=> (await codex.status('')).status==='signed-in',packages);
-  api.get('/books',async()=>({books:(await pool.query('SELECT * FROM books ORDER BY id')).rows}));
+  registerStudioOnboarding(api,async()=> (await codex.status('')).status==='signed-in',packages,options.archivedBooks);
+  api.get('/books',async()=>({books:(await pool.query('SELECT * FROM books ORDER BY id')).rows.filter(book=>!options.archivedBooks?.has(book.id))}));
   api.post('/books/import',async req=>{
    const source=z.object({id:ident,title:z.string().min(1),author:z.string().min(1),classification:bookClassificationSchema.optional(),language:z.literal('es'),version:z.number().int().positive(),passages:z.array(z.object({id:ident,title:z.string(),text:z.string().min(1),beats:z.array(z.object({id:ident,layerId:ident,action:z.enum(['drift','flicker','open','sweep']),phrase:z.string().min(1)})).length(1)})).length(6)}).parse(req.body);
    if(new Set(source.passages.map(p=>p.id)).size!==6)throw new HttpError(400,'Passage IDs must be unique');

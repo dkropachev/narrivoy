@@ -198,6 +198,37 @@ try {
   await page.setViewportSize({width:390,height:844});
   await page.screenshot({path:join(screenshotDir,'runs-mobile.png'),fullPage:true});
  }
+ let voiceComplete=false;
+ const milestones=()=>({
+  extract:{state:'done'},sections:{state:'done'},plan:{state:'done'},translation:{state:'done'},
+  art:{state:'done'},voice:{state:voiceComplete?'done':'running'},effects:{state:'done'},music:{state:'running'},
+  mix:{state:'waiting'},bundle:{state:'waiting'},
+ });
+ await page.unroute('**/admin/api/onboarding');
+ await page.route('**/admin/api/onboarding',route=>route.fulfill({json:{runs:[
+  {id:'rabbit-1',bookId:'rabbit',name:'Peter Rabbit',stage:'running',milestones:milestones()},
+ ]}}));
+ await page.route('**/admin/api/onboarding/rabbit-1',route=>route.fulfill({json:{
+  id:'rabbit-1',stage:'running',running:true,complete:false,stages:[],milestones:milestones(),
+ }}));
+ await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await page.locator('#run-state').getByText(/Processing/).waitFor();
+ await page.setViewportSize({width:1440,height:900});
+ await page.locator('#run-progress .milestone-trigger').focus();
+ await page.keyboard.press('Enter');
+ const panel=page.locator('#stage-popover:popover-open');
+ await panel.waitFor();
+ const voice=panel.locator('li').filter({hasText:'Narration'});
+ const music=panel.locator('li').filter({hasText:'Background music'});
+ assert.match(await voice.textContent()??'',/In progress/);
+ assert.match(await music.textContent()??'',/In progress/);
+ if(screenshotDir)await page.screenshot({path:join(screenshotDir,'progress-concurrent.png'),fullPage:true});
+ voiceComplete=true;
+ await voice.getByText('Done',{exact:true}).waitFor();
+ assert.match(await music.textContent()??'',/In progress/);
+ assert.equal(await page.evaluate(()=>document.activeElement?.id),'stage-popover-title');
+ await page.keyboard.press('Escape');
+ assert.equal(await page.locator('#run-progress .milestone-trigger').getAttribute('aria-expanded'),'false');
  assert.deepEqual(errors,[]);
  console.log('Sales, studio sign-in and browser onboarding checks passed with simulated providers.');
 } finally {

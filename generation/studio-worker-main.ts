@@ -8,7 +8,8 @@ if(!tokenFile)throw new Error('Set NARRIVOY_STUDIO_WORKER_TOKEN_FILE to the priv
 const token=(await readFile(tokenFile,'utf8')).trim();
 const port=Number(process.env.NARRIVOY_STUDIO_WORKER_PORT||13004);
 if(!Number.isInteger(port)||port<1||port>65535)throw new Error('Invalid worker port');
-const app=createStudioApp({workerToken:token,workerOnly:true});
+const archivedBooks=new Set(process.env.NARRIVOY_STUDIO_ARCHIVED_BOOK_IDS?.split(',').map(id=>id.trim()).filter(Boolean));
+const app=createStudioApp({workerToken:token,workerOnly:true,archivedBooks});
 const worker=studioWorkerServer(Number(new URL(await app.listen({host:'127.0.0.1',port:0})).port),token);
 let closing=false;
 async function close(){

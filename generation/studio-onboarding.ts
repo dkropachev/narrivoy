@@ -96,7 +96,7 @@ async function fileHash(path:string) {
  return digest.digest('hex');
 }
 
-export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Promise<boolean>,packages:string) {
+export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Promise<boolean>,packages:string,archivedBooks?:ReadonlySet<string>) {
  const project=process.cwd();
  const runtime=join(project,'.runtime','book-onboarding');
  const runs=resolve(process.env.BOOK_ONBOARD_RUNS_DIR||join(runtime,'runs'));
@@ -185,6 +185,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    const data=manifest.safeParse(await optionalJSON(file));
    if(!data.success||data.data.runId!==entry.name)continue;
    const state=data.data;
+   if(archivedBooks?.has(state.config.bookId))continue;
    const dir=join(runs,entry.name);
    const running=await isRunning(entry.name,dir);
    options.push({id:entry.name,name:state.sourceName,bookId:state.config.bookId,
@@ -196,6 +197,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
 
  api.post('/onboarding',{bodyLimit:18*1024*1024},async(req,reply)=>{
   const data=upload.parse(req.body);
+  if(archivedBooks?.has(data.bookId))throw new HttpError(409,'This book ID is archived. Choose a new book ID.');
   if(!['.txt','.md','.markdown','.epub','.pdf'].includes(extname(data.name).toLowerCase()))throw new HttpError(400,'Choose a TXT, Markdown, EPUB or searchable PDF manuscript');
   const manuscript=Buffer.from(data.manuscript,'base64');
   if(!manuscript.length||manuscript.length>uploadLimit)throw new HttpError(400,'Manuscripts must be between 1 byte and 12 MB');

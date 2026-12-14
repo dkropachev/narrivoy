@@ -1,0 +1,603 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-14T03:24:25.328Z",
+  "title": "Design System for Narrivoy Back office",
+  "extensions": {
+    "colorMeta": {
+      "deep-teal": {
+        "role": "primary",
+        "displayName": "Deep teal",
+        "tonalRamp": [
+          "oklch(15% 0.018 184.7)",
+          "oklch(26% 0.041 184.7)",
+          "oklch(38% 0.061 184.7)",
+          "oklch(50% 0.075 184.7)",
+          "oklch(62% 0.075 184.7)",
+          "oklch(74% 0.060 184.7)",
+          "oklch(86% 0.039 184.7)",
+          "oklch(95% 0.015 184.7)"
+        ]
+      },
+      "pressed-teal": {
+        "role": "primary",
+        "displayName": "Pressed teal",
+        "tonalRamp": [
+          "oklch(15% 0.015 188.5)",
+          "oklch(26% 0.034 188.5)",
+          "oklch(38% 0.051 188.5)",
+          "oklch(50% 0.062 188.5)",
+          "oklch(62% 0.062 188.5)",
+          "oklch(74% 0.050 188.5)",
+          "oklch(86% 0.032 188.5)",
+          "oklch(95% 0.012 188.5)"
+        ]
+      },
+      "pale-teal": {
+        "role": "primary",
+        "displayName": "Pale teal",
+        "tonalRamp": [
+          "oklch(15% 0.003 179.5)",
+          "oklch(26% 0.007 179.5)",
+          "oklch(38% 0.011 179.5)",
+          "oklch(50% 0.013 179.5)",
+          "oklch(62% 0.013 179.5)",
+          "oklch(74% 0.011 179.5)",
+          "oklch(86% 0.007 179.5)",
+          "oklch(95% 0.003 179.5)"
+        ]
+      },
+      "information-blue": {
+        "role": "secondary",
+        "displayName": "Information blue",
+        "tonalRamp": [
+          "oklch(15% 0.012 252.2)",
+          "oklch(26% 0.027 252.2)",
+          "oklch(38% 0.041 252.2)",
+          "oklch(50% 0.050 252.2)",
+          "oklch(62% 0.050 252.2)",
+          "oklch(74% 0.040 252.2)",
+          "oklch(86% 0.026 252.2)",
+          "oklch(95% 0.010 252.2)"
+        ]
+      },
+      "information-wash": {
+        "role": "secondary",
+        "displayName": "Information wash",
+        "tonalRamp": [
+          "oklch(15% 0.002 258.3)",
+          "oklch(26% 0.005 258.3)",
+          "oklch(38% 0.007 258.3)",
+          "oklch(50% 0.009 258.3)",
+          "oklch(62% 0.009 258.3)",
+          "oklch(74% 0.007 258.3)",
+          "oklch(86% 0.005 258.3)",
+          "oklch(95% 0.002 258.3)"
+        ]
+      },
+      "warning-ink": {
+        "role": "secondary",
+        "displayName": "Warning ink",
+        "tonalRamp": [
+          "oklch(15% 0.025 55.8)",
+          "oklch(26% 0.057 55.8)",
+          "oklch(38% 0.085 55.8)",
+          "oklch(50% 0.103 55.8)",
+          "oklch(62% 0.103 55.8)",
+          "oklch(74% 0.083 55.8)",
+          "oklch(86% 0.054 55.8)",
+          "oklch(95% 0.021 55.8)"
+        ]
+      },
+      "audience-forest": {
+        "role": "tertiary",
+        "displayName": "Audience forest",
+        "tonalRamp": [
+          "oklch(15% 0.020 183.1)",
+          "oklch(26% 0.045 183.1)",
+          "oklch(38% 0.068 183.1)",
+          "oklch(50% 0.082 183.1)",
+          "oklch(62% 0.082 183.1)",
+          "oklch(74% 0.066 183.1)",
+          "oklch(86% 0.043 183.1)",
+          "oklch(95% 0.016 183.1)"
+        ]
+      },
+      "audience-periwinkle": {
+        "role": "tertiary",
+        "displayName": "Audience periwinkle",
+        "tonalRamp": [
+          "oklch(15% 0.014 272.6)",
+          "oklch(26% 0.032 272.6)",
+          "oklch(38% 0.048 272.6)",
+          "oklch(50% 0.058 272.6)",
+          "oklch(62% 0.058 272.6)",
+          "oklch(74% 0.046 272.6)",
+          "oklch(86% 0.030 272.6)",
+          "oklch(95% 0.012 272.6)"
+        ]
+      },
+      "audience-ochre": {
+        "role": "tertiary",
+        "displayName": "Audience ochre",
+        "tonalRamp": [
+          "oklch(15% 0.026 84.2)",
+          "oklch(26% 0.059 84.2)",
+          "oklch(38% 0.088 84.2)",
+          "oklch(50% 0.107 84.2)",
+          "oklch(62% 0.107 84.2)",
+          "oklch(74% 0.086 84.2)",
+          "oklch(86% 0.056 84.2)",
+          "oklch(95% 0.021 84.2)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "tonalRamp": [
+          "oklch(15% 0.007 220.5)",
+          "oklch(26% 0.017 220.5)",
+          "oklch(38% 0.025 220.5)",
+          "oklch(50% 0.031 220.5)",
+          "oklch(62% 0.031 220.5)",
+          "oklch(74% 0.025 220.5)",
+          "oklch(86% 0.016 220.5)",
+          "oklch(95% 0.006 220.5)"
+        ]
+      },
+      "muted-ink": {
+        "role": "neutral",
+        "displayName": "Muted ink",
+        "tonalRamp": [
+          "oklch(15% 0.006 213.8)",
+          "oklch(26% 0.015 213.8)",
+          "oklch(38% 0.022 213.8)",
+          "oklch(50% 0.026 213.8)",
+          "oklch(62% 0.026 213.8)",
+          "oklch(74% 0.021 213.8)",
+          "oklch(86% 0.014 213.8)",
+          "oklch(95% 0.005 213.8)"
+        ]
+      },
+      "petrol": {
+        "role": "neutral",
+        "displayName": "Petrol",
+        "tonalRamp": [
+          "oklch(15% 0.009 217.4)",
+          "oklch(26% 0.021 217.4)",
+          "oklch(38% 0.032 217.4)",
+          "oklch(50% 0.039 217.4)",
+          "oklch(62% 0.039 217.4)",
+          "oklch(74% 0.031 217.4)",
+          "oklch(86% 0.020 217.4)",
+          "oklch(95% 0.008 217.4)"
+        ]
+      },
+      "rail-ink": {
+        "role": "neutral",
+        "displayName": "Rail ink",
+        "tonalRamp": [
+          "oklch(15% 0.003 185.1)",
+          "oklch(26% 0.007 185.1)",
+          "oklch(38% 0.011 185.1)",
+          "oklch(50% 0.013 185.1)",
+          "oklch(62% 0.013 185.1)",
+          "oklch(74% 0.010 185.1)",
+          "oklch(86% 0.007 185.1)",
+          "oklch(95% 0.003 185.1)"
+        ]
+      },
+      "active-rail": {
+        "role": "neutral",
+        "displayName": "Active rail",
+        "tonalRamp": [
+          "oklch(15% 0.012 178.3)",
+          "oklch(26% 0.028 178.3)",
+          "oklch(38% 0.042 178.3)",
+          "oklch(50% 0.051 178.3)",
+          "oklch(62% 0.051 178.3)",
+          "oklch(74% 0.041 178.3)",
+          "oklch(86% 0.026 178.3)",
+          "oklch(95% 0.010 178.3)"
+        ]
+      },
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Canvas",
+        "tonalRamp": [
+          "oklch(15% 0.001 179.7)",
+          "oklch(26% 0.002 179.7)",
+          "oklch(38% 0.004 179.7)",
+          "oklch(50% 0.004 179.7)",
+          "oklch(62% 0.004 179.7)",
+          "oklch(74% 0.004 179.7)",
+          "oklch(86% 0.002 179.7)",
+          "oklch(95% 0.001 179.7)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface",
+        "tonalRamp": [
+          "oklch(15% 0.000 0.0)",
+          "oklch(26% 0.000 0.0)",
+          "oklch(38% 0.000 0.0)",
+          "oklch(50% 0.000 0.0)",
+          "oklch(62% 0.000 0.0)",
+          "oklch(74% 0.000 0.0)",
+          "oklch(86% 0.000 0.0)",
+          "oklch(95% 0.000 0.0)"
+        ]
+      },
+      "divider": {
+        "role": "neutral",
+        "displayName": "Divider",
+        "tonalRamp": [
+          "oklch(15% 0.003 179.4)",
+          "oklch(26% 0.007 179.4)",
+          "oklch(38% 0.011 179.4)",
+          "oklch(50% 0.013 179.4)",
+          "oklch(62% 0.013 179.4)",
+          "oklch(74% 0.011 179.4)",
+          "oklch(86% 0.007 179.4)",
+          "oklch(95% 0.003 179.4)"
+        ]
+      },
+      "control-line": {
+        "role": "neutral",
+        "displayName": "Control line",
+        "tonalRamp": [
+          "oklch(15% 0.004 182.7)",
+          "oklch(26% 0.009 182.7)",
+          "oklch(38% 0.014 182.7)",
+          "oklch(50% 0.017 182.7)",
+          "oklch(62% 0.017 182.7)",
+          "oklch(74% 0.013 182.7)",
+          "oklch(86% 0.009 182.7)",
+          "oklch(95% 0.003 182.7)"
+        ]
+      },
+      "control-ink": {
+        "role": "neutral",
+        "displayName": "Control ink",
+        "tonalRamp": [
+          "oklch(15% 0.009 185.3)",
+          "oklch(26% 0.021 185.3)",
+          "oklch(38% 0.032 185.3)",
+          "oklch(50% 0.039 185.3)",
+          "oklch(62% 0.039 185.3)",
+          "oklch(74% 0.031 185.3)",
+          "oklch(86% 0.020 185.3)",
+          "oklch(95% 0.008 185.3)"
+        ]
+      },
+      "focus-teal": {
+        "role": "neutral",
+        "displayName": "Focus teal",
+        "tonalRamp": [
+          "oklch(15% 0.019 180.3)",
+          "oklch(26% 0.044 180.3)",
+          "oklch(38% 0.066 180.3)",
+          "oklch(50% 0.080 180.3)",
+          "oklch(62% 0.080 180.3)",
+          "oklch(74% 0.064 180.3)",
+          "oklch(86% 0.042 180.3)",
+          "oklch(95% 0.016 180.3)"
+        ]
+      },
+      "focus-mint": {
+        "role": "neutral",
+        "displayName": "Focus mint",
+        "tonalRamp": [
+          "oklch(15% 0.019 178.8)",
+          "oklch(26% 0.045 178.8)",
+          "oklch(38% 0.067 178.8)",
+          "oklch(50% 0.081 178.8)",
+          "oklch(62% 0.081 178.8)",
+          "oklch(74% 0.065 178.8)",
+          "oklch(86% 0.042 178.8)",
+          "oklch(95% 0.016 178.8)"
+        ]
+      },
+      "stage-neutral": {
+        "role": "secondary",
+        "displayName": "Stage neutral",
+        "tonalRamp": [
+          "oklch(15% 0.001 183.0)",
+          "oklch(26% 0.003 183.0)",
+          "oklch(38% 0.004 183.0)",
+          "oklch(50% 0.005 183.0)",
+          "oklch(62% 0.005 183.0)",
+          "oklch(74% 0.004 183.0)",
+          "oklch(86% 0.003 183.0)",
+          "oklch(95% 0.001 183.0)"
+        ]
+      },
+      "stage-neutral-ink": {
+        "role": "secondary",
+        "displayName": "Stage neutral ink",
+        "tonalRamp": [
+          "oklch(15% 0.007 208.4)",
+          "oklch(26% 0.017 208.4)",
+          "oklch(38% 0.025 208.4)",
+          "oklch(50% 0.031 208.4)",
+          "oklch(62% 0.031 208.4)",
+          "oklch(74% 0.025 208.4)",
+          "oklch(86% 0.016 208.4)",
+          "oklch(95% 0.006 208.4)"
+        ]
+      },
+      "stage-blue": {
+        "role": "secondary",
+        "displayName": "Stage blue",
+        "tonalRamp": [
+          "oklch(15% 0.004 259.4)",
+          "oklch(26% 0.009 259.4)",
+          "oklch(38% 0.014 259.4)",
+          "oklch(50% 0.017 259.4)",
+          "oklch(62% 0.017 259.4)",
+          "oklch(74% 0.013 259.4)",
+          "oklch(86% 0.009 259.4)",
+          "oklch(95% 0.003 259.4)"
+        ]
+      },
+      "stage-blue-ink": {
+        "role": "secondary",
+        "displayName": "Stage blue ink",
+        "tonalRamp": [
+          "oklch(15% 0.022 256.1)",
+          "oklch(26% 0.051 256.1)",
+          "oklch(38% 0.075 256.1)",
+          "oklch(50% 0.092 256.1)",
+          "oklch(62% 0.092 256.1)",
+          "oklch(74% 0.074 256.1)",
+          "oklch(86% 0.048 256.1)",
+          "oklch(95% 0.018 256.1)"
+        ]
+      },
+      "stage-amber": {
+        "role": "secondary",
+        "displayName": "Stage amber",
+        "tonalRamp": [
+          "oklch(15% 0.007 73.9)",
+          "oklch(26% 0.016 73.9)",
+          "oklch(38% 0.025 73.9)",
+          "oklch(50% 0.030 73.9)",
+          "oklch(62% 0.030 73.9)",
+          "oklch(74% 0.024 73.9)",
+          "oklch(86% 0.016 73.9)",
+          "oklch(95% 0.006 73.9)"
+        ]
+      },
+      "stage-amber-ink": {
+        "role": "secondary",
+        "displayName": "Stage amber ink",
+        "tonalRamp": [
+          "oklch(15% 0.024 57.7)",
+          "oklch(26% 0.055 57.7)",
+          "oklch(38% 0.081 57.7)",
+          "oklch(50% 0.099 57.7)",
+          "oklch(62% 0.099 57.7)",
+          "oklch(74% 0.079 57.7)",
+          "oklch(86% 0.052 57.7)",
+          "oklch(95% 0.020 57.7)"
+        ]
+      },
+      "stage-green": {
+        "role": "secondary",
+        "displayName": "Stage green",
+        "tonalRamp": [
+          "oklch(15% 0.004 164.7)",
+          "oklch(26% 0.010 164.7)",
+          "oklch(38% 0.014 164.7)",
+          "oklch(50% 0.017 164.7)",
+          "oklch(62% 0.017 164.7)",
+          "oklch(74% 0.014 164.7)",
+          "oklch(86% 0.009 164.7)",
+          "oklch(95% 0.003 164.7)"
+        ]
+      },
+      "stage-green-ink": {
+        "role": "secondary",
+        "displayName": "Stage green ink",
+        "tonalRamp": [
+          "oklch(15% 0.017 164.7)",
+          "oklch(26% 0.039 164.7)",
+          "oklch(38% 0.058 164.7)",
+          "oklch(50% 0.071 164.7)",
+          "oklch(62% 0.071 164.7)",
+          "oklch(74% 0.056 164.7)",
+          "oklch(86% 0.037 164.7)",
+          "oklch(95% 0.014 164.7)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Page heading",
+        "purpose": "Names the task at the top of the workspace."
+      },
+      "headline-mobile": {
+        "displayName": "Compact page heading",
+        "purpose": "Names the task on narrow screens."
+      },
+      "title": {
+        "displayName": "Panel heading",
+        "purpose": "Names a panel or selected record."
+      },
+      "section": {
+        "displayName": "Section heading",
+        "purpose": "Introduces related information inside a panel."
+      },
+      "body": {
+        "displayName": "Body copy",
+        "purpose": "Carries instructions and task context."
+      },
+      "table": {
+        "displayName": "Table copy",
+        "purpose": "Keeps titles and other task data easy to scan."
+      },
+      "support": {
+        "displayName": "Supporting text",
+        "purpose": "Carries metadata, help text, and counts."
+      },
+      "status": {
+        "displayName": "Status label",
+        "purpose": "Names the state inside a badge."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "coverage-bar-width",
+        "value": "width 190ms ease-out",
+        "purpose": "Updates coverage bars when filters change."
+      },
+      {
+        "name": "checkpoint-dismissal-delay",
+        "value": "165ms",
+        "purpose": "Lets the pointer cross from a checkpoint trigger to its open panel."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "(prefers-reduced-motion: reduce)",
+        "purpose": "Removes transitions and smooth scrolling."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "workspace-tight",
+        "value": "1150px"
+      },
+      {
+        "name": "single-column-detail",
+        "value": "950px"
+      },
+      {
+        "name": "single-column-editor",
+        "value": "850px"
+      },
+      {
+        "name": "table-scroll-hint",
+        "value": "720px"
+      },
+      {
+        "name": "compact-navigation",
+        "value": "680px"
+      },
+      {
+        "name": "bottom-positioned-progress",
+        "value": "600px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The main action in the current workspace.",
+      "html": "<button class=\"ds-primary\" type=\"button\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 5v14M5 12h14\"/></svg>New manuscript</button>",
+      "css": ".ds-primary{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;min-height:40px;padding:8px 13px;border-radius:7px;border:1px solid;font-family:\"Hanken Grotesk\",system-ui,sans-serif;font-size:14px;font-weight:600;cursor:pointer;border-color:var(--teal,#075e56);background:var(--teal,#075e56);color:var(--white,#fff)}.ds-primary:hover{background:var(--teal-dark,#074b47);border-color:var(--teal-dark,#074b47)}.ds-primary:focus-visible{outline:3px solid #27786b;outline-offset:3px}.ds-primary svg{width:19px;height:19px;flex:none}"
+    },
+    {
+      "name": "Secondary button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "An outlined supporting action.",
+      "html": "<button class=\"ds-secondary\" type=\"button\">Refresh</button>",
+      "css": ".ds-secondary{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;min-height:40px;padding:8px 13px;border-radius:7px;border:1px solid;font-family:\"Hanken Grotesk\",system-ui,sans-serif;font-size:14px;font-weight:600;cursor:pointer;border-color:#cbdad7;background:var(--white, #fff);color:#23433f}.ds-secondary:hover{background:#eef6f4;border-color:#a8c4bd}.ds-secondary:focus-visible{outline:3px solid #27786b;outline-offset:3px}.ds-secondary:disabled{cursor:default;color:#627372;background:#eaf0ee;border-color:#d9e4e1}"
+    },
+    {
+      "name": "Quiet button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "A control that uses the surface behind it at rest.",
+      "html": "<button class=\"ds-quiet\" type=\"button\">Back</button>",
+      "css": ".ds-quiet{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;min-height:40px;padding:8px 13px;border-radius:7px;border:1px solid;font-family:\"Hanken Grotesk\",system-ui,sans-serif;font-size:14px;font-weight:600;cursor:pointer;background:transparent;border-color:transparent;color:#23433f}.ds-quiet:hover{background:var(--selection,#e5f1ee)}.ds-quiet:focus-visible{outline:3px solid #27786b;outline-offset:3px}"
+    },
+    {
+      "name": "Search field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "A labeled native search field for filtering titles.",
+      "html": "<label class=\"ds-search\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"10.5\" cy=\"10.5\" r=\"5.5\"/><path d=\"m15 15 4 4\"/></svg><input aria-label=\"Search title or author\" type=\"search\" placeholder=\"Search title or author\"></label>",
+      "css": ".ds-search{display:block;position:relative}.ds-search svg{position:absolute;left:11px;top:10px;color:#526b6a;width:19px;height:19px;flex:none}.ds-search input{box-sizing:border-box;width:100%;min-height:38px;padding:8px 10px 8px 36px;border:1px solid #cbdad7;border-radius:7px;background:var(--white, #fff);color:var(--text, #162c33);font-family:\"Hanken Grotesk\",system-ui,sans-serif;font-size:14px}.ds-search input::placeholder{color:#5c7074}.ds-search input:focus{border-color:#498a7e}.ds-search input:focus-visible{outline:3px solid #27786b;outline-offset:3px}"
+    },
+    {
+      "name": "Rail navigation",
+      "kind": "nav",
+      "refersTo": "nav-item-active",
+      "description": "Labeled destinations with current-page and keyboard states.",
+      "html": "<nav class=\"ds-rail\" aria-label=\"Back office\"><a class=\"ds-nav-item\" href=\"#onboarding\" aria-current=\"page\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 5h6a3 3 0 0 1 3 3v13a4 4 0 0 0-3-1H3zM21 5h-6a3 3 0 0 0-3 3v13a4 4 0 0 1 3-1h6z\"/></svg>Catalog</a><a class=\"ds-nav-item\" href=\"#runs\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2\"/><path d=\"M8 9h8m-8 6h5\"/></svg>Runs</a></nav>",
+      "css": ".ds-rail{display:grid;gap:5px;padding:15px;background:var(--rail,#102f37);color:var(--rail-ink,#e4f0ee);font-family:\"Hanken Grotesk\",system-ui,sans-serif;}.ds-nav-item{box-sizing:border-box;display:flex;align-items:center;gap:11px;min-height:42px;padding:8px 11px;border-radius:7px;color:#d4e5e2;font-size:14px;font-weight:520;text-decoration:none}.ds-nav-item svg{width:19px;height:19px;flex:none}.ds-nav-item:hover{background:#1b3e45}.ds-nav-item[aria-current=page]{background:#275249;color:#f5fffc;font-weight:650}.ds-nav-item[aria-current=page] svg{color:#a5dfce}.ds-nav-item:focus-visible{outline:3px solid #88d6c5;outline-offset:3px}"
+    },
+    {
+      "name": "Stage badges",
+      "kind": "chip",
+      "refersTo": "stage-badge",
+      "description": "Stage text and a colored dot identify the overall state.",
+      "html": "<div class=\"ds-stage-samples\"><span class=\"ds-stage\">Sourced</span><span class=\"ds-stage ds-stage-processing\">Processing</span><span class=\"ds-stage ds-stage-blocked\">Blocked</span><span class=\"ds-stage ds-stage-published\">Published</span></div>",
+      "css": ".ds-stage-samples{display:flex;flex-wrap:wrap;gap:8px}.ds-stage{display:inline-flex;align-items:center;gap:6px;padding:4px 7px;border-radius:5px;background:#edf2f1;color:#3c5559;font-family:\"Hanken Grotesk\",system-ui,sans-serif;font-size:11px;font-weight:630;line-height:1.45;white-space:nowrap;}.ds-stage::before{content:\"\";width:6px;height:6px;border-radius:50%;background:currentColor}.ds-stage-processing{background:#e8effa;color:#2d5283}.ds-stage-blocked{background:#faebd8;color:#79410a}.ds-stage-published{background:#e3f1ea;color:#205943}"
+    },
+    {
+      "name": "Detail panel",
+      "kind": "card",
+      "refersTo": "surface-panel",
+      "description": "A white bordered surface for a selected record.",
+      "html": "<section class=\"ds-detail\" aria-label=\"Book details\"><h2>Denslow’s Three Bears</h2><p>W. W. (William Wallace) Denslow</p><section class=\"ds-detail-section\"><h3>Source editions</h3><p>English · U.S. public domain</p></section></section>",
+      "css": ".ds-detail{border:1px solid var(--line, #d8e4e1);border-radius:12px;background:var(--white, #fff);color:var(--text, #162c33);font-family:\"Hanken Grotesk\",system-ui,sans-serif;padding:17px 18px 20px;font-size:14px;line-height:1.45}.ds-detail h2{margin:0;font-size:21px;font-weight:660;letter-spacing:-.027em;line-height:1.22}.ds-detail p{margin:6px 0 0;color:var(--muted,#50656a)}.ds-detail h3{margin:0;font-size:15px;font-weight:650;line-height:1.35}.ds-detail-section{border-top:1px solid var(--line,#d8e4e1);padding-top:14px;margin-top:17px}"
+    },
+    {
+      "name": "Checkpoint summary",
+      "kind": "custom",
+      "refersTo": "milestone-trigger",
+      "description": "A labeled stage, completed count, and independent checkpoint segments.",
+      "html": "<button class=\"ds-milestone\" type=\"button\" aria-label=\"Denslow’s Three Bears, 2 of 10 stages complete, Blocked. Show stage details\"><span class=\"ds-milestone-label\"><span class=\"ds-milestone-badge\">Blocked</span><span class=\"ds-milestone-count\">2/10</span></span><span class=\"ds-track\" aria-hidden=\"true\"><span class=\"ds-segment ds-segment-done\"></span><span class=\"ds-segment ds-segment-done\"></span><span class=\"ds-segment ds-segment-blocked\"></span><span class=\"ds-segment ds-segment-waiting\"></span><span class=\"ds-segment ds-segment-waiting\"></span><span class=\"ds-segment ds-segment-waiting\"></span><span class=\"ds-segment ds-segment-waiting\"></span><span class=\"ds-segment ds-segment-waiting\"></span><span class=\"ds-segment ds-segment-waiting\"></span><span class=\"ds-segment ds-segment-blocked\"></span></span></button>",
+      "css": ".ds-milestone{display:grid;gap:5px;min-width:103px;max-width:163px;min-height:37px;text-align:left;padding:3px 3px 4px;background:none;border:1px solid transparent;border-radius:7px;cursor:pointer}.ds-milestone:hover,.ds-milestone[aria-expanded=true]{background:var(--white,#fff);border-color:#9dbfb5}.ds-milestone:focus-visible{outline:3px solid #27786b;outline-offset:3px}.ds-milestone-label{display:flex;align-items:center;justify-content:space-between;gap:6px}.ds-milestone-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 7px;border-radius:5px;background:#edf2f1;color:#3c5559;font-family:\"Hanken Grotesk\",system-ui,sans-serif;font-size:11px;font-weight:630;line-height:1.45;white-space:nowrap;background:#faebd8;color:#79410a;white-space:normal;line-height:1.26}.ds-milestone-badge::before{content:\"\";width:6px;height:6px;border-radius:50%;background:currentColor}.ds-milestone-count{font-family:\"Hanken Grotesk\",system-ui,sans-serif;font-size:11px;font-weight:700;color:#365657;font-variant-numeric:tabular-nums}.ds-track{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;height:4px;width:100%}.ds-segment{background:#d9e5e1;border-radius:2px}.ds-segment-done{background:#2c8172}.ds-segment-blocked{background:#ab6b2b}"
+    },
+    {
+      "name": "Checkpoint details",
+      "kind": "custom",
+      "refersTo": "milestone-panel",
+      "description": "The same checkpoint names with individual text states.",
+      "html": "<section class=\"ds-checkpoint-panel\" aria-label=\"Stage details\"><h3>Denslow’s Three Bears</h3><p>2 of 10 stages complete · Last recorded</p><ul><li><span class=\"ds-check ds-check-done\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m5 12 4 4 10-9\"/></svg></span><strong>Manuscript extraction</strong><span class=\"ds-state ds-state-done\">Done</span></li><li><span class=\"ds-check ds-check-done\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m5 12 4 4 10-9\"/></svg></span><strong>Story sections</strong><span class=\"ds-state ds-state-done\">Done</span></li><li><span class=\"ds-check ds-check-blocked\" aria-hidden=\"true\"></span><strong>Production plan</strong><span class=\"ds-state ds-state-blocked\">Blocked</span></li><li><span class=\"ds-check ds-check-waiting\" aria-hidden=\"true\"></span><strong>Translation</strong><span class=\"ds-state ds-state-waiting\">Waiting</span></li><li><span class=\"ds-check ds-check-waiting\" aria-hidden=\"true\"></span><strong>Illustrations</strong><span class=\"ds-state ds-state-waiting\">Waiting</span></li><li><span class=\"ds-check ds-check-waiting\" aria-hidden=\"true\"></span><strong>Narration</strong><span class=\"ds-state ds-state-waiting\">Waiting</span></li><li><span class=\"ds-check ds-check-waiting\" aria-hidden=\"true\"></span><strong>Sound effects</strong><span class=\"ds-state ds-state-waiting\">Waiting</span></li><li><span class=\"ds-check ds-check-waiting\" aria-hidden=\"true\"></span><strong>Background music</strong><span class=\"ds-state ds-state-waiting\">Waiting</span></li><li><span class=\"ds-check ds-check-waiting\" aria-hidden=\"true\"></span><strong>Audio timing and mix</strong><span class=\"ds-state ds-state-waiting\">Waiting</span></li><li><span class=\"ds-check ds-check-blocked\" aria-hidden=\"true\"></span><strong>Review bundle</strong><span class=\"ds-state ds-state-blocked\">Blocked</span></li></ul></section>",
+      "css": ".ds-checkpoint-panel{border:1px solid var(--line, #d8e4e1);border-radius:12px;background:var(--white, #fff);color:var(--text, #162c33);font-family:\"Hanken Grotesk\",system-ui,sans-serif;box-sizing:border-box;padding:14px 15px 10px;border-color:#adc6bf;width:min(390px,100%);line-height:1.45}.ds-checkpoint-panel h3{font-size:15px;font-weight:650;line-height:1.35;margin:0}.ds-checkpoint-panel p{font-size:12px;color:var(--muted,#50656a);font-variant-numeric:tabular-nums;margin:3px 0 8px}.ds-checkpoint-panel ul{list-style:none;margin:0;padding:0}.ds-checkpoint-panel li{display:grid;grid-template-columns:15px minmax(0,1fr) auto;align-items:start;gap:8px;border-top:1px solid #e4eeeb;padding:7px 0;font-size:13px}.ds-checkpoint-panel strong{font-weight:640}.ds-check{box-sizing:border-box;width:13px;height:13px;margin-top:4px;border:1px solid #a9bfbb;border-radius:50%;display:grid;place-items:center}.ds-check svg{width:10px;height:10px}.ds-check-done{background:#e3f1eb;color:#166556;border-color:#88b8a9}.ds-check-blocked{background:#faebd5;border-color:#c58e57}.ds-state{font-size:11px;font-weight:640;color:#52676b;white-space:nowrap;margin-top:2px}.ds-state-done{color:#176555}.ds-state-blocked{color:#7e420b}"
+    }
+  ],
+  "narrative": {
+    "rules": [
+      {
+        "name": "The Labeled Status Rule",
+        "body": "Pair operational color with visible status text. Keep the completed count beside the checkpoint track and the status of each checkpoint in its detail list.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Figures Rule",
+        "body": "Use tabular numerals for counts, table values, and checkpoint totals so changing values keep a steady rhythm.",
+        "section": "typography"
+      },
+      {
+        "name": "The Table Rhythm Rule",
+        "body": "Keep filtering above results and the count with navigation below them. Use a tinted header, horizontal row dividers, and a pale fill for the selected row. Let dense tables scroll within their own region where needed.",
+        "section": "layout"
+      }
+    ],
+    "northStar": "The editorial workbench",
+    "overview": "The back office gives administrators a stable place to find titles and act on them. Use the Narrivoy name and book mark in the petrol navigation. Keep the working canvas cool and the content surfaces white so the title, selected row, and next action are easy to find.\n\nUse compact type and fine dividers for inventory and metadata. Give manuscript intake and editorial work room for labels, instructions, and working media. Stage colors and the checkpoint track communicate the state of production.",
+    "keyCharacteristics": [
+      "Petrol navigation and a cool canvas with white working panels.",
+      "Titles and authors before administrative metadata.",
+      "Compact status labels with a ten-segment checkpoint track.",
+      "Border and tint changes for selection, with visible keyboard focus."
+    ],
+    "dos": [
+      "Do keep titles, state, and the next action visible while the surrounding layout adapts.",
+      "Do pair selection and focus styling with native controls and semantic state.",
+      "Do keep coverage totals and checkpoint status readable independently of their colors."
+    ],
+    "donts": [
+      "Don't interpolate checkpoint progress or imply that stages always finish in sequence.",
+      "Don't present recorded status as current worker activity."
+    ]
+  }
+}
