@@ -38,3 +38,23 @@ test('onboarding verifies all expected work and reports parallel checkpoints ind
  assert.equal(paused.music.state,'blocked');
  assert.equal(runPhase(state,false),'awaiting-approval');
 });
+
+test('blocked production plans retain actionable findings from current and older runs',async()=>{
+ const config={sourceLanguage:'en'};
+ const approval='story-001/metadata/approval';
+ const state:Record<string,Checkpoint>={
+  [approval]:{status:'blocked',error:'metadata rejected after review of the third fix'},
+  'story-001/metadata/revision-2/review-0001':{status:'complete',findings:['Previous finding.']},
+  'story-001/metadata/revision-3/review-0002':{status:'complete',findings:['Restore the scene ending.']},
+  'story-001/metadata/revision-3/review-0001':{status:'complete',findings:['Correct the Spanish translation.']},
+  'story-002/metadata/revision-4/review-0001':{status:'complete',findings:['Finding for a different story.']},
+ };
+ const plan=async()=> (await onboardingMilestones('.',config,state,false)).plan;
+ assert.deepEqual((await plan()).findings,['Correct the Spanish translation.','Restore the scene ending.']);
+
+ state[approval]={status:'blocked',error:'Production plan still needs changes.',findings:['Restore the missing dialogue.']};
+ assert.deepEqual((await plan()).findings,['Restore the missing dialogue.']);
+
+ state[approval]={status:'failed',error:'Animated shot end phrase occurs multiple times.'};
+ assert.deepEqual(await plan(),{state:'blocked',detail:'Animated shot end phrase occurs multiple times.'});
+});

@@ -157,7 +157,10 @@ try {
  await page.route('**/admin/api/onboarding/submissions',route=>{
   assert.equal(route.request().headers().authorization,'Bearer test-google-token');
   return route.fulfill({json:{books:[
-   {id:'rabbit',title:'Peter Rabbit',author:'Beatrix Potter',age:'4–7',readers:'Boys / men',subject:'Adventure',stage:'blocked',runId:'rabbit-1',editions:[],milestones:{extract:{state:'done'},sections:{state:'done'},plan:{state:'blocked',detail:'Select the intended occurrence.'}}},
+   {id:'rabbit',title:'Peter Rabbit',author:'Beatrix Potter',age:'4–7',readers:'Boys / men',subject:'Adventure',stage:'blocked',runId:'rabbit-1',editions:[],milestones:{
+    extract:{state:'done'},sections:{state:'done'},plan:{state:'blocked',detail:'Production plan still needs changes.',
+     findings:['Select the intended occurrence.','Restore the missing dialogue.']},
+   }},
    {id:'hen',title:'The Little Red Hen',author:'Florence White Williams',age:'4–7',readers:'Girls / women',subject:'Folk tale',stage:'sourced',
     editions:[{title:'The Little Red Hen',lang:'en',url:'https://www.gutenberg.org/ebooks/18735',rights:'U.S. public domain'}]},
   ]}});
@@ -198,6 +201,25 @@ try {
  await page.getByRole('link',{name:'Peter Rabbit',exact:true}).click();
  await page.waitForURL('**/admin/#book-status/rabbit');
  await page.getByRole('heading',{name:'Peter Rabbit',exact:true}).waitFor();
+ const blocker=page.getByRole('region',{name:'Production plan blocked'});
+ await blocker.getByText('Select the intended occurrence.').waitFor();
+ const more=blocker.getByText('1 more finding');
+ const nextFinding=blocker.getByText('Restore the missing dialogue.');
+ assert.equal(await nextFinding.isVisible(),false);
+ await more.press('Enter');
+ await nextFinding.waitFor();
+ for(const width of [2200,1440,390]){
+  await page.setViewportSize({width,height:900});
+  const panel=page.locator('.record-panel');
+  const gap=await panel.evaluate(element=>{
+   const main=element.closest('main')!;
+   return document.documentElement.clientWidth-element.getBoundingClientRect().right-parseFloat(getComputedStyle(main).paddingRight);
+  });
+  assert.ok(Math.abs(gap)<1,`Book status fills the workspace at ${width}px`);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth),false);
+  if(screenshotDir)await page.screenshot({path:join(screenshotDir,`book-status-${width}.png`),fullPage:true});
+ }
+ await page.setViewportSize({width:1440,height:900});
  assert.equal(await page.getByRole('table',{name:'Submitted books'}).count(),0);
  await page.getByRole('link',{name:'View runs'}).click();
  await page.waitForURL('**/admin/#runs/book/rabbit');

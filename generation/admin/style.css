@@ -37,7 +37,7 @@ svg{width:19px;height:19px;flex:none;stroke-width:1.7}
 .topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 34px;min-height:63px;background:var(--white);border-bottom:1px solid var(--line);color:var(--muted);font-size:13px}
 .topbar strong{color:var(--text);font-weight:640}
 .breadcrumb-separator{margin:0 8px;color:#758d8a}
-main{max-width:1650px;margin:auto;padding:31px 34px 46px}
+main{padding:31px 34px 46px}
 .page-head{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:23px}
 .page-head p{color:var(--muted)}
 .button{display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;min-height:40px;padding:8px 13px;border-radius:7px;border:1px solid #cbdad7;background:#fff;color:#23433f;font-weight:600;text-decoration:none}
@@ -93,7 +93,6 @@ tr.catalog-row{cursor:pointer}
 .table-foot{min-height:50px;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 15px;color:var(--muted);font-size:12px}
 .table-foot .button{min-height:31px}
 .empty{padding:35px 17px;color:var(--muted);text-align:center}
-.record-page{max-width:880px}
 .record-panel{padding:20px;overflow-wrap:anywhere}
 .back-link{display:inline-block;margin-bottom:12px;font-weight:600}
 .detail-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px}
@@ -269,7 +268,10 @@ label.timeline{display:grid;gap:4px;color:var(--muted);font-size:12px;margin-top
 @media(max-width:850px){.studio-columns,.editor-pane .scene-grid{grid-template-columns:1fr}}
 @media(max-width:680px){.table-heading,.book-heading{padding:12px}.book-heading{flex-wrap:wrap}.form-card .steps{gap:10px}.form-card .step-number{margin-right:4px}.run-list .title-cell{min-width:0}}
 
-.run-finding{margin-bottom:14px}
+.run-stage-list .plan-blocker{display:grid;gap:6px;margin:0 0 14px;overflow-wrap:anywhere}
+.plan-blocker p{margin:0}
+.plan-blocker summary{width:fit-content;cursor:pointer;font-weight:600}
+.plan-blocker ul{display:grid;gap:6px;max-width:70ch;margin:6px 0 0;padding-inline-start:20px;font-size:13px}
 .bundle-tabs{padding-inline:0;margin-bottom:10px}
 .dialog{border:1px solid var(--line);border-radius:12px;padding:22px;width:min(calc(100% - 24px),460px);color:var(--text)}
 .dialog::backdrop{background:#12313866}
