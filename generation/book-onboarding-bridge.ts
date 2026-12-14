@@ -211,8 +211,7 @@ async function recordVerifiedFragment(input: PassageRequest, directory: string,
 }
 
 async function recordFragmentedSubscriptionPassage(input: PassageRequest, fragments: string[],
- output: string, verifyPath: string, verifierSha256: string) {
- const directory = dirname(output);
+ directory: string, output: string, verifyPath: string, verifierSha256: string) {
  const received: string[] = [];
  for (const [i, script] of fragments.entries()) {
   const folder = join(directory, `fragment-${i + 1}-${hash({script, language: input.language})}`);
@@ -231,6 +230,7 @@ async function narrateCodex(input: PassageRequest, file: string, verifyPath: str
  const fragments = subscriptionFragments(input.script, input.language);
  const findings: string[] = [];
  let freshTakes = 0;
+ let fragmentDirectory: string | undefined;
  for (let attempt = 1; freshTakes < 3; attempt++) {
   signal.throwIfAborted();
   const take = join(directory, `codex-${attempt}`);
@@ -239,6 +239,8 @@ async function narrateCodex(input: PassageRequest, file: string, verifyPath: str
   const retained = await optional(identity);
   const clipId = retained ? uuid.parse(retained) : randomUUID();
   if (!retained) await atomicJson(identity, clipId);
+  const useFragments = attempt >= 4 && attempt % 2 === 0 && fragments.length > 1;
+  if (useFragments) fragmentDirectory ??= take;
   const rejectedFragment = join(take, 'fragment-rejection.json');
   const rejection = await optional(rejectedFragment);
   if (rejection !== undefined) {
@@ -250,8 +252,8 @@ async function narrateCodex(input: PassageRequest, file: string, verifyPath: str
    const capture = join(take, 'capture.wav');
    freshTakes++;
    try {
-    if (attempt >= 4 && attempt % 2 === 0 && fragments.length > 1) {
-     await recordFragmentedSubscriptionPassage(input, fragments, capture, verifyPath, verifierSha256);
+    if (useFragments && fragmentDirectory) {
+     await recordFragmentedSubscriptionPassage(input, fragments, fragmentDirectory, capture, verifyPath, verifierSha256);
     } else {
      await recordSubscriptionPassageWithRetry(input.script, input.language, capture, input.deliveryNotes ?? '', signal);
     }
@@ -264,6 +266,9 @@ async function narrateCodex(input: PassageRequest, file: string, verifyPath: str
    }
    await rename(capture, original);
   }
+  // A completed assembly gets a full-script review. Start a fresh set of
+  // recordings if that review rejects it so we don't replay the same audio.
+  if (useFragments) fragmentDirectory = undefined;
   const wav = join(take, 'passage.wav');
   const review = join(take, 'verification.json');
   const checked = await verifyTake(input, file, original, wav, review, verifyPath, verifierSha256);
@@ -273,7 +278,7 @@ async function narrateCodex(input: PassageRequest, file: string, verifyPath: str
    clipId, audio: wav, review, original, durationMs: checked.durationMs, timings: checked.timings,
   });
  }
- throw Error('Codex did not produce a verified full-script take in three attempts.');
+ throw Error('Codex did not produce a verified full-script take in three new attempts.');
 }
 
 async function narrate(file: string) {
