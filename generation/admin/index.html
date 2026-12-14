@@ -27,27 +27,35 @@
   <section id="coverage-view" hidden aria-label="Catalog coverage"></section>
   <section id="runs-view" data-progress-root hidden aria-labelledby="runs-title">
    <a class="back-link" id="runs-book-link" hidden></a>
-   <header class="page-head"><div><h1 id="runs-title">Runs</h1><p>Open a run to see its progress, approvals, and bundle.</p></div><button class="button" type="button" id="refresh-runs">Refresh</button></header>
+   <header class="page-head"><div><h1 id="runs-title">Runs</h1><p>Track manuscript processing and find runs that need your attention.</p></div><button class="button" type="button" id="refresh-runs">Refresh</button></header>
    <p id="runs-status" class="view-status" role="status"></p>
     <section class="panel run-list" aria-label="Recent runs">
+     <div class="list-heading"><div class="tabs" id="run-filters" role="group" aria-label="Filter runs by status">
+      <button class="tab" type="button" data-run-filter="all" aria-pressed="true">All runs <span class="tag-count num"></span></button>
+      <button class="tab" type="button" data-run-filter="running" aria-pressed="false">Processing <span class="tag-count num"></span></button>
+      <button class="tab" type="button" data-run-filter="attention" aria-pressed="false">Needs attention <span class="tag-count num"></span></button>
+     </div><p id="runs-connection" class="connection-status" role="status"></p></div>
+     <div class="toolbar"><label class="search"><input id="run-search" type="search" aria-label="Search book title or run ID" placeholder="Search book title or run ID"></label></div>
      <div id="run-results"></div>
      <footer id="run-count" class="table-foot num" role="status"></footer>
     </section>
   </section>
-  <section id="run-page-view" class="record-page" data-progress-root hidden aria-labelledby="run-page-title">
+  <section id="run-page-view" data-progress-root hidden aria-labelledby="run-title">
    <a href="#runs" class="back-link" id="run-back-link">Back to runs</a>
-   <header class="page-head"><div><h1 id="run-page-title">Run details</h1></div><button class="button" type="button" id="refresh-run">Refresh</button></header>
+   <header class="page-head run-page-head">
+    <div><h1 id="run-title" tabindex="-1">Run details</h1><p id="run-meta" class="run-meta"></p></div>
+    <div class="run-actions"><button class="button" type="button" id="refresh-run">Refresh</button><button class="button primary" type="button" id="resume-run" hidden>Resume run</button><button class="button" type="button" id="stop-run" hidden>Stop run</button><button class="button primary" type="button" id="approval-shortcut" hidden>Review Suno take</button></div>
+   </header>
    <p id="onboarding-status" class="view-status" role="status"></p>
     <section class="panel" aria-label="Run progress and review">
      <div id="run-detail" hidden>
-      <div class="run-head"><div id="run-progress"></div><h2 id="run-title" tabindex="-1"></h2><p id="run-state" class="muted small" role="status"></p></div><div class="tabs" id="run-tabs"><button class="tab" type="button" data-run-tab="progress" aria-pressed="true">Progress</button><button class="tab" type="button" data-run-tab="approval" aria-pressed="false">Approval</button><button class="tab" type="button" data-run-tab="bundle" aria-pressed="false">Review bundle</button></div><div class="run-body"><section data-run-pane="progress"><div id="run-milestones" class="run-stage-list"></div>
+      <div class="run-head"><div id="run-progress"></div><div class="run-activity"><p id="run-state" role="status" tabindex="-1"></p><p id="run-connection" class="connection-status"></p></div></div><div class="tabs" id="run-tabs" role="group" aria-label="Run views"><button class="tab" type="button" data-run-tab="progress" aria-pressed="true">Progress</button><button class="tab" type="button" data-run-tab="approval" aria-pressed="false">Approval</button><button class="tab" type="button" data-run-tab="bundle" aria-pressed="false">Review bundle</button></div><div class="run-body"><section data-run-pane="progress"><div id="run-milestones" class="run-stage-list"></div>
       <details id="run-stages"><summary>Checkpoint details</summary><ul id="stage-list"></ul></details>
       <details id="log-details" hidden><summary>Latest run log</summary><pre id="run-log"></pre></details>
-      <div class="actions"><button class="primary" id="resume-run" hidden>Resume run</button><button id="stop-run" hidden>Stop run</button></div>
       </section>
-      <section data-run-pane="approval" hidden><p id="approval-empty" class="muted">No take is awaiting approval.</p><section id="download-approval" hidden><h3>Suno download approval</h3><p>Listen to a take before spending one download credit.</p><div id="pending-clips"></div></section></section>
+      <section data-run-pane="approval" hidden><p id="approval-empty" class="muted">No take is awaiting approval.</p><section id="download-approval" hidden><h2>Suno download approval</h2><p>Listen to a take before spending one download credit.</p><div id="pending-clips"></div></section></section>
       <section data-run-pane="bundle" hidden><p id="bundle-empty" class="muted">The bundle will appear after manuscript, audio, and timing checks finish.</p>
-      <section id="run-bundle" hidden><h4>Review the bundle</h4><p id="bundle-status"></p><div id="bundle-stories"></div></section>
+      <section id="run-bundle" hidden><h2>Review the bundle</h2><p id="bundle-status"></p><div id="bundle-stories"></div></section>
       <details id="publish-run" hidden>
        <summary>Stage reader package</summary>
        <p>Build a validated reader package for publishing.</p>
