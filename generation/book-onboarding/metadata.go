@@ -72,10 +72,11 @@ type productionReview struct {
 
 type metadataRejection struct {
 	findings []string
+	revision int
 }
 
-func (*metadataRejection) Error() string {
-	return fmt.Sprintf("Production plan still needs changes after %d fix rounds.", maxMetadataFixRounds)
+func (r *metadataRejection) Error() string {
+	return fmt.Sprintf("Production plan still needs changes after %d fix rounds. Resume the run to continue from the latest review.", r.revision)
 }
 
 type sectionSource struct {
@@ -271,7 +272,7 @@ func validateSection(config configuration, source sectionSource, metadata sectio
 
 const authorPrompt = `Prepare production metadata for this bounded section. The cumulative continuity field must carry forward important character appearances, settings, recurring objects and established story facts from the incoming continuity in at most 4200 UTF-8 bytes. Describe the scenes. Prepare one to three concrete, consistent illustration briefs. Set useReferences when the supplied approved visual references apply. Use distinct lowercase slug IDs within each list. For an environmental sound or instrumental music cue, cite exact evidence in the source. Include only events actually heard or textures and music the story supports. Use silence when appropriate. A short event is a one-shot (durationMs 50–30000, empty end anchor with passage 0, phrase "", occurrence 0). A bed is a loop (durationMs 0, end anchor). Give exact start/end spoken wording in each configured narration language. All passage numbers are 1-based within this section. Occurrence 0 means unique, or specify the 1-based occurrence if repeated. Start at phrase onset and end at phrase finish. A loop may span multiple passages within this section. Gain is in dB from -60 to 0, intended under voice. Use exact source passages for the source-language anchors. Supply a faithful spoken translation for each requested translation language and exactly one translated passage per source passage in the same order, preserving all details and dialogue without adding commentary. Spell out spoken numbers in translations. Do not return an edition for the original language. Provide delivery notes for each configured language and persona. Never alter the source-language script.`
 
-const reviewPrompt = `Review the production metadata against every source passage, prior continuity, and the supplied bookRules. Look for omitted source details, translation drift in every passage, contradictions between scenes, narration, illustration briefs and cues, fabricated or premature events, poor cue placement, and spoken-script or delivery problems. Compare current cumulative continuity against prior continuity. Other sections will be reviewed separately. Use findings for specific changes required in this section. Approve if there are no findings. Separately, suggest up to three new bookRules that agents can apply to future work across the book. An approved section can still add bookRules. If this section needs a change, always report a finding even if you also suggest a rule. Write each rule as one actionable sentence of at most 160 characters. Use an imperative with an observable result, for example "Add flavor descriptors only where the manuscript states a flavor." Return an empty bookRules array if none are needed.`
+const reviewPrompt = `Review the production metadata against every source passage, prior continuity when provided, and the supplied bookRules. Check every spoken translation for omissions, additions, meaning changes and delivery problems. Check scenes, cumulative continuity, illustrations and cues for contradictions, missing details needed to produce this story or maintain continuity, fabricated or premature events, and poor cue placement. Scene summaries and continuity records can condense details that the scripts already preserve and that production does not depend on. The first section has no incoming continuity. Other sections will be reviewed separately. On a revision, verify that the previous findings were addressed and check for new defects. Report all specific changes required for this section in this review. Approve if there are no findings. Separately, suggest up to three new bookRules that agents can apply to future work across the book. An approved section can still add bookRules. If this section needs a change, always report a finding even if you also suggest a rule. Write each rule as one actionable sentence of at most 160 characters. Use an imperative with an observable result, for example "Add flavor descriptors only where the manuscript states a flavor." Return an empty bookRules array if none are needed.`
 
 func metadataCheckpoint[T any](ctx context.Context, s *runState, e engine, name, role string, input map[string]any, work func(context.Context, agentSession) (stepResult[T], error)) (T, error) {
 	return checkpoint(ctx, s, name, input, func() (stepResult[T], error) {
@@ -300,8 +301,7 @@ func produceMetadata(ctx context.Context, s *runState, e engine, story storyPlan
 	config := s.data.Config
 	var current []sectionMetadata
 	reviews := make([]verdict, len(source))
-	var remaining []string
-	for revision := 0; revision <= maxMetadataFixRounds; revision++ {
+	for revision := 0; ; revision++ {
 		prefix := fmt.Sprintf("%s/metadata/revision-%d", story.ID, revision)
 		role := "author"
 		if revision > 0 {
@@ -317,7 +317,7 @@ func produceMetadata(ctx context.Context, s *runState, e engine, story storyPlan
 			if revision > 0 {
 				input["priorSection"] = current[i]
 				input["review"] = reviews[i]
-				prompt += "\nFix the findings. Carry forward valid work and keep this section consistent with earlier fixes."
+				prompt += "\nUse priorSection as the base. Make the smallest edits that resolve all review findings and preserve continuity with adjacent sections. Copy unrelated fields and translated passages verbatim. If an edit changes an anchored phrase, update the affected anchor to match."
 				if i+1 < len(source) {
 					input["nextSectionScenes"] = current[i+1].Scenes
 				}
@@ -344,8 +344,9 @@ func produceMetadata(ctx context.Context, s *runState, e engine, story storyPlan
 			draft[i] = out
 		}
 		current = draft
-		remaining = nil
+		var remaining []string
 		approved := true
+		reviewed := false
 		for i := range source {
 			input := map[string]any{"story": story.Title, "sectionNumber": i + 1, "sourceLanguage": config.SourceLanguage,
 				"source": source[i], "candidate": current[i], "narrations": config.Narrations}
@@ -357,6 +358,10 @@ func produceMetadata(ctx context.Context, s *runState, e engine, story storyPlan
 				input["nextScenes"] = current[i+1].Scenes
 			}
 			review, err := metadataCheckpoint(ctx, s, e, fmt.Sprintf("%s/review-%04d", prefix, i+1), "production-reviewer", input, func(ctx context.Context, agent agentSession) (stepResult[verdict], error) {
+				reviewed = true
+				// Pass review context only to fresh sessions so old checkpoints retain their binding.
+				input["sectionCount"] = len(source)
+				input["previousFindings"] = reviews[i].Findings
 				result, err := ask[productionReview](ctx, agent, reviewPrompt, input)
 				if err == nil {
 					err = ensureReview(result.verdict)
@@ -375,6 +380,10 @@ func produceMetadata(ctx context.Context, s *runState, e engine, story storyPlan
 		if approved {
 			return approvedMetadata{Revision: revision, Story: story, Sections: current}, nil
 		}
+		// Stop at a newly reviewed boundary. On resume, verified reviews at
+		// earlier boundaries are replayed from disk and the next round can start.
+		if reviewed && revision > 0 && revision%maxMetadataFixRounds == 0 {
+			return approvedMetadata{}, &metadataRejection{findings: remaining, revision: revision}
+		}
 	}
-	return approvedMetadata{}, &metadataRejection{findings: remaining}
 }
