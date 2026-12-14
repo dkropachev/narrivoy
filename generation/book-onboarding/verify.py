@@ -34,6 +34,10 @@ def say_number(value, language):
 
 
 def words(text, language):
+    if language == "en":
+        # Earlier English editions separate this compound. Whisper commonly
+        # transcribes its modern spelling, with identical spoken sounds.
+        text = re.sub(r"\bhouse\s+work\b", "housework", text, flags=re.IGNORECASE)
     for match in WORD.finditer(text):
         word = match.group()
         spoken = say_number(word, language) if word[0].isdecimal() else word
