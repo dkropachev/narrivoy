@@ -182,6 +182,8 @@ export function subscriptionFragments(script: string, language: string) {
  return fragments;
 }
 
+class FragmentRejectedError extends Error {}
+
 async function recordVerifiedFragment(input: PassageRequest, directory: string,
  verifyPath: string, verifierSha256: string) {
  await mkdir(directory, {recursive: true, mode: 0o700});
@@ -205,7 +207,7 @@ async function recordVerifiedFragment(input: PassageRequest, directory: string,
   if (checked.accepted) return audio;
   findings = checked.findings;
  }
- throw Error(`Codex did not produce a verified passage fragment in three new attempts. ${findings.join(' ')}`);
+ throw new FragmentRejectedError(`Codex did not produce a verified passage fragment in three new attempts. ${findings.join(' ')}`);
 }
 
 async function recordFragmentedSubscriptionPassage(input: PassageRequest, fragments: string[],
@@ -237,16 +239,30 @@ async function narrateCodex(input: PassageRequest, file: string, verifyPath: str
   const retained = await optional(identity);
   const clipId = retained ? uuid.parse(retained) : randomUUID();
   if (!retained) await atomicJson(identity, clipId);
+  const rejectedFragment = join(take, 'fragment-rejection.json');
+  const rejection = await optional(rejectedFragment);
+  if (rejection !== undefined) {
+   findings.push(`${clipId}: ${z.string().parse(rejection)}`);
+   continue;
+  }
   const original = join(take, 'take.wav');
   if (!await sha256(original)) {
    const capture = join(take, 'capture.wav');
-   if (attempt >= 4 && attempt % 2 === 0 && fragments.length > 1) {
-    await recordFragmentedSubscriptionPassage(input, fragments, capture, verifyPath, verifierSha256);
-   } else {
-    await recordSubscriptionPassageWithRetry(input.script, input.language, capture, input.deliveryNotes ?? '', signal);
+   freshTakes++;
+   try {
+    if (attempt >= 4 && attempt % 2 === 0 && fragments.length > 1) {
+     await recordFragmentedSubscriptionPassage(input, fragments, capture, verifyPath, verifierSha256);
+    } else {
+     await recordSubscriptionPassageWithRetry(input.script, input.language, capture, input.deliveryNotes ?? '', signal);
+    }
+   } catch (error) {
+    if (!(error instanceof FragmentRejectedError)) throw error;
+    await atomicJson(rejectedFragment, error.message);
+    findings.push(`${clipId}: ${error.message}`);
+    await atomicJson(join(directory, 'journal.json'), {findings: findings.slice(-12)});
+    continue;
    }
    await rename(capture, original);
-   freshTakes++;
   }
   const wav = join(take, 'passage.wav');
   const review = join(take, 'verification.json');

@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {downloadSunoTake,subscriptionFragments} from '../generation/book-onboarding-bridge.js';
-import {recordSubscriptionPassageWithRetry} from '../generation/onboarding-speech.js';
+import {recordSubscriptionPassageWithRetry,SpeechCaptureTimeout} from '../generation/onboarding-speech.js';
 import {SpeechDisconnectedError} from '../generation/rpc.js';
 import type {SunoCall} from '../generation/suno.js';
 
@@ -32,15 +32,17 @@ test('Suno download spends a credit only on the approved take and never repeats 
  ]);
 });
 
-test('Codex narration retries the same passage after an App Server disconnect', async () => {
+test('Codex narration retries the same passage after disconnection and a capture timeout', async () => {
  const signal = new AbortController().signal;
  const request = ['The bear left the house.', 'en', 'capture.wav', 'Calm.', signal] as const;
  let attempts = 0;
  await recordSubscriptionPassageWithRetry(...request, async (...recording) => {
   assert.deepEqual(recording, request);
-  if (++attempts === 1) throw new SpeechDisconnectedError('SIGTERM');
+  attempts++;
+  if (attempts === 1) throw new SpeechDisconnectedError('SIGTERM');
+  if (attempts === 2) throw new SpeechCaptureTimeout('No voice captured.');
  });
- assert.equal(attempts, 2);
+ assert.equal(attempts, 3);
 });
 
 test('Codex fallback fragments reconstruct the exact passage across sentence and word breaks', () => {

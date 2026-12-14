@@ -2,7 +2,7 @@ import {execFile} from 'node:child_process';
 import {rm, writeFile} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import {promisify} from 'node:util';
-import {chromium} from 'playwright';
+import {chromium,errors as browserErrors} from 'playwright';
 import {wav} from './narration.js';
 import {SpeechDisconnectedError,SpeechRpc} from './rpc.js';
 
@@ -16,6 +16,8 @@ type Capture = Window & {
  receiver?: HTMLAudioElement;
  chunks: Int16Array<ArrayBuffer>[];
 };
+
+export class SpeechCaptureTimeout extends Error {}
 
 async function sessionSdp(rpc: SpeechRpc, threadId: string, start: () => Promise<unknown>) {
  let onNotification: (frame: {method: string; params: {threadId?: string; sdp?: string; message?: string}}) => void;
@@ -31,7 +33,7 @@ async function sessionSdp(rpc: SpeechRpc, threadId: string, start: () => Promise
    }
   };
   rpc.on('notification', onNotification).once('disconnect', onDisconnect);
-  timer = setTimeout(() => reject(Error('Codex did not start the voice stream.')), 20_000);
+  timer = setTimeout(() => reject(new SpeechCaptureTimeout('Codex did not start the voice stream.')), 20_000);
  });
  try {
   const [sdp] = await Promise.all([answer, start()]);
@@ -164,7 +166,9 @@ export async function recordSubscriptionPassage(text: string, lang: string, outp
   }
  } catch(error) {
   signal.throwIfAborted();
-  throw transportError ?? error;
+  if(transportError) throw transportError;
+  if(error instanceof browserErrors.TimeoutError) throw new SpeechCaptureTimeout(error.message, {cause:error});
+  throw error;
  } finally {
   rpc.off('disconnect', disconnect);
   signal.removeEventListener('abort', abort);
@@ -181,7 +185,8 @@ export async function recordSubscriptionPassageWithRetry(text: string, lang: str
   try {
    return await record(text, lang, output, direction, signal);
   } catch (error) {
-   if (!(error instanceof SpeechDisconnectedError) || attempt === 3) throw error;
+   const retryable = error instanceof SpeechDisconnectedError || error instanceof SpeechCaptureTimeout;
+   if (!retryable || attempt === 3) throw error;
    await delay(500 * attempt, undefined, {signal});
   }
  }
