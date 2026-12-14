@@ -10,7 +10,7 @@ import {promisify} from 'node:util';
 import {z} from 'zod';
 import {atomicJson, hash, readJson} from '../shared/io.js';
 import {renderAmbience, type RenderCue} from './ambience-audio.js';
-import {recordSubscriptionPassage} from './onboarding-speech.js';
+import {recordSubscriptionPassageWithRetry} from './onboarding-speech.js';
 import {generateReferencePassage, referenceCoverRequest} from './reference-narration.js';
 import {SunoToolError, withSuno, type SunoCall} from './suno.js';
 
@@ -175,7 +175,7 @@ async function narrateCodex(input: PassageRequest, file: string, verifyPath: str
   const original = join(take, 'take.wav');
   if (!await sha256(original)) {
    const capture = join(take, 'capture.wav');
-   await recordSubscriptionPassage(input.script, input.language, capture, input.deliveryNotes ?? '', signal);
+   await recordSubscriptionPassageWithRetry(input.script, input.language, capture, input.deliveryNotes ?? '', signal);
    await rename(capture, original);
    freshTakes++;
   }

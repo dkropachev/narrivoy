@@ -4,9 +4,16 @@ import {EventEmitter} from 'node:events';
 import {mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 
+export class SpeechDisconnectedError extends Error {
+ constructor(detail?:string) {
+  super('Speech App Server disconnected'+(detail?' ('+detail+')':''));
+ }
+}
+
 /** Speech deliberately owns a separate App Server process and authentication. */
 export class SpeechRpc extends EventEmitter {
  private child?:ChildProcessWithoutNullStreams;private seq=0;
+ private disconnected?:SpeechDisconnectedError;
  private pending=new Map<number,{resolve:(v:any)=>void;reject:(e:Error)=>void}>();
  constructor(private readonly billing:'api'|'subscription'='api'){super();}
  async start(){
@@ -23,8 +30,16 @@ export class SpeechRpc extends EventEmitter {
    }
    const binary=this.billing==='subscription'?'codex':process.env.NARRATION_CODEX_BINARY||'codex';
    const child=spawn(binary,args,{env,stdio:'pipe'});this.child=child;
-   const fail=()=>{for(const p of this.pending.values())p.reject(new Error('Speech App Server disconnected'));this.pending.clear();this.emit('disconnect');};
-   child.on('error',fail);child.on('exit',fail);child.stdin.on('error',fail);child.stderr.resume();
+   const fail=(error:SpeechDisconnectedError)=>{
+    if(this.disconnected)return;
+    this.disconnected=error;
+    for(const p of this.pending.values())p.reject(error);
+    this.pending.clear();this.emit('disconnect',error);
+   };
+   child.on('error',error=>fail(new SpeechDisconnectedError((error as NodeJS.ErrnoException).code??'process error')));
+   child.on('exit',(code,signal)=>fail(new SpeechDisconnectedError(signal??'exit '+code)));
+   child.stdin.on('error',error=>fail(new SpeechDisconnectedError((error as NodeJS.ErrnoException).code??'input closed')));
+   child.stderr.resume();
    createInterface({input:child.stdout}).on('line',line=>{
     let msg:any;try{msg=JSON.parse(line);}catch{return;}
     if(msg.method&&msg.id!==undefined){this.send({id:msg.id,error:{code:-32601,message:'Narration tools are disabled'}});return;}
@@ -37,6 +52,7 @@ export class SpeechRpc extends EventEmitter {
  }
  private send(v:unknown){this.child!.stdin.write(JSON.stringify(v)+'\n');}
  request(method:string,params:unknown,timeout=60000):Promise<any>{return new Promise((resolve,reject)=>{
+   if(this.disconnected||!this.child){reject(this.disconnected??new SpeechDisconnectedError());return;}
    const id=++this.seq;const timer=setTimeout(()=>{this.pending.delete(id);reject(new Error(`${method} timed out`));},timeout);
    this.pending.set(id,{resolve:v=>{clearTimeout(timer);resolve(v);},reject:e=>{clearTimeout(timer);reject(e);}});this.send({id,method,params});
  });}
