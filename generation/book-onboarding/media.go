@@ -10,6 +10,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -465,6 +466,35 @@ type narrationResult struct {
 	Passages   [][]take      `json:"passages"`
 }
 
+type spokenContext struct {
+	Script  string `json:"script"`
+	Audio   string `json:"audio"`
+	SHA256  string `json:"sha256"`
+	StartMs int    `json:"startMs"`
+}
+
+func priorSpeech(s *runState, script string, previous take) (*spokenContext, error) {
+	words := strings.Fields(script)
+	if len(words) == 0 {
+		return nil, nil
+	}
+	start := len(script)
+	for i := len(words) - 1; i >= max(0, len(words)-3); i-- {
+		start = strings.LastIndex(script[:start], words[i])
+	}
+	for _, point := range previous.Timings {
+		if point.Start < start {
+			continue
+		}
+		file, err := s.artifact(previous.Audio)
+		if err != nil {
+			return nil, err
+		}
+		return &spokenContext{script[start:], filepath.Join(s.root, file.Path), file.SHA256, max(0, point.StartMs-140)}, nil
+	}
+	return nil, nil
+}
+
 func verifyTimings(text string, t take) error {
 	previous := speechTiming{}
 	if t.DurationMs <= 0 || len(t.Timings) == 0 {
@@ -486,6 +516,8 @@ func createNarration(ctx context.Context, s *runState, e engine, p providers, so
 	takes := make([][]take, len(source))
 	var files []string
 	var passageErrors []error
+	var previousScript string
+	var previousTake take
 	total := 0
 	for n, section := range metadata.Sections {
 		passages := scripts(s.data.Config, source[n], section)[pair.Language]
@@ -514,13 +546,19 @@ func createNarration(ctx context.Context, s *runState, e engine, p providers, so
 					encoded, _ := json.Marshal(input)
 					directory := filepath.Join(s.root, "provider", filepath.FromSlash(path), digest(encoded))
 					request := filepath.Join(directory, "request.json")
-					input["approvedDownloads"] = append([]string{}, approvals...)
-					err := writeJSON(request, input)
-					delete(input, "approvedDownloads")
-					if err != nil {
+					payload := maps.Clone(input)
+					payload["approvedDownloads"] = append([]string{}, approvals...)
+					if s.data.Config.NarrationProvider == "codex" {
+						context, err := priorSpeech(s, previousScript, previousTake)
+						if err != nil {
+							return out, err
+						}
+						payload["spokenContext"] = context
+					}
+					if err := writeJSON(request, payload); err != nil {
 						return out, err
 					}
-					err = p.narrate(ctx, request, directory)
+					err := p.narrate(ctx, request, directory)
 					var journal struct {
 						IDs      []string `json:"providerIds"`
 						Findings []string `json:"findings"`
@@ -557,8 +595,10 @@ func createNarration(ctx context.Context, s *runState, e engine, p providers, so
 					return narrationResult{}, ctx.Err()
 				}
 				passageErrors = append(passageErrors, fmt.Errorf("%s: %w", id, err))
+				previousScript = ""
 				continue
 			}
+			previousScript, previousTake = script, value
 			total += value.DurationMs
 			files = append(files, value.Audio)
 			takes[n] = append(takes[n], value)

@@ -1,4 +1,5 @@
 """Verify an entire recorded passage using independent local Faster Whisper."""
+import hashlib
 import json
 import math
 import os
@@ -21,6 +22,8 @@ OPEN_COMPOUNDS = {
 }
 # The Scottish National Dictionary records hi-spy and high-spy as the same game.
 HIGH_SPY = re.compile(r"\bhigh(?=[\s-]+spy\b)", re.IGNORECASE)
+# A Spanish recognizer may transcribe the loanword using its English spelling.
+SPANISH_LOANWORDS = {"biscuit": "bisquet", "biscuits": "bisquets"}
 UNSEGMENTED = {"ja", "km", "lo", "my", "th", "yue", "zh"}
 ASR_RATE = 16000
 
@@ -51,6 +54,8 @@ def words(text, language):
         spoken = say_number(word, language) if word[0].isdecimal() else word
         for token in WORD.findall(spoken):
             token = letters(token)
+            if language == "es":
+                token = SPANISH_LOANWORDS.get(token, token)
             yield "mama" if language == "en" and token == "mamma" else token
 
 
@@ -71,7 +76,8 @@ def normalized(text, language):
             for char, start, end in (("m", 0, 1), ("a", 1, 2), ("m", 2, 4), ("a", 4, 5)):
                 yield char, offsets[match.start() + start], offsets[match.start() + end]
         else:
-            for index, char in enumerate(value, match.start()):
+            spelling = SPANISH_LOANWORDS.get(value.casefold(), value) if language == "es" else value
+            for index, char in enumerate(spelling, match.start()):
                 for item in letters(char):
                     yield item, offsets[index], offsets[index + 1]
 
@@ -126,22 +132,41 @@ def recognize(model, mono, audio, language, use_vad):
     return text, game_spelling(text, spoken, language), ignored
 
 
-def decode_pcm(source, channels):
+def decode_pcm(source, channels, start_ms=0):
+    seek = ["-ss", f"{start_ms / 1000:.3f}"] if start_ms else []
     pcm = subprocess.check_output([
-        "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(source),
+        "ffmpeg", "-nostdin", "-v", "error", "-xerror", *seek, "-i", str(source),
         "-map", "0:a:0", "-ac", str(channels), "-ar", str(ASR_RATE), "-f", "f32le", "pipe:1",
     ])
     return np.frombuffer(pcm, dtype="<f4")
 
 
-def verify(request, source, audio):
+def verify(request, source, audio, context=None):
     language = request["language"].split("-")[0]
     model = WhisperModel(request["asrModel"], device="cpu", compute_type="int8")
     mono = decode_pcm(source, 1)
     samples = decode_pcm(source, 2).reshape(-1, 2)
-    expected = game_spelling(request["script"], list(normalized(request["script"], language)), language)
-    expected_text = "".join(item[0] for item in expected)
-    expected_words = list(words(request["script"], language))
+    script = request["script"]
+    expected = game_spelling(script, list(normalized(script, language)), language)
+    compare = expected
+    prefix_chars = prefix_ms = 0
+    if context:
+        with open(context["audio"], "rb") as reference:
+            if hashlib.sha256(reference.read()).hexdigest() != context["sha256"]:
+                raise ValueError("The preceding verified narration changed.")
+        prefix = decode_pcm(context["audio"], 2, context["startMs"]).reshape(-1, 2)
+        prefix_ms = round(len(prefix) * 1000 / ASR_RATE)
+        prefix_text = context["script"]
+        prefix_points = game_spelling(prefix_text, list(normalized(prefix_text, language)), language)
+        prefix_chars = len(prefix_points)
+        if not prefix_ms or not prefix_chars:
+            raise ValueError("The preceding narration has no timed speech.")
+        mono = np.concatenate((prefix.mean(axis=1), mono))
+        samples = np.concatenate((prefix, samples))
+        compare = prefix_points + expected
+        script = prefix_text + " " + script
+    expected_text = "".join(item[0] for item in compare)
+    expected_words = list(words(script, language))
     inconclusive = []
     for use_vad in (True, False):
         transcript, spoken, ignored = recognize(model, mono, samples, language, use_vad)
@@ -151,6 +176,7 @@ def verify(request, source, audio):
         if not actual_text or expected_text != actual_text:
             offset = next((i for i, (a, b) in enumerate(zip(expected_text, actual_text)) if a != b),
                           min(len(expected_text), len(actual_text)))
+            answer["mismatchOffset"] = offset
             answer["findings"].append(
                 f"Full script mismatch at normalized character {offset + 1}. "
                 f"Expected {expected_text[offset:offset + 26]!r}, heard {actual_text[offset:offset + 26]!r}."
@@ -166,6 +192,14 @@ def verify(request, source, audio):
         # The fallback checks low-energy openings that voice detection can
         # discard. Both passes decode independently of the expected words.
         return max(inconclusive, key=lambda item: item[0])[1]
+
+    if context:
+        if spoken[prefix_chars - 1][2] > prefix_ms + 250 or spoken[prefix_chars][1] < prefix_ms - 250:
+            answer["findings"].append("The recognizer could not separate preceding speech from the passage.")
+            return answer
+        spoken = [(char, max(0, start - prefix_ms), max(0, end - prefix_ms))
+                  for char, start, end in spoken[prefix_chars:]]
+        answer["spokenContext"] = {**context, "durationMs": prefix_ms}
 
     probe = subprocess.check_output(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(source)],
@@ -199,16 +233,29 @@ def verify_with_fallback(request, source, audio):
     primary_model = request["asrModel"]
     primary = {**verify(request, source, audio), "recognizer": primary_model}
     fallback_model = os.environ.get("BOOK_ONBOARD_ASR_FALLBACK_MODEL")
-    if primary["accepted"] or not fallback_model or fallback_model == primary_model:
+    if primary["accepted"]:
         return primary
 
     # Both recognizers decode the audio without receiving the expected text.
     # The second model must pass the same full-script and timing checks.
-    fallback = {**verify({**request, "asrModel": fallback_model}, source, audio),
-                "recognizer": fallback_model}
-    if fallback["accepted"]:
-        return {**fallback, "alternateVerification": primary}
-    return {**primary, "alternateVerification": fallback}
+    models = [primary_model]
+    if fallback_model and fallback_model != primary_model:
+        models.append(fallback_model)
+        fallback = {**verify({**request, "asrModel": fallback_model}, source, audio),
+                    "recognizer": fallback_model}
+        if fallback["accepted"]:
+            return {**fallback, "alternateVerification": primary}
+        primary["alternateVerification"] = fallback
+
+    context = request.get("spokenContext")
+    failures = [primary, primary.get("alternateVerification", {})]
+    if context and any(item.get("mismatchOffset", 16) < 16 for item in failures):
+        for model in models:
+            contextual = {**verify({**request, "asrModel": model}, source, audio, context), "recognizer": model}
+            if contextual["accepted"]:
+                return {**contextual, "alternateVerification": primary}
+            primary["contextualVerification"] = contextual
+    return primary
 
 
 def main():
