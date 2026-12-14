@@ -12,7 +12,7 @@ export function setupOnboarding(session){
  const catalog=setupCatalog({openRun,startDraft});
 
  function notice(message,error=false){
-  const status=$($('submit-view').hidden?'onboarding-status':'submit-status');
+  const status=$(!$('submit-view').hidden?'submit-status':!$('runs-view').hidden?'runs-status':'onboarding-status');
   status.textContent=message;status.classList.toggle('error',error);
  }
  async function action(fn){try{await fn();}catch(error){if(error.name!=='AbortError')notice(error.message,true);}}
@@ -62,6 +62,7 @@ export function setupOnboarding(session){
   try{await request;}finally{if(loadingCatalog===request)loadingCatalog=undefined;}
  }
  $('onboarding-view').addEventListener('retry-catalog',()=>void loadCatalog());
+ $('book-status-view').addEventListener('retry-catalog',()=>void loadCatalog());
  async function refreshLiveCatalog(){
   const version=++liveCatalog;
   try{
@@ -86,18 +87,26 @@ export function setupOnboarding(session){
   location.hash='submit';
  }
  function openRun(id){
-  if(location.hash===`#runs/${id}`)return;
-  location.hash=`runs/${id}`;
+  location.hash=`runs/${encodeURIComponent(id)}`;
  }
  function renderRunList(){
   closeStagePopover();
-  const books=runs.map(bookForRun);
+  const scope=location.hash.split('/')[2];
+  const book=submissions.find(item=>encodeURIComponent(item.id)===scope);
+  const books=runs.filter(run=>!scope||encodeURIComponent(run.bookId)===scope).map(bookForRun);
+  const back=$('runs-book-link');
+  back.hidden=!book;
+  if(book){
+   back.href=`#book-status/${encodeURIComponent(book.id)}`;
+   back.textContent='Back to book status';
+  }
+  $('runs-title').textContent=book?`Runs for ${book.title}`:'Runs';
   bindProgress($('runs-view'),books);
   $('run-count').textContent=`${books.length} ${books.length===1?'run':'runs'}`;
   $('run-results').innerHTML=books.length?`<div class="table-scroll"><table aria-label="Recent runs">
-   <thead><tr><th scope="col">Book</th><th scope="col">Progress</th></tr></thead><tbody>
-   ${books.map(book=>`<tr class="run-row" ${book.runId===selected?'data-chosen':''}>
-    <td class="title-cell"><a class="title-button" href="#runs/${escape(book.runId)}" ${book.runId===selected?'aria-current="true"':''}>${escape(book.title)}</a><small>${escape(book.runId)}</small></td>
+   <thead><tr><th scope="col">${scope?'Run':'Book'}</th><th scope="col">Progress</th></tr></thead><tbody>
+   ${books.map(book=>`<tr class="run-row">
+    <td class="title-cell"><a class="title-button" href="#runs/${encodeURIComponent(book.runId)}">${escape(scope?book.runId:book.title)}</a>${scope?'':`<small>${escape(book.runId)}</small>`}</td>
     <td>${progressButton(book)}</td></tr>`).join('')}</tbody></table></div>`
    :'<p class="empty muted">No runs yet.</p>';
  }
@@ -220,9 +229,15 @@ export function setupOnboarding(session){
  };
 
  async function loadRuns(){
+  const detail=!$('run-page-view').hidden;
+  const requested=detail?location.hash.split('/')[1]:'';
+  if(detail&&requested!==encodeURIComponent(selected)){
+   hideRun();
+   $('run-empty').textContent='Loading run…';
+  }
   const request=++requestNumber;
-  const requested=location.hash.split('/')[1];
   $('refresh-runs').disabled=true;
+  $('refresh-run').disabled=true;
   notice('Loading runs…');
   try{
    const {runs:live}=await api('/onboarding');
@@ -237,28 +252,36 @@ export function setupOnboarding(session){
    workerOnline=false;
    notice('Processing worker unavailable. Showing the last recorded status.',true);
   }finally{
-   $('refresh-runs').disabled=false;
+   if(request===requestNumber){
+    $('refresh-runs').disabled=false;
+    $('refresh-run').disabled=false;
+   }
   }
   if(request!==requestNumber)return;
-  $('run-empty').textContent='Select a run to see its progress.';
-  await chooseRun(runs.find(run=>run.id===requested)?.id??runs[0]?.id??'');
+  if(detail)await chooseRun(runs.find(run=>encodeURIComponent(run.id)===requested));
+  else renderRunList();
   refreshCatalog();
  }
- async function chooseRun(id){
+ async function chooseRun(run){
+  const id=run?.id??'';
   const changed=selected!==id;
   if(changed)hideRun();
   selected=id;
-  renderRunList();
-  if(!id)return;
+  const book=submissions.find(item=>item.id===run?.bookId);
+  $('run-back-link').href=book?`#runs/book/${encodeURIComponent(book.id)}`:'#runs';
+  if(!id){
+   $('run-empty').textContent='This run is unavailable.';
+   return;
+  }
   if(changed)showRunTab('progress');
-  const run=runs.find(run=>run.id===id);
+  bindProgress($('run-page-view'),[bookForRun(run)]);
   if(!workerOnline||run?.recorded){
    showRecordedRun(run);
    return;
   }
   await updateRun(id);
  }
- $('refresh-runs').onclick=()=>action(async()=>{
+ $('refresh-runs').onclick=$('refresh-run').onclick=()=>action(async()=>{
   if(hosted)await loadCatalog();
   await loadRuns();
  });
@@ -449,7 +472,7 @@ export function setupOnboarding(session){
   const changed=JSON.stringify(previous)!==JSON.stringify(updated);
   if(changed){
    runs=runs.map(item=>item.id===id?updated:item);
-   bindProgress($('runs-view'),runs.map(bookForRun));
+   bindProgress($('run-page-view'),[bookForRun(updated)]);
    refreshCatalog();
   }
   showRunProgress(bookForRun(updated));
@@ -518,12 +541,22 @@ export function setupOnboarding(session){
   async load(view,isHosted){
    hosted=isHosted;
    if(view==='onboarding')catalog.renderCatalog();
+   if(view==='book-status')catalog.renderBookStatus();
    if(view==='coverage')catalog.renderCoverage();
    if(!catalogLoaded)await loadCatalog();
-   if(hosted&&['onboarding','coverage'].includes(view))void refreshLiveCatalog();
-   if(view==='runs'&&!$('runs-view').hidden&&session.isSignedIn()){
-    const id=location.hash.split('/')[1];
-    if(id&&workerOnline&&runs.some(run=>run.id===id))await action(()=>chooseRun(id));
+   if(!session.isSignedIn())return;
+   if(hosted&&['onboarding','book-status','coverage'].includes(view))void refreshLiveCatalog();
+   if(view==='runs'&&!$('runs-view').hidden){
+    renderRunList();
+    await action(loadRuns);
+   }
+   if(view==='run-page'&&!$('run-page-view').hidden){
+    const requested=location.hash.split('/')[1];
+    const run=runs.find(item=>encodeURIComponent(item.id)===requested);
+    if(workerOnline&&run){
+     notice('');
+     await action(()=>chooseRun(run));
+    }
     else await action(loadRuns);
    }
   },
@@ -540,6 +573,7 @@ export function setupOnboarding(session){
    catalog.reset();
    $('manuscript-form').reset();$('narrations').replaceChildren();addNarration();showStep(0,false);
    $('run-results').replaceChildren();$('run-count').textContent='';
+   $('runs-status').textContent='';
    $('onboarding-status').textContent='';$('submit-status').textContent='';
    hideRun();updateControls();
   },

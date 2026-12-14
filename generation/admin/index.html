@@ -21,17 +21,23 @@
    <div id="sign-in"></div>
   </section>
 
-  <section id="onboarding-view" data-progress-root hidden aria-label="Catalog"></section>
+  <section id="onboarding-view" data-progress-root hidden aria-label="Book list"></section>
+  <section id="book-status-view" hidden aria-label="Book status"></section>
   <section id="coverage-view" hidden aria-label="Catalog coverage"></section>
   <section id="runs-view" data-progress-root hidden aria-labelledby="runs-title">
-   <header class="page-head"><div><h1 id="runs-title">Onboarding runs</h1><p>Track processing, resolve approvals, and review completed bundles.</p></div><a class="button primary" href="#submit">New manuscript</a></header>
-   <p id="onboarding-status" class="view-status" role="status"></p>
-   <div class="columns run-columns">
+   <a class="back-link" id="runs-book-link" hidden></a>
+   <header class="page-head"><div><h1 id="runs-title">Runs</h1><p>Open a run to see its progress, approvals, and bundle.</p></div><button class="button" type="button" id="refresh-runs">Refresh</button></header>
+   <p id="runs-status" class="view-status" role="status"></p>
     <section class="panel run-list" aria-label="Recent runs">
-     <div class="run-head"><div class="detail-top"><h2>Recent runs</h2><button class="button" type="button" id="refresh-runs">Refresh</button></div><p class="small muted" id="run-count" role="status"></p></div>
      <div id="run-results"></div>
+     <footer id="run-count" class="table-foot num" role="status"></footer>
     </section>
-    <section class="panel" aria-label="Run detail">
+  </section>
+  <section id="run-page-view" class="record-page" data-progress-root hidden aria-labelledby="run-page-title">
+   <a href="#runs" class="back-link" id="run-back-link">Back to runs</a>
+   <header class="page-head"><div><h1 id="run-page-title">Run details</h1></div><button class="button" type="button" id="refresh-run">Refresh</button></header>
+   <p id="onboarding-status" class="view-status" role="status"></p>
+    <section class="panel" aria-label="Run progress and review">
      <div id="run-detail" hidden>
       <div class="run-head"><div id="run-progress"></div><h2 id="run-title" tabindex="-1"></h2><p id="run-state" class="muted small" role="status"></p></div><div class="tabs" id="run-tabs"><button class="tab" type="button" data-run-tab="progress" aria-pressed="true">Progress</button><button class="tab" type="button" data-run-tab="approval" aria-pressed="false">Approval</button><button class="tab" type="button" data-run-tab="bundle" aria-pressed="false">Review bundle</button></div><div class="run-body"><section data-run-pane="progress"><div id="run-finding" class="note warning run-finding" hidden><p><strong>Production plan needs attention.</strong> <span id="run-finding-text"></span></p></div><div id="run-milestones" class="run-stage-list"></div>
       <details id="run-stages"><summary>Checkpoint details</summary><ul id="stage-list"></ul></details>
@@ -59,12 +65,11 @@
       </section></div>
      </div>
 
-    <p id="run-empty" class="empty muted">Select a run to see its progress.</p>
+    <p id="run-empty" class="empty muted" role="status">Loading run…</p>
     </section>
-   </div>
   </section>
   <section id="submit-view" hidden aria-labelledby="submit-title">
-   <header class="page-head"><div><h1 id="submit-title">New manuscript</h1><p>Set up the source file and narration before starting onboarding.</p></div><a class="button" href="#onboarding">Back to catalog</a></header>
+   <header class="page-head"><div><h1 id="submit-title">New manuscript</h1><p>Set up the source file and narration before starting onboarding.</p></div><a class="button" href="#onboarding">Back to book list</a></header>
    <section class="panel form-card">
     <ol class="steps" id="submit-steps"><li aria-current="step"><span class="step-number">1</span>Manuscript</li><li><span class="step-number">2</span>Narration</li><li><span class="step-number">3</span>Confirm</li></ol>
     <p id="submit-status" class="view-status" role="status"></p>

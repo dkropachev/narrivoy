@@ -7,7 +7,7 @@ import {icon} from './ui.js';
 import {closeStagePopover} from './progress.js';
 
 const $=id=>document.getElementById(id);
-const pages={onboarding:'Catalog',runs:'Runs',coverage:'Coverage',submit:'New manuscript',books:'Books',sales:'Sales'};
+const pages={onboarding:'Book list','book-status':'Book status',runs:'Runs','run-page':'Run details',coverage:'Coverage',submit:'New manuscript',books:'Books',sales:'Sales'};
 let activeView;
 let signedIn=false;
 let hosted=false;
@@ -59,27 +59,29 @@ const codex=codexPanel(
 );
 
 const nav=(name,symbol)=>`<a class="item" href="#${name}">${icon(symbol)}${pages[name]}</a>`;
-$('backoffice-nav').innerHTML=`<span class="nav-label">Book onboarding</span>${nav('onboarding','catalog')}${nav('runs','runs')}${nav('coverage','chart')}
+$('backoffice-nav').innerHTML=`<span class="nav-label">Book onboarding</span>${nav('onboarding','catalog')}${nav('book-status','info')}${nav('runs','runs')}${nav('coverage','chart')}
  <span class="nav-label nav-separator">Publishing</span>${nav('books','catalog')}${nav('sales','chart')}`;
 function showView(){
  if(!signedIn)return;
- const requested=location.hash.slice(1).split('/')[0];
- const view=Object.hasOwn(pages,requested)?requested:'onboarding';
+ const [requested,id,book]=location.hash.slice(1).split('/');
+ const runDetail=requested==='runs'&&id&&!(id==='book'&&book);
+ const view=runDetail?'run-page':Object.hasOwn(pages,requested)?requested:'onboarding';
  const changed=view!==activeView;
- if(!changed&&view!=='runs')return;
+ if(!changed&&!['book-status','runs','run-page'].includes(view))return;
  closeStagePopover();
  activeView=view;
  for(const name of Object.keys(pages))$(`${name}-view`).hidden=name!==view;
  for(const link of $('backoffice-nav').querySelectorAll('a')){
-  if(link.hash===`#${view==='submit'?'onboarding':view}`)link.setAttribute('aria-current','page');
+  const section=view==='submit'?'onboarding':view==='run-page'?'runs':view;
+  if(link.hash===`#${section}`)link.setAttribute('aria-current','page');
   else link.removeAttribute('aria-current');
  }
  const publishing=view==='books'||view==='sales';
  $('scope-label').textContent=publishing?'Publishing':'Book onboarding';
  $('breadcrumb').textContent=pages[view];
- $('codex-tools').hidden=!['runs','submit','books'].includes(view);
+ $('codex-tools').hidden=!['run-page','submit','books'].includes(view);
  if(view!=='books')$('audio').pause();
- if(view!=='runs')onboarding.pauseRun();
+ if(view!=='run-page')onboarding.pauseRun();
  if(view==='books')void library.load();
  else if(view==='sales')void sales.load();
  else void onboarding.load(view,hosted);
