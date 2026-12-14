@@ -15,6 +15,7 @@ from num2words import num2words
 
 
 WORD = re.compile(r"\d+(?:[.,]\d+)?|[^\W\d_]+(?:['’][^\W\d_]+)*")
+ENGLISH_OPEN_COMPOUNDS = re.compile(r"\b(house\s+work|near\s+by)\b", re.IGNORECASE)
 UNSEGMENTED = {"ja", "km", "lo", "my", "th", "yue", "zh"}
 ASR_RATE = 16000
 
@@ -37,12 +38,13 @@ def words(text, language):
     if language == "en":
         # Earlier English editions separate this compound. Whisper commonly
         # transcribes its modern spelling, with identical spoken sounds.
-        text = re.sub(r"\bhouse\s+work\b", "housework", text, flags=re.IGNORECASE)
+        text = ENGLISH_OPEN_COMPOUNDS.sub(lambda match: letters(match[0]), text)
     for match in WORD.finditer(text):
         word = match.group()
         spoken = say_number(word, language) if word[0].isdecimal() else word
         for token in WORD.findall(spoken):
-            yield letters(token)
+            token = letters(token)
+            yield "mama" if language == "en" and token == "mamma" else token
 
 
 def normalized(text, language):
@@ -57,6 +59,10 @@ def normalized(text, language):
             spoken = say_number(value, language)
             for char in letters(spoken):
                 yield char, offsets[match.start()], offsets[match.end()]
+        elif language == "en" and value.casefold() == "mamma":
+            # Keep the full printed character range for this spelling of mama.
+            for char, start, end in (("m", 0, 1), ("a", 1, 2), ("m", 2, 4), ("a", 4, 5)):
+                yield char, offsets[match.start() + start], offsets[match.start() + end]
         else:
             for index, char in enumerate(value, match.start()):
                 for item in letters(char):
