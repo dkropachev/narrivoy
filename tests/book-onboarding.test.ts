@@ -4,6 +4,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {downloadSunoTake} from '../generation/book-onboarding-bridge.js';
+import {recordSubscriptionPassageWithRetry} from '../generation/onboarding-speech.js';
+import {SpeechDisconnectedError} from '../generation/rpc.js';
 import type {SunoCall} from '../generation/suno.js';
 
 test('Suno download spends a credit only on the approved take and never repeats an uncertain confirmation', async t => {
@@ -28,4 +30,39 @@ test('Suno download spends a credit only on the approved take and never repeats 
   {id, format: 'mp3', confirm: true},
   {id, format: 'mp3'},
  ]);
+});
+
+test('Codex narration retries the same passage after an App Server disconnect', async () => {
+ const signal = new AbortController().signal;
+ const request = ['The bear left the house.', 'en', 'capture.wav', 'Calm.', signal] as const;
+ let attempts = 0;
+ await recordSubscriptionPassageWithRetry(...request, async (...recording) => {
+  assert.deepEqual(recording, request);
+  if (++attempts === 1) throw new SpeechDisconnectedError('SIGTERM');
+ });
+ assert.equal(attempts, 2);
+});
+
+test('Codex narration bounds disconnect recovery and stops for rejection or cancellation', async () => {
+ const controller = new AbortController();
+ const input = ['The bear left the house.', 'en', 'capture.wav', 'Calm.', controller.signal] as const;
+ let attempts = 0;
+ await assert.rejects(recordSubscriptionPassageWithRetry(...input, async () => {
+  attempts++;
+  throw new SpeechDisconnectedError();
+ }), SpeechDisconnectedError);
+ assert.equal(attempts, 3);
+ const authError = new Error('Sign in to Codex on the workstation.');
+ await assert.rejects(recordSubscriptionPassageWithRetry(...input, async () => {
+  attempts++;
+  throw authError;
+ }), authError);
+ assert.equal(attempts, 4);
+ const stopped = new Error('Onboarding stopped.');
+ await assert.rejects(recordSubscriptionPassageWithRetry(...input, async () => {
+  attempts++;
+  controller.abort(stopped);
+  throw new SpeechDisconnectedError();
+ }));
+ assert.equal(attempts, 5);
 });

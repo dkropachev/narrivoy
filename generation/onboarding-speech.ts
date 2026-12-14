@@ -4,7 +4,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {promisify} from 'node:util';
 import {chromium} from 'playwright';
 import {wav} from './narration.js';
-import {SpeechRpc} from './rpc.js';
+import {SpeechDisconnectedError,SpeechRpc} from './rpc.js';
 
 const exec = promisify(execFile);
 const sampleRate = 24_000;
@@ -19,10 +19,10 @@ type Capture = Window & {
 
 async function sessionSdp(rpc: SpeechRpc, threadId: string, start: () => Promise<unknown>) {
  let onNotification: (frame: {method: string; params: {threadId?: string; sdp?: string; message?: string}}) => void;
- let onDisconnect: () => void;
+ let onDisconnect: (error: SpeechDisconnectedError) => void;
  let timer: NodeJS.Timeout;
  const answer = new Promise<string>((resolve, reject) => {
-  onDisconnect = () => reject(Error('Codex disconnected before starting voice.'));
+  onDisconnect = error => reject(error);
   onNotification = ({method, params}) => {
    if (params?.threadId !== threadId) return;
    if (method === 'thread/realtime/sdp' && params.sdp) resolve(params.sdp);
@@ -47,7 +47,13 @@ export async function recordSubscriptionPassage(text: string, lang: string, outp
  const rpc = new SpeechRpc('subscription');
  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
  let threadId: string | undefined;
+ let transportError: SpeechDisconnectedError | undefined;
  const abort = () => {rpc.close(); void browser?.close().catch(() => {});};
+ const disconnect = (error: SpeechDisconnectedError) => {
+  transportError = error;
+  void browser?.close().catch(() => {});
+ };
+ rpc.once('disconnect', disconnect);
  signal.addEventListener('abort', abort, {once: true});
  try {
   await rpc.start();
@@ -56,6 +62,7 @@ export async function recordSubscriptionPassage(text: string, lang: string, outp
   if (!['chatgpt', 'chatgptPool'].includes(account?.type)) throw Error('Sign in to Codex on the workstation to record this narration.');
   browser = await chromium.launch({channel: 'chrome', args: ['--autoplay-policy=no-user-gesture-required']});
   signal.throwIfAborted();
+  if(transportError) throw transportError;
   const page = await browser.newPage();
   const offer = await page.evaluate(async () => {
    const capture = window as unknown as Capture;
@@ -155,10 +162,27 @@ export async function recordSubscriptionPassage(text: string, lang: string, outp
   } finally {
    await rm(raw, {force: true});
   }
+ } catch(error) {
+  signal.throwIfAborted();
+  throw transportError ?? error;
  } finally {
+  rpc.off('disconnect', disconnect);
   signal.removeEventListener('abort', abort);
   if (threadId && !signal.aborted) await rpc.request('thread/realtime/stop', {threadId}, 3000).catch(() => {});
   rpc.close();
   await browser?.close();
+ }
+}
+
+export async function recordSubscriptionPassageWithRetry(text: string, lang: string, output: string,
+ direction: string, signal: AbortSignal, record = recordSubscriptionPassage) {
+ for (let attempt = 1;; attempt++) {
+  signal.throwIfAborted();
+  try {
+   return await record(text, lang, output, direction, signal);
+  } catch (error) {
+   if (!(error instanceof SpeechDisconnectedError) || attempt === 3) throw error;
+   await delay(500 * attempt, undefined, {signal});
+  }
  }
 }
