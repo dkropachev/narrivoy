@@ -47,6 +47,8 @@ type configuration struct {
 	BookID              string          `json:"bookId"`
 	SourceLanguage      string          `json:"sourceLanguage"`
 	Narrations          []narrationPair `json:"narrations"`
+	NarrationProvider   string          `json:"narrationProvider,omitempty"`
+	AnimatedScenes      bool            `json:"animatedScenes,omitempty"`
 	ApprovedImages      []string        `json:"approvedReferenceImages,omitempty"`
 	MaxConcurrentAgents int             `json:"maxConcurrentAgents"`
 	CodexModel          string          `json:"codexModel,omitempty"`
@@ -78,14 +80,22 @@ func readConfig(path string) (configuration, error) {
 	if len(config.Narrations) == 0 || config.MaxConcurrentAgents <= 0 {
 		return config, fmt.Errorf("config requires narration pairs and a positive maxConcurrentAgents")
 	}
+	if config.NarrationProvider != "" && config.NarrationProvider != "suno" && config.NarrationProvider != "codex" {
+		return config, fmt.Errorf("narrationProvider must be codex or suno")
+	}
 	seen := map[string]bool{}
 	for _, pair := range config.Narrations {
 		id, hasPrefix := strings.CutPrefix(pair.Reference, "https://suno.com/song/")
-		if !hasPrefix || !clipID.MatchString(id) || !language.MatchString(pair.Language) ||
-			!slug.MatchString(pair.Persona) || seen[pair.key()] {
-			return config, fmt.Errorf("invalid or duplicate narration pair %s: provide a language, persona slug and approved Suno song URL", pair.key())
+		if !language.MatchString(pair.Language) || !slug.MatchString(pair.Persona) || seen[pair.key()] {
+			return config, fmt.Errorf("invalid or duplicate narration pair %s", pair.key())
+		}
+		if config.NarrationProvider != "codex" && (!hasPrefix || !clipID.MatchString(id)) {
+			return config, fmt.Errorf("narration pair %s requires an approved Suno song URL", pair.key())
 		}
 		seen[pair.key()] = true
+	}
+	if config.AnimatedScenes && !targetLanguages(config)[config.SourceLanguage] {
+		return config, fmt.Errorf("animated scenes require narration in the source language")
 	}
 	if len(config.ApprovedImages) > 8 {
 		return config, fmt.Errorf("provide up to eight approved reference images")
@@ -194,6 +204,15 @@ func loadRun(root string) (*runState, error) {
 	}
 	if state.data.Version != 1 || state.data.RunID == "" || state.data.Stages == nil || state.data.Config.MaxConcurrentAgents <= 0 {
 		return nil, fmt.Errorf("unsupported or incomplete run manifest")
+	}
+	// The original animated preset recorded three subscription personas with
+	// empty references. Older workers dropped the preset flags on save.
+	config := &state.data.Config
+	if config.NarrationProvider == "" && len(config.Narrations) > 0 && !slices.ContainsFunc(config.Narrations, func(pair narrationPair) bool {
+		return pair.Persona != "codex-subscription" || pair.Reference != ""
+	}) {
+		config.NarrationProvider = "codex"
+		config.AnimatedScenes = true
 	}
 	return state, nil
 }

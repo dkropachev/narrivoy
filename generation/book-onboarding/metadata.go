@@ -55,6 +55,7 @@ type sectionMetadata struct {
 	Continuity    string         `json:"continuity"`
 	Scenes        []string       `json:"scenes"`
 	Illustrations []illustration `json:"illustrations"`
+	Animation     []animatedShot `json:"animation,omitempty"`
 	Cues          []cue          `json:"cues"`
 	Editions      []edition      `json:"editions"`
 	Delivery      []delivery     `json:"delivery"`
@@ -91,12 +92,12 @@ type approvedMetadata struct {
 	Sections []sectionMetadata `json:"sections"`
 }
 
-func splitSections(doc sourceDocument, story storyPlan) []sectionSource {
+func splitSections(doc sourceDocument, story storyPlan, maxBytes, maxPassageBytes int) []sectionSource {
 	var parts []sectionSource
 	for _, chapter := range story.Sections {
-		for _, section := range splitSpans(doc.Text[chapter.Start:chapter.End], chapter.Start, sectionLimit) {
+		for _, section := range splitSpans(doc.Text[chapter.Start:chapter.End], chapter.Start, maxBytes) {
 			var passages []string
-			for _, passage := range splitSpans(doc.Text[section.Start:section.End], section.Start, passageLimit) {
+			for _, passage := range splitSpans(doc.Text[section.Start:section.End], section.Start, maxPassageBytes) {
 				if text := strings.TrimSpace(doc.Text[passage.Start:passage.End]); text != "" {
 					passages = append(passages, text)
 				}
@@ -225,6 +226,13 @@ func validateSection(config configuration, source sectionSource, metadata sectio
 		return fmt.Errorf("a configured language and persona pair is missing delivery notes")
 	}
 	allScripts := scripts(config, source, metadata)
+	if config.AnimatedScenes {
+		if err := validateAnimation(config, source, metadata.Animation, seen, allScripts); err != nil {
+			return err
+		}
+	} else if len(metadata.Animation) != 0 {
+		return fmt.Errorf("animation is disabled for this run")
+	}
 	seen = map[string]bool{}
 	for _, effect := range metadata.Cues {
 		if !slug.MatchString(effect.ID) || seen[effect.ID] || strings.TrimSpace(effect.Brief) == "" || effect.GainDB < -60 || effect.GainDB > 0 {
@@ -302,10 +310,13 @@ func produceMetadata(ctx context.Context, s *runState, e engine, story storyPlan
 	var current []sectionMetadata
 	reviews := make([]verdict, len(source))
 	for revision := 0; ; revision++ {
-		prefix := fmt.Sprintf("%s/metadata/revision-%d", story.ID, revision)
+		prefix := metadataRevisionPrefix(config, story.ID, revision)
 		role := "author"
 		if revision > 0 {
 			role = "fixer"
+		}
+		if config.AnimatedScenes {
+			role = "animation-" + role
 		}
 		continuity := ""
 		draft := make([]sectionMetadata, len(source))
@@ -314,6 +325,9 @@ func produceMetadata(ctx context.Context, s *runState, e engine, story storyPlan
 				"source": source[i], "sourceLanguage": config.SourceLanguage, "translationLanguages": translations(config),
 				"narrations": config.Narrations, "previousContinuity": continuity, "availableReferences": s.data.Refs}
 			prompt := authorPrompt + "\nApply the supplied bookRules to this section."
+			if config.AnimatedScenes {
+				prompt += "\n" + animationPrompt
+			}
 			if revision > 0 {
 				input["priorSection"] = current[i]
 				input["review"] = reviews[i]
@@ -362,7 +376,11 @@ func produceMetadata(ctx context.Context, s *runState, e engine, story storyPlan
 				// Pass review context only to fresh sessions so old checkpoints retain their binding.
 				input["sectionCount"] = len(source)
 				input["previousFindings"] = reviews[i].Findings
-				result, err := ask[productionReview](ctx, agent, reviewPrompt, input)
+				prompt := reviewPrompt
+				if config.AnimatedScenes {
+					prompt += "\nCheck that each animated shot depicts the same supported action in every language while its exact anchors are spoken. Flag unsupported or premature motion."
+				}
+				result, err := ask[productionReview](ctx, agent, prompt, input)
 				if err == nil {
 					err = ensureReview(result.verdict)
 				}

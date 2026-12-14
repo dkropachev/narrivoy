@@ -143,9 +143,13 @@ func imageForReview(data []byte, bound int) (sdk.ContentBlock, error) {
 	return sdk.ContentBlock{Type: sdk.ContentImage, Image: &sdk.ImageContent{MediaType: "image/" + format, Data: data}}, nil
 }
 
+func illustrationPath(story string, section int, id string) string {
+	return filepath.Join("bundle", "stories", story, "illustrations", fmt.Sprintf("%04d-%s.png", section+1, id))
+}
+
 func makeIllustration(ctx context.Context, s *runState, e engine, p providers, story storyPlan, n int, section sectionMetadata, im illustration) (string, error) {
 	key := fmt.Sprintf("%s/media/section-%04d/image-%s", story.ID, n+1, im.ID)
-	path := filepath.Join("bundle", "stories", story.ID, "illustrations", fmt.Sprintf("%04d-%s.png", n+1, im.ID))
+	path := illustrationPath(story.ID, n, im.ID)
 	var refs []artifact
 	if im.UseReferences {
 		refs = s.data.Refs
@@ -404,6 +408,9 @@ func createNarration(ctx context.Context, s *runState, e engine, p providers, so
 					"language": pair.Language, "persona": pair.Persona, "reference": pair.Reference, "passage": id, "script": script,
 					"submissionScope": s.data.RunID + "/" + story.ID,
 					"deliveryNotes":   notes, "asrPython": s.data.Config.ASRPython, "asrModel": s.data.Config.ASRModel}
+				if s.data.Config.NarrationProvider == "codex" {
+					input["narrationProvider"] = "codex"
+				}
 				value, err := checkpoint(ctx, s, path, input, func() (stepResult[take], error) {
 					var out stepResult[take]
 					encoded, _ := json.Marshal(input)

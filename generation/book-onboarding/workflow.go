@@ -35,10 +35,12 @@ type passageTiming struct {
 }
 
 type timeline struct {
-	DurationMs int             `json:"durationMs"`
-	Passages   []passageTiming `json:"passages"`
-	Sound      []renderCue     `json:"sound"`
-	Music      []renderCue     `json:"music"`
+	DurationMs      int             `json:"durationMs"`
+	Passages        []passageTiming `json:"passages"`
+	Sound           []renderCue     `json:"sound"`
+	Music           []renderCue     `json:"music"`
+	Animation       []shotTiming    `json:"animation,omitempty"`
+	NarrationSHA256 string          `json:"narrationSha256,omitempty"`
 }
 
 type pairBundle struct {
@@ -99,6 +101,10 @@ func buildTimeline(config configuration, source []sectionSource, metadata approv
 			})
 			offset += take.DurationMs
 		}
+		if err := appendShotTimings(&result, metadata.Story.ID, n, metadata.Sections[n].Animation,
+			texts[n], offsets[n], narration.Passages[n], narration.Pair.Language); err != nil {
+			return result, err
+		}
 	}
 	for _, asset := range assets {
 		effect, n := asset.Cue, asset.Section
@@ -154,6 +160,9 @@ func renderTracks(ctx context.Context, s *runState, e engine, p providers, sourc
 		bindings[len(assets)], err = s.artifact(narration.Path)
 		if err != nil {
 			return err
+		}
+		if len(times.Animation) > 0 {
+			times.NarrationSHA256 = bindings[len(assets)].SHA256
 		}
 		input := map[string]any{"timeline": times, "media": bindings, "reviewModel": s.data.Config.AudioReviewModel, "transport": s.data.CodexTransport}
 		bundle, err = checkpoint(ctx, s, id, input, func() (stepResult[pairBundle], error) {
@@ -247,7 +256,7 @@ func approveStory(ctx context.Context, s *runState, e engine, doc sourceDocument
 		}{out.Value, source}
 		out.Paths = []string{sourcePath, metadataPath}
 		for i := range source {
-			review := fmt.Sprintf("%s/metadata/revision-%d/review-%04d", story.ID, out.Value.Revision, i+1)
+			review := fmt.Sprintf("%s/review-%04d", metadataRevisionPrefix(s.data.Config, story.ID, out.Value.Revision), i+1)
 			s.mu.Lock()
 			evidence := s.data.Stages[review]
 			s.mu.Unlock()
@@ -364,7 +373,15 @@ func workflow(ctx context.Context, s *runState, e engine, p providers, approvals
 		base := filepath.Join("bundle", "stories", story.ID)
 		sourcePath := filepath.Join(base, "source.txt")
 		metadataPath := filepath.Join(base, "production.json")
-		source := splitSections(extracted, story)
+		limit := sectionLimit
+		if s.data.Config.AnimatedScenes {
+			limit = animationSectionLimit
+		}
+		passageBytes := passageLimit
+		if s.data.Config.NarrationProvider == "codex" {
+			passageBytes = 480
+		}
+		source := splitSections(extracted, story, limit, passageBytes)
 		draft, err := approveStory(ctx, s, e, extracted, story, source, sourcePath, metadataPath)
 		if err != nil {
 			failures[i] = fmt.Errorf("%s metadata: %w", story.ID, err)

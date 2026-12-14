@@ -8,13 +8,21 @@ import {resolve} from 'node:path';
 export class SpeechRpc extends EventEmitter {
  private child?:ChildProcessWithoutNullStreams;private seq=0;
  private pending=new Map<number,{resolve:(v:any)=>void;reject:(e:Error)=>void}>();
+ constructor(private readonly billing:'api'|'subscription'='api'){super();}
  async start(){
    const env={...process.env}; delete env.OPENAI_BASE_URL; delete env.TRANSLATION_API_KEY;
-   env.CODEX_HOME=resolve('.runtime/speech-auth');await mkdir(env.CODEX_HOME,{recursive:true,mode:0o700});
    const state=resolve('.runtime/speech-state');await mkdir(state,{recursive:true,mode:0o700});
    const args=['app-server','-c',`sqlite_home=${JSON.stringify(state)}`,'-c','mcp_servers={}','-c','features.realtime_conversation=true','-c','features.apps=false','-c','features.plugins=false','-c','features.multi_agent=false','-c','features.shell_tool=false','-c','features.apply_patch_tool=false','-c','web_search="disabled"'];
-   if(process.env.NARRATION_API_KEY){ env.OPENAI_API_KEY=process.env.NARRATION_API_KEY;args.push('-c','forced_login_method="api"'); }
-   const child=spawn(process.env.NARRATION_CODEX_BINARY||'codex',args,{env,stdio:'pipe'});this.child=child;
+   const apiKey=this.billing==='api'?process.env.NARRATION_API_KEY:undefined;
+   if(this.billing==='subscription'){
+    delete env.OPENAI_API_KEY; delete env.CODEX_API_KEY; delete env.CODEX_ACCESS_TOKEN; delete env.NARRATION_API_KEY;
+    args.push('-c','forced_login_method="chatgpt"');
+   }else{
+    env.CODEX_HOME=resolve('.runtime/speech-auth');await mkdir(env.CODEX_HOME,{recursive:true,mode:0o700});
+    if(apiKey){env.OPENAI_API_KEY=apiKey;args.push('-c','forced_login_method="api"');}
+   }
+   const binary=this.billing==='subscription'?'codex':process.env.NARRATION_CODEX_BINARY||'codex';
+   const child=spawn(binary,args,{env,stdio:'pipe'});this.child=child;
    const fail=()=>{for(const p of this.pending.values())p.reject(new Error('Speech App Server disconnected'));this.pending.clear();this.emit('disconnect');};
    child.on('error',fail);child.on('exit',fail);child.stdin.on('error',fail);child.stderr.resume();
    createInterface({input:child.stdout}).on('line',line=>{
@@ -25,7 +33,7 @@ export class SpeechRpc extends EventEmitter {
    });
    await this.request('initialize',{clientInfo:{name:'book-narration',version:'0.1.0'},capabilities:{experimentalApi:true}},180000);
    this.send({method:'initialized',params:{}});
-   if(process.env.NARRATION_API_KEY)await this.request('account/login/start',{type:'apiKey',apiKey:process.env.NARRATION_API_KEY});
+   if(apiKey)await this.request('account/login/start',{type:'apiKey',apiKey});
  }
  private send(v:unknown){this.child!.stdin.write(JSON.stringify(v)+'\n');}
  request(method:string,params:unknown,timeout=60000):Promise<any>{return new Promise((resolve,reject)=>{
