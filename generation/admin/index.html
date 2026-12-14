@@ -1,25 +1,133 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="application-name" content="Narrivoy"><meta name="apple-mobile-web-app-title" content="Narrivoy"><meta name="theme-color" content="#164C59"><title>Narrivoy back office</title><link rel="icon" type="image/png" sizes="96x96" href="/admin/narrivoy-icon.png"><link rel="apple-touch-icon" sizes="180x180" href="/admin/narrivoy-icon-180.png"><link rel="manifest" href="/admin/site.webmanifest"><link rel="stylesheet" href="/admin/style.css">
- <link rel="stylesheet" href="/admin/onboarding.css">
- <link rel="stylesheet" href="/admin/sales.css">
  <script type="module" src="/admin/app.js"></script>
 </head>
 <body>
- <header class="backoffice-header">
-  <a href="/admin/" class="brand"><img src="/admin/narrivoy-icon.png" alt="" width="36" height="36"> Narrivoy <span>Back office</span></a>
-  <button id="sign-out" type="button" hidden>Sign out</button>
- </header>
- <main class="backoffice">
-  <section id="sign-in-panel" aria-labelledby="sign-in-title">
+ <a class="skip" href="#workspace">Skip to workspace</a>
+ <div class="shell">
+  <aside class="rail">
+   <a href="#onboarding" class="brand"><img src="/admin/narrivoy-icon.png" alt="" width="37" height="37"><span><strong>Narrivoy</strong><small>Back office</small></span></a>
+   <nav id="backoffice-nav" aria-label="Back office" hidden></nav>
+  </aside>
+  <div class="work">
+   <header class="topbar">
+    <p><span id="scope-label">Narrivoy</span> <span class="breadcrumb-separator">/</span> <strong id="breadcrumb">Sign in</strong></p>
+    <button class="button" id="sign-out" type="button" hidden>Sign out</button>
+   </header>
+   <main id="workspace" tabindex="-1">
+  <section id="sign-in-panel" class="panel sign-in-panel" aria-labelledby="sign-in-title">
    <h1 id="sign-in-title">Narrivoy back office</h1>
    <p id="notice" role="status">Loading Google sign-in…</p>
    <div id="sign-in"></div>
   </section>
-  <nav id="backoffice-nav" aria-label="Back office" hidden>
-   <a href="#onboarding">Book onboarding</a>
-   <a href="#books">Books</a>
-   <a href="#sales">Book sales</a>
-  </nav>
+
+  <section id="onboarding-view" data-progress-root hidden aria-label="Catalog"></section>
+  <section id="coverage-view" hidden aria-label="Catalog coverage"></section>
+  <section id="runs-view" data-progress-root hidden aria-labelledby="runs-title">
+   <header class="page-head"><div><h1 id="runs-title">Onboarding runs</h1><p>Track processing, resolve approvals, and review completed bundles.</p></div><a class="button primary" href="#submit">New manuscript</a></header>
+   <p id="onboarding-status" class="view-status" role="status"></p>
+   <div class="columns run-columns">
+    <section class="panel run-list" aria-label="Recent runs">
+     <div class="run-head"><div class="detail-top"><h2>Recent runs</h2><button class="button" type="button" id="refresh-runs">Refresh</button></div><p class="small muted" id="run-count" role="status"></p></div>
+     <div id="run-results"></div>
+    </section>
+    <section class="panel" aria-label="Run detail">
+     <div id="run-detail" hidden>
+      <div class="run-head"><div id="run-progress"></div><h2 id="run-title" tabindex="-1"></h2><p id="run-state" class="muted small" role="status"></p></div><div class="tabs" id="run-tabs"><button class="tab" type="button" data-run-tab="progress" aria-pressed="true">Progress</button><button class="tab" type="button" data-run-tab="approval" aria-pressed="false">Approval</button><button class="tab" type="button" data-run-tab="bundle" aria-pressed="false">Review bundle</button></div><div class="run-body"><section data-run-pane="progress"><div id="run-finding" class="note warning run-finding" hidden><p><strong>Production plan needs attention.</strong> <span id="run-finding-text"></span></p></div><div id="run-milestones" class="run-stage-list"></div>
+      <details id="run-stages"><summary>Checkpoint details</summary><ul id="stage-list"></ul></details>
+      <details id="log-details" hidden><summary>Latest run log</summary><pre id="run-log"></pre></details>
+      <div class="actions"><button class="primary" id="resume-run" hidden>Resume run</button><button id="stop-run" hidden>Stop run</button></div>
+      </section>
+      <section data-run-pane="approval" hidden><p id="approval-empty" class="muted">No take is awaiting approval.</p><section id="download-approval" hidden><h3>Suno download approval</h3><p>Listen to a take before spending one download credit.</p><div id="pending-clips"></div></section></section>
+      <section data-run-pane="bundle" hidden><p id="bundle-empty" class="muted">The bundle will appear after manuscript, audio, and timing checks finish.</p>
+      <section id="run-bundle" hidden><h4>Review the bundle</h4><p id="bundle-status"></p><div id="bundle-stories"></div></section>
+      <details id="publish-run" hidden>
+       <summary>Stage reader package</summary>
+       <p>Build a validated reader package for publishing.</p>
+       <form id="publish-form">
+        <label>Author <input id="book-author" maxlength="160" autocomplete="off" required></label>
+        <div class="form-pair">
+         <label>Catalog title <input id="catalog-title" maxlength="160" placeholder="Use the story title"></label>
+         <label>Version <input id="package-version" type="number" min="1" max="2147483647" value="1" required></label>
+        </div>
+        <label><input id="confirm-publication" type="checkbox" required> I reviewed the bundle and am ready to stage this package.</label>
+        <button id="publish-package" class="primary" type="submit">Build and stage</button>
+       </form>
+       <p id="publication-state" role="status"></p>
+      </details>
+      <div class="actions"><button id="export-run" hidden>Download bundle</button></div>
+      </section></div>
+     </div>
+
+    <p id="run-empty" class="empty muted">Select a run to see its progress.</p>
+    </section>
+   </div>
+  </section>
+  <section id="submit-view" hidden aria-labelledby="submit-title">
+   <header class="page-head"><div><h1 id="submit-title">New manuscript</h1><p>Set up the source file and narration before starting onboarding.</p></div><a class="button" href="#onboarding">Back to catalog</a></header>
+   <section class="panel form-card">
+    <ol class="steps" id="submit-steps"><li aria-current="step"><span class="step-number">1</span>Manuscript</li><li><span class="step-number">2</span>Narration</li><li><span class="step-number">3</span>Confirm</li></ol>
+    <p id="submit-status" class="view-status" role="status"></p>
+    <form id="manuscript-form">
+     <section data-submit-step="0">
+      <h2 tabindex="-1">Manuscript details</h2>
+      <div class="form-grid">
+       <label class="field">Title <input id="manuscript-title" maxlength="160" required></label>
+       <label class="field">Book ID <input id="book-id" required pattern="[a-z0-9]+(?:\x2d[a-z0-9]+)*" maxlength="96"></label>
+       <label class="field">Author <input id="manuscript-author" maxlength="160"></label>
+       <label class="field">Source language <select id="source-language"><option value="en">English</option><option value="es">Spanish</option><option value="ru">Russian</option></select></label>
+       <label class="field">Age range <select id="manuscript-age"><option value="">Unspecified</option></select></label>
+       <label class="field">Intended readers <select id="manuscript-readers"><option value="">Unspecified</option><option>Boys / men</option><option>Girls / women</option><option>All readers</option></select></label>
+      </div>
+      <label class="field">Subject <input id="manuscript-subject" maxlength="160" placeholder="e.g. Adventure and exploration"></label>
+      <label class="field">Manuscript <small class="muted">Text, Markdown, EPUB, or searchable PDF up to 12 MB.</small><input id="manuscript" type="file" accept=".txt,.md,.markdown,.epub,.pdf" required></label>
+      <div class="actions"><button class="button primary" type="button" data-submit-next>Continue to narration</button></div>
+     </section>
+     <section data-submit-step="1" hidden inert>
+      <h2 tabindex="-1">Narration setup</h2><p class="muted">Include one narration in the manuscript language. Add other languages as needed.</p>
+      <div id="narrations"></div>
+      <div class="actions"><button type="button" data-submit-back>Back</button><button id="add-narration" type="button">Add narration</button><button class="primary" type="button" data-submit-next>Review submission</button></div>
+     </section>
+     <section data-submit-step="2" hidden inert>
+      <h2 tabindex="-1">Review submission</h2><dl id="submit-facts" class="facts"></dl>
+      <div class="actions"><button type="button" data-submit-back>Back</button><button id="start-onboarding" class="button primary" type="submit">Submit manuscript</button></div>
+     </section>
+    </form>
+   </section>
+  </section>
+  <section id="books-view" aria-labelledby="books-title" hidden>
+   <header class="page-head"><div><h1 id="books-title">Books</h1><p>Inspect editions, edit scenes, and validate reader packages.</p></div><button class="button primary" id="open-import">Import source</button></header>
+   <div class="columns studio-columns"><aside class="panel studio-library" id="library-controls" aria-label="Book library"><h2>Editorial library</h2><label class="field">Find a story<input id="library-filter" type="search" placeholder="Search titles"></label><div id="books" aria-label="Books"></div><button class="button" id="reload">Refresh library</button><details id="library-import"><summary>Import a source</summary><label>Source JSON <textarea id="source" rows="12" placeholder="Six Spanish passages with story beats"></textarea></label><button id="import">Import book</button></details></aside>
+   <div class="panel editor-pane"><p id="library-status" class="view-status" role="status"></p><section id="editor" hidden><div class="book-heading"><div><h2 id="title"></h2><p id="status"></p></div><button id="publish" class="primary">Validate & publish</button></div>
+   <div class="tabs" id="editor-tabs"><button type="button" class="tab" data-editor="preview" aria-pressed="true">Preview</button><button type="button" class="tab" data-editor="text" aria-pressed="false">Text &amp; scenes</button><button type="button" class="tab" data-editor="generation" aria-pressed="false">Generation</button></div><div class="toolbar"><label>Edition <select id="language"><option value="es">Español · source</option><option value="en">English</option><option value="ru">Русский</option></select></label><label>Scene <select id="scene"></select></label><label><input type="checkbox" id="reduced"> Still composition</label></div>
+   <div data-editor-pane="preview" class="scene-grid"><div><div class="preview" id="preview" aria-label="Scene preview"><div id="scene-layers"></div><div class="scene-caption" id="scene-caption"></div></div><audio id="audio" controls></audio><label class="timeline">Story position <input id="timeline" type="range" min="0" max="10000" value="0"></label></div><div class="scene-text"><h3 id="preview-title"></h3><p id="preview-passage"></p><div class="actions"><button class="button" type="button" id="edit-passage">Edit passage</button></div></div></div>
+   <div class="workbench"><section data-editor-pane="text" hidden><h3>Approved text</h3><p id="passage"></p><details id="translation-editor"><summary>Edit translation</summary><label>Passage <textarea id="translation" rows="8"></textarea></label><label>Exact phrase for the scene action <input id="anchor"></label><button id="save-translation">Save & invalidate narration</button></details><details><summary>Edit scene layers</summary><label>All six scenes · JSON <textarea id="scenes-json" rows="14" spellcheck="false"></textarea></label><button id="save-scenes">Save scene directions</button></details></section>
+   <section data-editor-pane="generation" hidden><h3>Generation</h3><p>Each stage keeps validated checkpoints. Failed or cancelled jobs can resume without repeating completed work.</p><div class="actions"><button data-stage="text">Translate & explain</button><button data-stage="speech">Record narration</button><button data-stage="align">Align words</button><button data-stage="all">Generate all</button></div><div id="jobs"></div></section></div>
+   </section></div></div>
+  </section>
+  <section id="sales-view" aria-labelledby="sales-title" hidden>
+   <header class="page-head"><div><h1 id="sales-title">Book sales</h1><p>Track Play purchases, credit redemptions, and reversals by title.</p></div><button class="button" id="refresh-sales">Refresh</button></header>
+   <p id="sales-status" class="view-status" role="status"></p>
+   <section id="report" class="panel sales-table" hidden aria-label="Sales report">
+   <div class="table-heading"><h2>Sales by title</h2><p id="sales-source" class="muted small"></p></div>
+   <dl class="sales-summary">
+    <div><dt>Published titles</dt><dd id="published"></dd></div>
+    <div><dt>Play purchases</dt><dd id="purchases"></dd></div>
+    <div><dt>Credit redemptions</dt><dd id="redemptions"></dd></div>
+    <div><dt>Credits spent</dt><dd id="credits"></dd></div>
+   </dl>
+   <div class="toolbar"><label class="search"><input id="filter" type="search" autocomplete="off" placeholder="Search title" aria-label="Find a title"></label><select id="sales-filter-status" aria-label="Catalog status"><option value="">All statuses</option><option value="published">Published</option><option value="draft">Draft</option></select></div>
+   <p class="sales-note small muted">Redemptions include starter and purchased credits.</p>
+   <p class="table-scroll-note small muted" id="sales-scroll-note">Scroll across to see every sales metric.</p>
+   <div class="table-scroll" role="region" aria-label="Sales by title" aria-describedby="sales-scroll-note" tabindex="0">
+    <table>
+     <thead><tr><th scope="col"><button type="button" data-sales-sort="title">Book</button></th><th scope="col">Catalog status</th><th scope="col"><button type="button" data-sales-sort="purchases">Play purchases</button></th><th scope="col"><button type="button" data-sales-sort="redemptions">Credit redemptions</button></th><th scope="col"><button type="button" data-sales-sort="creditsSpent">Credits spent</button></th><th scope="col"><button type="button" data-sales-sort="revoked">Revoked purchases</button></th><th scope="col"><button type="button" data-sales-sort="reversed">Reversed redemptions</button></th></tr></thead>
+     <tbody id="rows"></tbody>
+    </table>
+   </div>
+   <p id="empty" class="empty small muted" role="status"></p>
+  </section>
+  </section>
   <div id="codex-tools" hidden>
    <section id="codex-sign-in" aria-label="Codex account" hidden>
     <p id="codex-status" role="status"></p>
@@ -30,114 +138,15 @@
     </div>
    </section>
   </div>
-  <section class="onboarding" id="onboarding-view" aria-labelledby="onboarding-title" hidden>
-   <h1 id="onboarding-title">Book onboarding</h1>
-   <p id="onboarding-status" class="view-status" role="status"></p>
-   <section id="onboarding-submissions" aria-labelledby="submissions-title" hidden>
-    <h2 id="submissions-title">Submitted books</h2>
-    <p id="submissions-status" role="status"></p>
-    <div class="submission-filters">
-     <label>Age range <select id="submissions-age"><option value="">All ages</option></select></label>
-     <label>Pipeline stage <select id="submissions-stage"><option value="">All stages</option></select></label>
-     <label>Find a title or author <input id="submissions-search" type="search"></label>
-    </div>
-    <details>
-     <summary>Catalog statistics</summary>
-     <div class="submission-table">
-      <table>
-       <caption>Titles by age, stage, and intended readers</caption>
-       <thead><tr><th scope="col">Age</th><th scope="col">Stage</th><th scope="col">Boys / men</th><th scope="col">Girls / women</th><th scope="col">Other</th><th scope="col">Total</th></tr></thead>
-       <tbody id="submissions-breakdown"></tbody>
-       <tfoot><tr id="submissions-totals"><th scope="row" colspan="2">Total</th><td>0</td><td>0</td><td>0</td><td>0</td></tr></tfoot>
-      </table>
-     </div>
-    </details>
-    <label>Submitted book <select id="submission-book" size="6" aria-describedby="submissions-status"></select></label>
-    <div id="submission-detail" hidden>
-     <p id="submission-summary"></p>
-     <p id="submission-stage"></p>
-     <p id="submission-note"></p>
-     <ul id="submission-sources"></ul>
-     <button type="button" id="submission-open">Prepare manuscript upload</button>
-    </div>
-   </section>
-   <div class="onboarding-grid">
-    <section class="onboard-create">
-     <h2>New manuscript</h2>
-     <form id="manuscript-form">
-      <label>Manuscript <input id="manuscript" type="file" accept=".txt,.md,.markdown,.epub,.pdf" required></label>
-      <p class="form-note">Text, Markdown, EPUB or searchable PDF, up to 12 MB.</p>
-      <div class="form-pair">
-       <label>Book ID <input id="book-id" required pattern="[a-z0-9]+(?:\x2d[a-z0-9]+)*" maxlength="96" placeholder="the-little-red-hen"></label>
-       <label>Source language <select id="source-language"><option value="es">Spanish</option><option value="en">English</option><option value="ru">Russian</option></select></label>
-      </div>
-      <fieldset><legend>Narrations</legend><div id="narrations"></div><button id="add-narration" type="button">Add narration</button></fieldset>
-      <button id="start-onboarding" class="primary" type="submit">Start onboarding</button>
-     </form>
-    </section>
-    <section class="onboard-runs" aria-labelledby="runs-title">
-     <div class="run-header"><h2 id="runs-title">Onboarding runs</h2><button id="refresh-runs" type="button">Refresh</button></div>
-     <label>Manuscript run <select id="run-select"><option value="">Choose a run</option></select></label>
-     <div id="run-detail" hidden>
-      <h3 id="run-title"></h3><p id="run-state" role="status"></p>
-      <div class="actions"><button id="resume-run" hidden>Resume run</button><button id="stop-run" hidden>Stop run</button><button id="export-run" hidden>Download bundle</button></div>
-      <section id="download-approval" hidden><h4>Suno download approval</h4><p>Listen to a take before spending one download credit.</p><div id="pending-clips"></div></section>
-      <details id="run-stages"><summary>Stage details</summary><ul id="stage-list"></ul></details>
-      <details id="log-details" hidden><summary>Latest run log</summary><pre id="run-log"></pre></details>
-      <section id="run-bundle" hidden><h4>Review the bundle</h4><p id="bundle-status"></p><div id="bundle-stories"></div></section>
-      <details id="publish-run" hidden>
-       <summary>Publish to the local catalog</summary>
-       <p>Build a reader package from this run and make it available in Bookshop.</p>
-       <form id="publish-form">
-        <label>Author <input id="book-author" maxlength="160" autocomplete="off" required></label>
-        <div class="form-pair">
-         <label>Catalog title <input id="catalog-title" maxlength="160" placeholder="Use the story title"></label>
-         <label>Version <input id="package-version" type="number" min="1" max="2147483647" value="1" required></label>
-        </div>
-        <label><input id="confirm-publication" type="checkbox" required> I reviewed the bundle and am ready to publish this package.</label>
-        <button id="publish-package" class="primary" type="submit">Build and publish</button>
-       </form>
-       <p id="publication-state" role="status"></p>
-      </details>
-     </div>
-    </section>
-   </div>
-  </section>
-  <section id="books-view" aria-labelledby="books-title" hidden>
-   <h1 id="books-title">Books</h1>
-   <div class="workspace"><aside id="library-controls" aria-label="Book library"><h2>Your stories</h2><div id="books" aria-label="Books"></div><button id="reload">Refresh library</button><details><summary>Import a source</summary><label>Source JSON <textarea id="source" rows="12" placeholder="Six Spanish passages with story beats"></textarea></label><button id="import">Import book</button></details></aside>
-   <div class="editor-pane"><p id="library-status" class="view-status" role="status"></p><section id="editor" hidden><div class="book-heading"><div><h2 id="title"></h2><p id="status"></p></div><button id="publish" class="primary">Validate & publish</button></div>
-   <div class="toolbar"><label>Edition <select id="language"><option value="es">Español · source</option><option value="en">English</option><option value="ru">Русский</option></select></label><label>Scene <select id="scene"></select></label><label><input type="checkbox" id="reduced"> Still composition</label></div>
-   <div class="preview" id="preview" aria-label="Scene preview"><div id="scene-layers"></div><div class="scene-caption" id="scene-caption"></div></div><audio id="audio" controls></audio><label class="timeline">Story position <input id="timeline" type="range" min="0" max="10000" value="0"></label>
-   <div class="workbench"><section><h3>Approved text</h3><p id="passage"></p><details><summary>Edit translation</summary><label>Passage <textarea id="translation" rows="8"></textarea></label><label>Exact phrase for the scene action <input id="anchor"></label><button id="save-translation">Save & invalidate narration</button></details><details><summary>Edit scene layers</summary><label>All six scenes · JSON <textarea id="scenes-json" rows="14" spellcheck="false"></textarea></label><button id="save-scenes">Save scene directions</button></details></section>
-   <section><h3>Generation</h3><p>Each stage keeps validated checkpoints. Failed or cancelled jobs can resume without repeating completed work.</p><div class="actions"><button data-stage="text">Translate & explain</button><button data-stage="speech">Record narration</button><button data-stage="align">Align words</button><button data-stage="all">Generate all</button></div><div id="jobs"></div></section></div>
-   </section></div></div>
-  </section>
-  <section id="sales-view" aria-labelledby="sales-title" hidden>
-   <div class="sales-heading"><h1 id="sales-title">Book sales</h1><button id="refresh-sales">Refresh</button></div>
-   <p id="sales-status" class="view-status" role="status"></p>
-   <section id="report" hidden aria-label="Sales report">
-   <dl class="totals">
-    <div><dt>Published titles</dt><dd id="published"></dd></div>
-    <div><dt>Play purchases</dt><dd id="purchases"></dd></div>
-    <div><dt>Credit redemptions</dt><dd id="redemptions"></dd></div>
-    <div><dt>Credits spent</dt><dd id="credits"></dd></div>
-   </dl>
-   <div class="table-heading">
-    <h2>Sales by title</h2>
-    <label class="search">Find a title <input id="filter" type="search" autocomplete="off"></label>
-   </div>
-   <p class="sales-note"><span id="sales-source"></span> Credit redemptions can use starter or purchased credits.</p>
-   <p class="scroll-note" id="scroll-note">Scroll across the table to see all columns.</p>
-   <div class="table-wrap" role="region" aria-label="Sales by title" aria-describedby="scroll-note" tabindex="0">
-    <table>
-     <thead><tr><th scope="col">Book</th><th scope="col">Catalog status</th><th scope="col">Play purchases</th><th scope="col">Credit redemptions</th><th scope="col">Credits spent</th><th scope="col">Revoked purchases</th><th scope="col">Reversed redemptions</th></tr></thead>
-     <tbody id="rows"></tbody>
-    </table>
-   </div>
-   <p id="empty" hidden></p>
-  </section>
-  </section>
- </main>
+
+   </main>
+  </div>
+ </div>
+ <div id="stage-popover" popover="manual" role="region" aria-labelledby="stage-popover-title"></div>
+ <dialog class="dialog" id="approval-dialog" aria-labelledby="approval-dialog-title">
+  <h2 id="approval-dialog-title">Approve the narration download?</h2>
+  <p>Approval spends one Suno download credit and resumes the run.</p>
+  <form method="dialog" class="actions"><button type="submit" class="button" value="cancel" autofocus>Cancel</button><button type="submit" class="button primary" value="approve">Approve and resume</button></form>
+ </dialog>
 </body>
 </html>

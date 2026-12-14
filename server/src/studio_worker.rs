@@ -7,7 +7,8 @@ use axum::{
     response::Response,
 };
 use reqwest::{Client, Url};
-use serde_json::Value;
+use serde::Deserialize;
+use serde_json::{Value, json};
 
 use crate::{
     account,
@@ -20,6 +21,59 @@ const WORKER_TOKEN: &str = "x-narrivoy-worker-token";
 const ACCOUNT_ID: &str = "x-narrivoy-account-id";
 const REQUEST_LIMIT: usize = 18 * 1024 * 1024;
 const RUN_LIST_PATH: &str = "onboarding";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Intake {
+    book_id: String,
+    source_language: String,
+    metadata: Option<IntakeMetadata>,
+}
+
+#[derive(Deserialize)]
+struct IntakeMetadata {
+    title: String,
+    author: String,
+    age: String,
+    readers: String,
+    subject: String,
+}
+
+impl Intake {
+    fn validate(&self) -> Result<()> {
+        let valid_metadata = self.metadata.as_ref().is_none_or(|metadata| {
+            !metadata.title.trim().is_empty()
+                && [&metadata.title, &metadata.author, &metadata.subject]
+                    .iter()
+                    .all(|value| value.chars().count() <= 160)
+                && metadata.age.chars().count() <= 40
+                && matches!(
+                    metadata.readers.as_str(),
+                    "" | "Boys / men" | "Girls / women" | "All readers"
+                )
+        });
+        if !valid_metadata {
+            return Err(Error::http(400, "Enter valid manuscript attributes"));
+        }
+        Ok(())
+    }
+
+    fn attributes(self) -> Value {
+        let mut values = json!({"sourceLanguage": self.source_language});
+        if let Some(metadata) = self.metadata {
+            for (name, value) in [
+                ("title", metadata.title),
+                ("author", metadata.author),
+                ("age", metadata.age),
+                ("readers", metadata.readers),
+                ("subject", metadata.subject),
+            ] {
+                values[name] = json!(value.trim());
+            }
+        }
+        values
+    }
+}
 
 #[derive(Clone)]
 pub struct StudioWorker {
@@ -109,6 +163,12 @@ pub async fn forward(
     let mut destination = worker.base.join(path).map_err(Error::internal)?;
     destination.set_query(parts.uri.query());
     let track_runs = group == RUN_LIST_PATH && path == RUN_LIST_PATH && parts.method == Method::GET;
+    let track_detail = group == RUN_LIST_PATH
+        && path
+            .strip_prefix("onboarding/")
+            .is_some_and(|id| !id.contains('/'))
+        && parts.method == Method::GET;
+    let submit = path == RUN_LIST_PATH && parts.method == Method::POST;
     let observed_at = chrono::Utc::now();
     let mut outgoing = worker
         .client
@@ -121,13 +181,24 @@ pub async fn forward(
     let body = to_bytes(incoming, REQUEST_LIMIT)
         .await
         .map_err(|_| Error::http(413, "Request body is too large"))?;
+    let intake = if submit {
+        let intake: Intake = serde_json::from_slice(&body)
+            .map_err(|_| Error::http(400, "Invalid manuscript submission"))?;
+        intake.validate()?;
+        Some(intake)
+    } else {
+        None
+    };
     if !body.is_empty() {
         outgoing = outgoing.body(body);
     }
 
     let upstream = outgoing.send().await.map_err(|_| unavailable())?;
     let status = upstream.status();
-    if status.is_redirection() || status == StatusCode::UNAUTHORIZED {
+    if status.is_redirection()
+        || status == StatusCode::UNAUTHORIZED
+        || status == StatusCode::BAD_GATEWAY
+    {
         return Err(unavailable());
     }
     let content_type = upstream
@@ -157,29 +228,71 @@ pub async fn forward(
     if let Some(disposition) = upstream.headers().get(header::CONTENT_DISPOSITION) {
         response = response.header(header::CONTENT_DISPOSITION, disposition);
     }
-    if track_runs && status.is_success() && content_type.starts_with("application/json") {
+    if (track_runs || track_detail || submit)
+        && status.is_success()
+        && content_type.starts_with("application/json")
+    {
         let bytes = upstream.bytes().await.map_err(|_| unavailable())?;
-        if let Ok(list) = serde_json::from_slice::<Value>(&bytes)
-            && let Some(runs) = list.get("runs").filter(|runs| runs.is_array())
-        {
-            sqlx::query(
-                "UPDATE onboarding_submissions AS submission
-                 SET run_id=latest.run_id, stage=latest.stage, observed_at=$2
-                 FROM (
-                    SELECT DISTINCT ON (item->>'bookId')
-                     item->>'bookId' AS book_id, item->>'id' AS run_id, item->>'stage' AS stage
-                    FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS runs(item, position)
-                    WHERE item->>'stage' IN ('queued','running','awaiting-approval','blocked','review')
-                      AND item->>'id' ~ '^[a-z0-9-]{1,112}$'
-                    ORDER BY item->>'bookId', position
-                 ) AS latest
-                 WHERE submission.book_id=latest.book_id
-                   AND (submission.observed_at IS NULL OR submission.observed_at <= $2)",
-            )
-            .bind(runs)
-            .bind(observed_at)
-            .execute(&app.db)
-            .await?;
+        if let Ok(payload) = serde_json::from_slice::<Value>(&bytes) {
+            if let Some(intake) = intake
+                && let Some(id) = payload.get("id").and_then(Value::as_str)
+            {
+                let book_id = intake.book_id.clone();
+                let attributes = intake.attributes();
+                let mut source = json!({"title": book_id, "author": "", "age": "", "readers": "", "subject": "", "editions": []});
+                source
+                    .as_object_mut()
+                    .expect("default source object")
+                    .extend(attributes.as_object().expect("attributes object").clone());
+                sqlx::query(
+                    "INSERT INTO onboarding_submissions (book_id, source, run_id, stage, observed_at)
+                     VALUES ($1,$2,$3,'queued',$4)
+                     ON CONFLICT (book_id) DO UPDATE SET source=onboarding_submissions.source || $5,
+                       run_id=EXCLUDED.run_id, stage='queued', milestones=NULL, observed_at=EXCLUDED.observed_at
+                     WHERE onboarding_submissions.observed_at IS NULL OR onboarding_submissions.observed_at <= EXCLUDED.observed_at",
+                )
+                .bind(book_id).bind(source).bind(id).bind(observed_at).bind(attributes)
+                .execute(&app.db).await?;
+            } else if track_runs
+                && let Some(runs) = payload.get("runs").filter(|runs| runs.is_array())
+            {
+                sqlx::query(
+                    "UPDATE onboarding_submissions AS submission
+                     SET run_id=latest.run_id, stage=latest.stage, observed_at=$2,
+                       milestones=COALESCE(latest.milestones, CASE WHEN submission.run_id=latest.run_id THEN submission.milestones END)
+                     FROM (
+                        SELECT DISTINCT ON (item->>'bookId')
+                         item->>'bookId' AS book_id, item->>'id' AS run_id, item->>'stage' AS stage,
+                         CASE WHEN jsonb_typeof(item->'milestones')='object' THEN item->'milestones' END AS milestones
+                        FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS runs(item, position)
+                        WHERE item->>'stage' IN ('queued','running','awaiting-approval','blocked','review')
+                          AND item->>'id' ~ '^[a-z0-9-]{1,112}$'
+                        ORDER BY item->>'bookId', position
+                     ) AS latest
+                     WHERE submission.book_id=latest.book_id
+                       AND (submission.observed_at IS NULL OR submission.observed_at <= $2)",
+                )
+                .bind(runs)
+                .bind(observed_at)
+                .execute(&app.db)
+                .await?;
+            } else if track_detail
+                && let (Some(id), Some(stage), Some(milestones)) = (
+                    payload.get("id").and_then(Value::as_str),
+                    payload.get("stage").and_then(Value::as_str),
+                    payload
+                        .get("milestones")
+                        .filter(|milestones| milestones.is_object()),
+                )
+            {
+                sqlx::query(
+                    "UPDATE onboarding_submissions SET stage=$2, milestones=$3, observed_at=$4
+                     WHERE run_id=$1 AND $2 IN ('queued','running','awaiting-approval','blocked','review')
+                       AND (observed_at IS NULL OR observed_at <= $4)",
+                )
+                .bind(id).bind(stage).bind(milestones).bind(observed_at)
+                .execute(&app.db).await?;
+            }
         }
         return response.body(Body::from(bytes)).map_err(Error::internal);
     }

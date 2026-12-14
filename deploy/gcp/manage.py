@@ -111,7 +111,7 @@ def source_hash():
                                       'rust-toolchain.toml', 'server/schema.sql']]
     files += [p for p in (ROOT / 'server' / 'src').glob('*.rs') if p.name != 'tests.rs']
     files += [p for p in (ROOT / 'generation' / 'admin').iterdir() if p.suffix in
-              {'.css', '.html', '.js', '.png', '.webmanifest'} and p.is_file()]
+              {'.css', '.html', '.js', '.png', '.webmanifest', '.woff2', '.txt'} and p.is_file()]
     digest = hashlib.sha256()
     for path in sorted(files):
         digest.update(str(path.relative_to(ROOT)).encode() + b'\0' + path.read_bytes() + b'\0')
