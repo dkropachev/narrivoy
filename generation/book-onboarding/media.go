@@ -450,6 +450,7 @@ func createNarration(ctx context.Context, s *runState, e engine, p providers, so
 	err := e.worker(ctx, func() error {
 		takes := make([][]take, len(source))
 		var files []string
+		var passageErrors []error
 		total := 0
 		for n, section := range metadata.Sections {
 			passages := scripts(s.data.Config, source[n], section)[pair.Language]
@@ -512,12 +513,19 @@ func createNarration(ctx context.Context, s *runState, e engine, p providers, so
 					return out, nil
 				})
 				if err != nil {
-					return err
+					if ctx.Err() != nil {
+						return ctx.Err()
+					}
+					passageErrors = append(passageErrors, fmt.Errorf("%s: %w", id, err))
+					continue
 				}
 				total += value.DurationMs
 				files = append(files, value.Audio)
 				takes[n] = append(takes[n], value)
 			}
+		}
+		if len(passageErrors) > 0 {
+			return errors.Join(passageErrors...)
 		}
 		paths := make([]artifact, len(files))
 		for i, file := range files {
