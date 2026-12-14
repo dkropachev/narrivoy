@@ -80,7 +80,7 @@ runtime, its credentials, and its working directories on the workstation.
    loopback port 13004 by default.
 2. Mount only the worker listener under `/narrivoy-worker` on the workstation’s
    HTTPS proxy. The listener requires the worker token and the account ID from
-   the production reader. The existing studio web listener stays on loopback.
+   the production reader.
    Verify unauthenticated HTTPS requests return 401.
 3. Store the same token in Secret Manager in `narrivoy` and grant the existing
    API runtime identity access to that secret. Update the existing
@@ -93,9 +93,9 @@ runtime, its credentials, and its working directories on the workstation.
    after that uses the usual account ID command.
 
 The `prod` workflow preserves the worker settings. Book editing and onboarding
-require the workstation to be online. The existing **Publish to the local
-catalog** action targets the workstation catalog. Publishing a finished package
-to the live reader uses the production publication job.
+require the workstation to be online. **Stage reader package** validates the
+output for the production publication job, which publishes the package to the
+live reader catalog.
 
 ## Deploy to production
 

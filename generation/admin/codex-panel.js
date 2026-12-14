@@ -10,9 +10,9 @@ export function codexPanel(api,isSignedIn,action,onStatus=()=>{}) {
   $('codex-device').hidden=status!=='pending'||!code;
   $('codex-code').textContent=code||'';
   $('codex-status').textContent=message||({
-   'signed-out':'Connect your ChatGPT account to use Codex for local book onboarding.',
+   'signed-out':'Connect your ChatGPT account to start or resume book processing.',
    pending:code?'Waiting for Codex sign-in to finish…':'Requesting a Codex sign-in code…',
-   busy:'A different administrator is signing in to Codex on this computer.',
+   busy:'A different administrator is signing in to Codex on the processing worker.',
   })[status]||'';
   onStatus(status);
   if(status==='pending'||status==='busy')polling=setTimeout(()=>action(refresh),2000);

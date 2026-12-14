@@ -28,7 +28,7 @@ function productionSalesUrl(origin:string|undefined){
  return new URL('/admin/sales/api',parsed);
 }
 
-export function createStudioApp(options:{bookRoot?:string;packageRoot?:string;readerPort?:number;workerToken?:string}={}){
+export function createStudioApp(options:{bookRoot?:string;packageRoot?:string;readerPort?:number;workerToken?:string;workerOnly?:boolean}={}){
  const productionSales=productionSalesUrl(process.env.BACKOFFICE_SALES_ORIGIN);
  const app=Fastify({logger:false,bodyLimit:2*1024*1024,serverFactory:options.readerPort===undefined?undefined:readerProxy(options.readerPort)});
  app.setErrorHandler((err:any,_req,reply)=>{
@@ -126,6 +126,7 @@ export function createStudioApp(options:{bookRoot?:string;packageRoot?:string;re
    return {published:true,sha256:result.sha256,size:result.size};
   });
  },{prefix:'/admin/api'});
+ if(options.workerOnly)return app;
  app.get('/admin',async(_req,reply)=>reply.redirect('/admin/'));
  app.get('/admin/onboarding.html',async(_req,reply)=>reply.redirect('/admin/#onboarding'));
  app.get('/admin/sales',async(_req,reply)=>reply.redirect('/admin/#sales'));
@@ -141,6 +142,7 @@ export function createStudioApp(options:{bookRoot?:string;packageRoot?:string;re
      "default-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'none'",
      "script-src 'self' https://accounts.google.com/gsi/client",
      "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
+     "font-src 'self'",
      "connect-src 'self' https://accounts.google.com/gsi/", 'frame-src https://accounts.google.com/gsi/',
      "img-src 'self' data: blob:", 'media-src blob:', "manifest-src 'self'",
     ].join('; '));

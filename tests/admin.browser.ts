@@ -73,10 +73,11 @@ try {
  let uploaded=false,approved=false,published=false;
  await page.route('**/admin/api/onboarding',route=>{
   assert.equal(route.request().headers().authorization,'Bearer test-google-token');
-  if(route.request().method()==='GET')return route.fulfill({json:{runs:uploaded?[{id:runId,name:'campana.txt'}]:[]}});
+  if(route.request().method()==='GET')return route.fulfill({json:{runs:uploaded?[{id:runId,bookId:'campana',name:'campana.txt',stage:'awaiting-approval'}]:[]}});
   assert.deepEqual(route.request().postDataJSON(),{
    name:'campana.txt',bookId:'campana',sourceLanguage:'es',manuscript:Buffer.from(manuscript).toString('base64'),
    narrations:[{language:'es',persona:'darya',reference:`https://suno.com/song/${clip}`}],
+   metadata:{title:'La campana',author:'',age:'',readers:'',subject:''},
   });
   uploaded=true;
   return route.fulfill({status:202,json:{id:runId}});
@@ -101,25 +102,33 @@ try {
   return route.fulfill({status:201,json:{id:'campana',version:1}});
  });
  await page.route(`**/admin/api/onboarding/${runId}/bundle`,route=>route.fulfill({contentType:'application/zip',body:'fixture archive'}));
- await page.getByRole('link',{name:'Book onboarding'}).click();
+ await page.getByRole('link',{name:'Catalog',exact:true}).click();
  assert.ok(page.url().endsWith('/admin/#onboarding'));
- await page.getByLabel('Manuscript',{exact:true}).setInputFiles({name:'campana.txt',mimeType:'text/plain',buffer:Buffer.from(manuscript)});
+ await page.getByRole('button',{name:'New manuscript'}).click();
+ await page.locator('#manuscript-title').fill('La campana');
+ await page.getByLabel('Source language').selectOption('es');
+ await page.locator('#manuscript').setInputFiles({name:'campana.txt',mimeType:'text/plain',buffer:Buffer.from(manuscript)});
+ await page.getByRole('button',{name:'Continue to narration'}).click();
  await page.getByLabel('Narration language').selectOption('es');
  await page.getByLabel('Persona ID').fill('darya');
- await page.getByLabel('Approved Suno reference').fill(`https://suno.com/song/${clip}`);
- await page.getByRole('button',{name:'Start onboarding'}).click();
+ await page.getByLabel('Approved Suno song URL').fill(`https://suno.com/song/${clip}`);
+ await page.getByRole('button',{name:'Review submission'}).click();
+ await page.getByRole('button',{name:'Submit manuscript'}).click();
+ await page.getByRole('button',{name:'Approval',exact:true}).click();
  await page.getByRole('button',{name:'Approve download and resume'}).click();
- await page.getByText('Onboarding complete.').waitFor();
+ await page.getByRole('dialog').getByRole('button',{name:'Approve and resume'}).click();
+ await page.locator('#run-state').getByText('Ready for review',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Review bundle',exact:true}).click();
  await page.getByRole('button',{name:'View extracted manuscript'}).click();
  await page.getByText(manuscript).waitFor();
  const download=page.waitForEvent('download');
  await page.getByRole('button',{name:'Download bundle'}).click();
  assert.equal((await download).suggestedFilename(),`${runId}.zip`);
- await page.getByText('Publish to the local catalog',{exact:true}).click();
- await page.getByLabel('Author',{exact:true}).fill('Test author');
+ await page.getByText('Stage reader package',{exact:true}).click();
+ await page.locator('#book-author').fill('Test author');
  await page.getByRole('checkbox').check();
- await page.getByRole('button',{name:'Build and publish'}).click();
- await page.getByText('Published campana v1 to the local catalog.').waitFor();
+ await page.getByRole('button',{name:'Build and stage'}).click();
+ await page.getByText('Package campana v1 staged.').waitFor();
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth),false,'Onboarding must fit on mobile');
  if(screenshotDir){
   await page.screenshot({path:join(screenshotDir,'onboarding-mobile.png'),fullPage:true});
@@ -139,22 +148,56 @@ try {
  await page.route('**/admin/api/onboarding/submissions',route=>{
   assert.equal(route.request().headers().authorization,'Bearer test-google-token');
   return route.fulfill({json:{books:[
-   {id:'rabbit',title:'Peter Rabbit',author:'Beatrix Potter',age:'4–7',readers:'Boys / men',subject:'Adventure',stage:'blocked',runId:'rabbit-1',editions:[]},
+   {id:'rabbit',title:'Peter Rabbit',author:'Beatrix Potter',age:'4–7',readers:'Boys / men',subject:'Adventure',stage:'blocked',runId:'rabbit-1',editions:[],milestones:{extract:{state:'done'},sections:{state:'done'},plan:{state:'blocked',detail:'Select the intended occurrence.'}}},
    {id:'hen',title:'The Little Red Hen',author:'Florence White Williams',age:'4–7',readers:'Girls / women',subject:'Folk tale',stage:'sourced',
     editions:[{title:'The Little Red Hen',lang:'en',url:'https://www.gutenberg.org/ebooks/18735',rights:'U.S. public domain'}]},
   ]}});
  });
+ await page.goto(`${address}/admin/#onboarding`);
  await page.reload();
  await page.getByRole('button',{name:'Sign in with Google'}).click();
- await page.getByText('2 submitted books',{exact:true}).waitFor();
- await page.getByText('Catalog statistics',{exact:true}).click();
- assert.deepEqual(await page.locator('#submissions-totals td').allTextContents(),['1','1','0','2']);
- await page.getByLabel('Pipeline stage').selectOption('sourced');
- assert.deepEqual(await page.locator('#submissions-totals td').allTextContents(),['0','1','0','1']);
- assert.match(await page.locator('#submission-summary').textContent()??'',/Girls \/ women/);
- await page.getByRole('button',{name:'Prepare manuscript upload'}).click();
+ await page.getByText('1–2 of 2 books',{exact:true}).waitFor();
+ const progress=page.getByRole('button',{name:/Peter Rabbit: 2 of 10/}).first();
+ await progress.hover();
+ await page.locator('#stage-popover').getByText('Select the intended occurrence.').waitFor();
+ await page.keyboard.press('Escape');
+ assert.equal(await progress.getAttribute('aria-expanded'),'false');
+ if(screenshotDir){
+  await page.setViewportSize({width:1440,height:900});
+  await page.screenshot({path:join(screenshotDir,'catalog-desktop.png'),fullPage:true});
+  await page.mouse.move(0,0);
+  await progress.hover();
+  await page.locator('#stage-popover:popover-open').waitFor();
+  await page.screenshot({path:join(screenshotDir,'progress-desktop.png'),fullPage:true});
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({width:390,height:844});
+  await page.screenshot({path:join(screenshotDir,'catalog-mobile.png'),fullPage:true});
+  await progress.click();
+  await page.locator('#stage-popover:popover-open').waitFor();
+  await page.screenshot({path:join(screenshotDir,'progress-mobile.png'),fullPage:true});
+  await page.keyboard.press('Escape');
+ }
+ await page.getByRole('link',{name:'Coverage',exact:true}).click();
+ await page.getByText('2 titles · 1 Boys / men · 1 Girls / women').waitFor();
+ await page.getByLabel('Coverage pipeline stage').selectOption('sourced');
+ await page.getByText('1 titles · 0 Boys / men · 1 Girls / women').waitFor();
+ if(screenshotDir)await page.screenshot({path:join(screenshotDir,'coverage.png'),fullPage:true});
+ await page.getByRole('link',{name:/Show 1 sourced titles/}).click();
+ await page.getByRole('button',{name:'The Little Red Hen',exact:true}).click();
+ await page.getByRole('button',{name:'Prepare manuscript'}).click();
  assert.equal(await page.getByLabel('Book ID').inputValue(),'hen');
  assert.equal(await page.getByLabel('Source language').inputValue(),'en');
+ assert.equal(await page.locator('#manuscript-readers').inputValue(),'Girls / women');
+ await page.getByRole('link',{name:'Runs',exact:true}).click();
+ await page.getByText('Processing worker unavailable.',{exact:false}).waitFor();
+ await page.getByRole('heading',{name:'Peter Rabbit',exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:/Peter Rabbit: 2 of 10/}).count(),2);
+ if(screenshotDir){
+  await page.setViewportSize({width:1440,height:900});
+  await page.screenshot({path:join(screenshotDir,'runs-desktop.png'),fullPage:true});
+  await page.setViewportSize({width:390,height:844});
+  await page.screenshot({path:join(screenshotDir,'runs-mobile.png'),fullPage:true});
+ }
  assert.deepEqual(errors,[]);
  console.log('Sales, studio sign-in and browser onboarding checks passed with simulated providers.');
 } finally {

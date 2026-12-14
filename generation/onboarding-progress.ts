@@ -1,0 +1,98 @@
+import {readFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {z} from 'zod';
+
+export type Checkpoint = {
+ status:string;
+ error?:string;
+ findings?:string[];
+ pendingSunoDownloadIds?:string[];
+ downloadApproval?:{clipId:string;reason?:string};
+};
+type Configuration = {
+ sourceLanguage:string;
+ narrations?:{language:string;persona:string}[];
+};
+type Milestone = {state:'done'|'running'|'blocked'|'approval'|'waiting'|'queued'|'skipped';detail?:string};
+
+const storyMap=z.object({stories:z.array(z.object({id:z.string().regex(/^[a-z0-9-]+$/)})).min(1)});
+const asset=z.object({id:z.string()});
+const production=z.object({sections:z.array(z.object({
+ illustrations:z.array(asset).nullish(),
+ cues:z.array(asset.extend({kind:z.enum(['sound','music'])})).nullish(),
+}))});
+
+async function readRecord<T>(dir:string,path:string,schema:z.ZodType<T>){
+ // A checkpoint may have been replaced between reading the manifest and its output.
+ const bytes=await readFile(join(dir,path),'utf8').catch(()=>undefined);
+ if(!bytes)return undefined;
+ try{
+  const parsed=schema.safeParse(JSON.parse(bytes));
+  return parsed.success?parsed.data:undefined;
+ }catch{return undefined;}
+}
+
+export function runPhase(stages:Record<string,Checkpoint>,running:boolean){
+ if(running)return 'running';
+ if(stages.bundle?.status==='complete')return 'review';
+ if(Object.values(stages).some(stage=>stage.pendingSunoDownloadIds?.length||stage.downloadApproval))return 'awaiting-approval';
+ if(Object.values(stages).some(stage=>['blocked','failed','running','interrupted'].includes(stage.status)))return 'blocked';
+ return 'queued';
+}
+
+export async function onboardingMilestones(dir:string,config:Configuration,stages:Record<string,Checkpoint>,running:boolean){
+ const manifest=stages['source-manifest'];
+ const layout=manifest?.status==='complete'?await readRecord(dir,'bundle/source-manifest.json',storyMap):undefined;
+ const stories=layout?.stories??[];
+ const planKeys=stories.map(({id})=>`${id}/metadata/approval`);
+ const plans=await Promise.all(stories.map(({id},index)=>stages[planKeys[index]]?.status==='complete'
+  ?readRecord(dir,`bundle/stories/${id}/production.json`,production):undefined));
+ const plansKnown=stories.length>0&&plans.every(Boolean);
+ const media={art:[] as string[],effects:[] as string[],music:[] as string[]};
+ const voice:string[]=[],mix:string[]=[];
+ const takes=config.narrations??[];
+ for(const [index,{id}] of stories.entries()){
+  for(const [sectionNumber,section] of (plans[index]?.sections??[]).entries()){
+   const prefix=`${id}/media/section-${String(sectionNumber+1).padStart(4,'0')}`;
+   for(const image of section.illustrations??[])media.art.push(`${prefix}/image-${image.id}`);
+   for(const cue of section.cues??[])media[cue.kind==='sound'?'effects':'music'].push(`${prefix}/${cue.kind}-${cue.id}`);
+  }
+  for(const {language,persona} of takes){
+   const prefix=`${id}/narration/${language}/${persona}`;
+   voice.push(`${prefix}/assembled`);
+   mix.push(`${prefix}/timed-tracks`);
+  }
+ }
+ const keys=Object.keys(stages);
+ const family=(pattern:RegExp)=>keys.filter(key=>pattern.test(key));
+ function status(expected:string[],observed:string[],known:boolean,completeDetail:string):Milestone{
+  const details=[...new Set([...expected,...observed])].map(key=>stages[key]).filter(Boolean);
+  const done=expected.filter(key=>stages[key]?.status==='complete').length;
+  if(known&&expected.length===0)return {state:'skipped',detail:'The approved production plan requires no work here.'};
+  if(known&&done===expected.length)return {state:'done',detail:completeDetail};
+  const approval=details.find(stage=>stage.downloadApproval||stage.pendingSunoDownloadIds?.length);
+  if(approval&&!running)return {state:'approval',detail:approval.downloadApproval?.reason??'A Suno take is ready to review before download.'};
+  const issue=details.find(stage=>['blocked','failed','interrupted'].includes(stage.status)||(!running&&stage.status==='running'));
+  if(issue)return {state:'blocked',detail:(issue.error??issue.findings?.[0]??'Resume the run to continue this checkpoint.').slice(0,420)};
+  if(running&&details.some(stage=>stage.status==='running'))return {state:'running',
+   detail:known&&expected.length>1?`${done} of ${expected.length} checkpoints completed.`:undefined};
+  return {state:'waiting',detail:done?`${done} checkpoints completed so far.`:undefined};
+ }
+ const extract=status(['extract'],[],true,'Source text extracted.');
+ if(extract.state==='waiting'&&runPhase(stages,running)==='queued')extract.state='queued';
+ const plan=status(planKeys,family(/\/metadata\/approval$/),stories.length>0,'Production plans approved for all stories.');
+ const translation=takes.length>0&&takes.every(take=>take.language===config.sourceLanguage)
+  ?{state:'skipped' as const,detail:'Only source-language narration was requested.'}
+  :plan.state==='done'?{state:'done' as const,detail:'Requested translations approved for all stories.'}
+   :{state:'waiting' as const,detail:'Translation is checked during production plan approval.'};
+ return {
+  extract,sections:status(['source-manifest'],[],true,'Story boundaries and sections recorded.'),
+  plan,translation,
+  art:status(media.art,family(/\/media\/section-\d+\/image-/),plansKnown,'All planned illustrations checked.'),
+  voice:status(voice,family(/\/narration\/.+\/(?:assembled|section-\d+-passage-\d+)$/),stories.length>0&&takes.length>0,'All configured narrations assembled.'),
+  effects:status(media.effects,family(/\/media\/section-\d+\/sound-/),plansKnown,'All planned sound effects checked.'),
+  music:status(media.music,family(/\/media\/section-\d+\/music-/),plansKnown,'All planned background music checked.'),
+  mix:status(mix,family(/\/narration\/.+\/timed-tracks$/),stories.length>0&&takes.length>0,'Audio timing and mix verified for all takes.'),
+  bundle:status(['bundle'],[],true,'Bundle ready for editorial review.'),
+ };
+}

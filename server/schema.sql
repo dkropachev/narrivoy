@@ -105,6 +105,7 @@ ALTER TABLE onboarding_submissions ADD COLUMN IF NOT EXISTS run_id text;
 ALTER TABLE onboarding_submissions ADD COLUMN IF NOT EXISTS stage text NOT NULL DEFAULT 'sourced'
  CHECK (stage IN ('sourced','queued','running','awaiting-approval','blocked','review'));
 ALTER TABLE onboarding_submissions ADD COLUMN IF NOT EXISTS observed_at timestamptz;
+ALTER TABLE onboarding_submissions ADD COLUMN IF NOT EXISTS milestones jsonb;
 
 -- Import the original sourcing catalog once using its stable book IDs.
 INSERT INTO onboarding_submissions(book_id,source) VALUES
@@ -261,3 +262,24 @@ FROM (VALUES
  ('04-07-g06','04-07-g06-1309988918')
 ) AS imported(book_id,run_id)
 WHERE submission.book_id=imported.book_id AND submission.run_id IS NULL;
+
+
+-- Record verified checkpoints for the imported runs, including the approval finding.
+UPDATE onboarding_submissions AS submission
+SET milestones=jsonb_build_object(
+ 'extract', jsonb_build_object('state','done','detail','Source text extracted.'),
+ 'sections', jsonb_build_object('state','done','detail','Story boundaries and sections recorded.'),
+ 'plan', jsonb_build_object('state','blocked','detail',imported.finding),
+ 'translation', jsonb_build_object('state','waiting','detail','Translation is checked during production plan approval.'),
+ 'art', '{"state":"waiting"}'::jsonb, 'voice', '{"state":"waiting"}'::jsonb,
+ 'effects', '{"state":"waiting"}'::jsonb, 'music', '{"state":"waiting"}'::jsonb,
+ 'mix', '{"state":"waiting"}'::jsonb,
+ 'bundle', '{"state":"blocked","detail":"Waiting for the production plan to pass approval."}'::jsonb)
+FROM (VALUES
+ ('04-07-b03-4150784722','Animated shot peter-runs-to-garden: the English end phrase occurs multiple times.'),
+ ('04-07-g01-2331347614','Animated shot jemima-gathers-herbs: the Russian end phrase is absent from passage 2.'),
+ ('04-07-g03-4285038180','Animated shot enter-cabin: the Spanish end phrase occurs multiple times.'),
+ ('04-07-g05-4161103042','Animated shot rabbits-stretch-and-bunch: the evidence phrase is absent from passage 3.'),
+ ('04-07-g06-1309988918','Animated shot hen-calls-for-thresher: evidence falls outside the source narration range.')
+) AS imported(run_id,finding)
+WHERE submission.run_id=imported.run_id AND submission.stage='blocked' AND submission.milestones IS NULL;

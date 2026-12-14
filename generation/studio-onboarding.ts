@@ -13,6 +13,7 @@ import {atomicJson,hash,readJson} from '../shared/io.js';
 import {readPackage,validateContents} from '../shared/package.js';
 import {bundleIndex,packageOnboarding,publicationInput} from './onboarding-package.js';
 import {registerPublication} from './catalog-preview.js';
+import {onboardingMilestones,runPhase} from './onboarding-progress.js';
 
 const exec=promisify(execFile);
 const slug=z.string().max(96).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
@@ -39,7 +40,7 @@ const recordedStage=z.object({status:z.string(),findings:z.array(z.string()).opt
  pendingSunoDownloadIds:z.array(clipId).optional(),providerIds:z.array(z.string()).optional(),
  artifacts:z.array(artifact).optional(),output:artifact.optional(),
  downloadApproval:z.object({clipId,reason:z.string()}).optional()});
-const manifest=z.object({runId,sourceName:z.string(),config:z.object({bookId:slug,sourceLanguage:language}),stages:z.record(z.string(),recordedStage)});
+const manifest=z.object({runId,sourceName:z.string(),config:z.object({bookId:slug,sourceLanguage:language,narrations:z.array(z.object({language,persona:slug})).optional()}),stages:z.record(z.string(),recordedStage)});
 const contentTypes:Record<string,string>={'.json':'application/json; charset=utf-8','.txt':'text/plain; charset=utf-8','.png':'image/png','.wav':'audio/wav'};
 
 async function optionalJSON(path:string) {
@@ -184,15 +185,13 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    const data=manifest.safeParse(await optionalJSON(file));
    if(!data.success||data.data.runId!==entry.name)continue;
    const state=data.data;
-   const stages=Object.values(state.stages);
-   let stage='queued';
-   if(await isRunning(entry.name,join(runs,entry.name)))stage='running';
-   else if(state.stages.bundle?.status==='complete')stage='review';
-   else if(stages.some(stage=>stage.pendingSunoDownloadIds?.length||stage.downloadApproval))stage='awaiting-approval';
-   else if(stages.some(stage=>['blocked','failed','running'].includes(stage.status)))stage='blocked';
-   options.push({id:entry.name,name:state.sourceName,bookId:state.config.bookId,stage,modified:(await stat(file)).mtimeMs});
+   const dir=join(runs,entry.name);
+   const running=await isRunning(entry.name,dir);
+   options.push({id:entry.name,name:state.sourceName,bookId:state.config.bookId,
+    stage:runPhase(state.stages,running),milestones:await onboardingMilestones(dir,state.config,state.stages,running),
+    modified:(await stat(file)).mtimeMs});
   }
-  return {runs:options.sort((a,b)=>b.modified-a.modified).map(({id,name,bookId,stage})=>({id,name,bookId,stage}))};
+  return {runs:options.sort((a,b)=>b.modified-a.modified).map(({id,name,bookId,stage,milestones})=>({id,name,bookId,stage,milestones}))};
  });
 
  api.post('/onboarding',{bodyLimit:18*1024*1024},async(req,reply)=>{
@@ -233,7 +232,8 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   const stages=Object.entries(state.stages).map(([name,stage])=>({name,...stage,status:!running&&stage.status==='running'?'interrupted':stage.status}));
   const complete=!running&&state.stages.bundle?.status==='complete'&&index.success&&index.data.incompleteStories.length===0;
   const publication=await optionalJSON(join(dir,'studio-publication.json'));
-  return {id,sourceName:state.sourceName,...state.config,running,complete,stages,bundle:index.success?index.data:null,publication,log:running?'':await logTail(dir)};
+  return {id,sourceName:state.sourceName,bookId:state.config.bookId,sourceLanguage:state.config.sourceLanguage,running,complete,stages,
+   stage:runPhase(state.stages,running),milestones:await onboardingMilestones(dir,state.config,state.stages,running),bundle:index.success?index.data:null,publication,log:running?'':await logTail(dir)};
  });
 
  api.post('/onboarding/:id/resume',async(req,reply)=>{

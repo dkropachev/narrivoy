@@ -19,7 +19,7 @@ const CSP: &str = concat!(
     "script-src 'self' https://accounts.google.com/gsi/client; ",
     "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; ",
     "connect-src 'self' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; ",
-    "img-src 'self' data: blob:; media-src blob:; manifest-src 'self'",
+    "img-src 'self' data: blob:; font-src 'self'; media-src blob:; manifest-src 'self'",
 );
 
 pub fn routes() -> Router<App> {
@@ -74,7 +74,7 @@ async fn submissions(State(app): State<App>, Subject(reader): Subject) -> Result
     }
     let books: serde_json::Value = sqlx::query_scalar(
         "SELECT COALESCE(jsonb_agg(source || jsonb_build_object(
-         'id', book_id, 'runId', run_id,
+         'id', book_id, 'runId', run_id, 'milestones', milestones, 'observedAt', observed_at,
          'stage', CASE WHEN books.published THEN 'published' ELSE stage END)
          ORDER BY source->>'title', book_id), '[]'::jsonb)
          FROM onboarding_submissions LEFT JOIN books ON books.id=book_id",
@@ -107,6 +107,26 @@ fn page(content_type: &'static str, body: &'static [u8]) -> Response {
 
 async fn asset(Path(name): Path<String>) -> Result<Response> {
     let response = match name.as_str() {
+        "ui.js" => page(
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../generation/admin/ui.js"),
+        ),
+        "catalog.js" => page(
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../generation/admin/catalog.js"),
+        ),
+        "progress.js" => page(
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../generation/admin/progress.js"),
+        ),
+        "hanken.woff2" => page(
+            "font/woff2",
+            include_bytes!("../../generation/admin/hanken.woff2"),
+        ),
+        "Hanken-OFL.txt" => page(
+            "text/plain; charset=utf-8",
+            include_bytes!("../../generation/admin/Hanken-OFL.txt"),
+        ),
         "app.js" => page(
             "text/javascript; charset=utf-8",
             include_bytes!("../../generation/admin/app.js"),
