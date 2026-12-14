@@ -150,3 +150,51 @@ func TestResumeRejectedSoundCues(t *testing.T) {
 		t.Fatalf("feedback = %v, rendered candidates = %v, accepted digest = %s, duration = %d", feedback, provider.cueDigests, digest, duration)
 	}
 }
+
+func TestResumeNarrationRetainsPassagesAfterRejection(t *testing.T) {
+	f, _, editor, media := setupFixture(t, "The cat paused. The bell rang.")
+	story := storyPlan{ID: "story-001", Title: "The cat"}
+	if err := f.state.update(story.ID+"/metadata/approval", stage{Status: "complete"}); err != nil {
+		t.Fatal(err)
+	}
+	metadata := approvedMetadata{Story: story, Sections: []sectionMetadata{{}}}
+	source := []sectionSource{{Passages: []string{"The cat paused.", "The bell rang."}}}
+	pair := f.state.data.Config.Narrations[0]
+	ctx := context.Background()
+	narrate := media.narrate
+	var calls []string
+	media.narrate = func(ctx context.Context, request, directory string) error {
+		var input struct{ Passage string }
+		if err := readJSON(request, &input); err != nil {
+			return err
+		}
+		calls = append(calls, input.Passage)
+		if len(calls) == 1 {
+			return fmt.Errorf("verification rejected take")
+		}
+		return narrate(ctx, request, directory)
+	}
+	const first = "section-0001-passage-001"
+	const second = "section-0001-passage-002"
+	key := story.ID + "/narration/" + pair.key()
+	if _, err := createNarration(ctx, f.state, editor, media, source, metadata, pair, nil); err == nil ||
+		!strings.Contains(err.Error(), first) || !slices.Equal(calls, []string{first, second}) {
+		t.Fatalf("first run error = %v, calls = %v", err, calls)
+	}
+	if f.state.data.Stages[key+"/"+second].Status != "complete" || f.state.data.Stages[key+"/assembled"].Status != "" {
+		t.Fatal("verified later passage should be retained without assembling an incomplete track")
+	}
+	saved, err := loadRun(f.state.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.state = saved
+	result, err := createNarration(ctx, saved, editor, media, source, metadata, pair, nil)
+	if err != nil || !slices.Equal(calls, []string{first, second, first}) {
+		t.Fatalf("resume error = %v, calls = %v", err, calls)
+	}
+	takes := result.Passages[0]
+	if len(takes) != 2 || !strings.Contains(takes[0].Audio, first) || !strings.Contains(takes[1].Audio, second) {
+		t.Fatalf("assembled passages out of order: %v", takes)
+	}
+}
