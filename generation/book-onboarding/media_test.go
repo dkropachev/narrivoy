@@ -13,11 +13,13 @@ import (
 type retryMedia struct {
 	*fixture
 	prompts    []string
+	imageRefs  [][]string
 	cueDigests []string
 }
 
 func (p *retryMedia) Image(ctx context.Context, model, prompt string, refs []string) ([]byte, string, error) {
 	p.prompts = append(p.prompts, prompt)
+	p.imageRefs = append(p.imageRefs, slices.Clone(refs))
 	return p.fixture.Image(ctx, model, prompt, refs)
 }
 
@@ -102,6 +104,43 @@ func TestAnimatedIllustrationRendersAnIndependentlyReviewedStill(t *testing.T) {
 	if reviewed != "Draw the cat in golden light." || len(provider.prompts) != 1 ||
 		!strings.Contains(provider.prompts[0], "single scene") || !strings.Contains(provider.prompts[0], reviewed) {
 		t.Fatalf("prompt = %q, reviewed still = %q", provider.prompts, reviewed)
+	}
+}
+
+func TestRecurringIllustrationUsesAnApprovedSceneReference(t *testing.T) {
+	f, _, editor, media := setupFixture(t, "The cat paused.")
+	f.state.data.Config.AnimatedScenes = true
+	provider := &retryMedia{fixture: f}
+	media.media = provider
+	story := storyPlan{ID: "story-001", Title: "The cat"}
+	if err := f.state.update(story.ID+"/metadata/approval", stage{Status: "complete"}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	section := sectionMetadata{Continuity: "The cat has amber fur."}
+	first := illustration{"cottage", "The cat sits inside the cottage.", true}
+	second := illustration{"cottage", "The cat waits by the cottage hearth.", true}
+	var reviewRefs []int
+	f.edit = func(_ context.Context, call editorialCall, out any) (any, error) {
+		if call.role == "image-reviewer" {
+			reviewRefs = append(reviewRefs, call.imageReferences)
+		}
+		return out, nil
+	}
+	path, err := makeIllustration(ctx, f.state, editor, media, story, 2, section, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := makeIllustration(ctx, f.state, editor, media, story, 1, section, second); err != nil {
+		t.Fatal(err)
+	}
+	if len(provider.prompts) != 2 || len(provider.imageRefs[0]) != 0 ||
+		!slices.Equal(provider.imageRefs[1], []string{filepath.Join(f.state.root, path)}) ||
+		!strings.Contains(provider.prompts[1], "recurring scene in another section") || !slices.Equal(reviewRefs, []int{0, 1}) {
+		t.Fatalf("render references = %v, review reference counts = %v", provider.imageRefs, reviewRefs)
+	}
+	if _, err := makeIllustration(ctx, f.state, editor, media, story, 2, section, first); err != nil || len(provider.prompts) != 2 {
+		t.Fatalf("an added reference invalidated the approved earlier illustration: %v", err)
 	}
 }
 

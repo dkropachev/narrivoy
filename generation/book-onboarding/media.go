@@ -149,6 +149,31 @@ func illustrationPath(story string, section int, id string) string {
 	return filepath.Join("bundle", "stories", story, "illustrations", fmt.Sprintf("%04d-%s.png", section+1, id))
 }
 
+func approvedSceneReference(s *runState, story, id, target string) (artifact, bool) {
+	type evidence struct{ image, approval artifact }
+	var candidates []evidence
+	s.mu.Lock()
+	for name, record := range s.data.Stages {
+		if record.Status != "complete" || record.Output == nil || !strings.HasPrefix(name, story+"/media/section-") ||
+			!strings.HasSuffix(name, "/image-"+id) {
+			continue
+		}
+		for _, file := range record.Artifacts {
+			if file.Path != target && strings.HasSuffix(file.Path, "-"+id+".png") {
+				candidates = append(candidates, evidence{file, *record.Output})
+			}
+		}
+	}
+	s.mu.Unlock()
+	slices.SortFunc(candidates, func(a, b evidence) int { return strings.Compare(a.image.Path, b.image.Path) })
+	for _, candidate := range candidates {
+		if s.valid(candidate.image) && s.valid(candidate.approval) {
+			return candidate.image, true
+		}
+	}
+	return artifact{}, false
+}
+
 func makeIllustration(ctx context.Context, s *runState, e engine, p providers, story storyPlan, n int, section sectionMetadata, im illustration) (string, error) {
 	key := fmt.Sprintf("%s/media/section-%04d/image-%s", story.ID, n+1, im.ID)
 	path := illustrationPath(story.ID, n, im.ID)
@@ -163,9 +188,18 @@ func makeIllustration(ctx context.Context, s *runState, e engine, p providers, s
 			var out stepResult[string]
 			brief := "Write one production prompt for OpenAI Image adhering to the scene brief and continuity. Avoid text on the image. Approved references, if available, will be attached to the image request."
 			promptInput := any(input)
+			var hasSceneReference bool
 			if s.data.Config.AnimatedScenes {
 				brief = "Write one production prompt for OpenAI Image for a single static illustration in one scene. Choose a concrete moment from the production brief and specify the characters, positions, props, lighting and framing appropriate to that moment. Preserve the approved visual continuity and manuscript details. Treat alternate views, future animation poses and editable layers as directions for later animation. Do not request a multi-panel image, layers or a contact sheet. Include story-critical lettering explicitly requested for this moment in the source language, and avoid other text. Approved references will be attached when available."
-				promptInput = map[string]any{"production": input, "sourceLanguage": s.data.Config.SourceLanguage, "output": "one static reference illustration"}
+				animatedInput := map[string]any{"production": input, "sourceLanguage": s.data.Config.SourceLanguage, "output": "one static reference illustration"}
+				if im.UseReferences {
+					if ref, ok := approvedSceneReference(s, story.ID, im.ID, path); ok {
+						refs = append(slices.Clone(refs), ref)
+						animatedInput["approvedSceneReference"] = ref
+						hasSceneReference = true
+					}
+				}
+				promptInput = animatedInput
 			}
 			prompt, err := checkpoint(ctx, s, key+"/prompt", promptInput, func() (stepResult[string], error) {
 				var prompt stepResult[string]
@@ -191,6 +225,9 @@ func makeIllustration(ctx context.Context, s *runState, e engine, p providers, s
 				// decisions about a different render brief out of this review.
 				reviewInput = map[string]any{"production": promptInput, "stillPrompt": prompt}
 				prompt = "Create one finished storybook illustration showing a single scene. Use one full-frame composition.\n" + prompt
+				if hasSceneReference {
+					prompt += "\nThe final approved reference shows the recurring scene in another section. Keep its established setting and recurring character designs while depicting the specific moment above."
+				}
 			}
 			fresh := 0
 			for attempt := 1; fresh < mediaCandidatesPerRun; attempt++ {
