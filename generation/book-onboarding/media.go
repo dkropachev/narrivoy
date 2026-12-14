@@ -63,6 +63,8 @@ type imageReceipt struct {
 	Image string `json:"imageSha256"`
 }
 
+const mediaCandidatesPerRun = 2
+
 func requestImage(ctx context.Context, s *runState, service mediaServices, key, prompt string, refs []artifact) ([]byte, string, error) {
 	input, _ := json.Marshal([]any{s.data.CodexTransport, s.data.Config.ImageModel, prompt, refs})
 	base := filepath.Join(s.root, "provider", filepath.FromSlash(key), digest(input))
@@ -177,12 +179,17 @@ func makeIllustration(ctx context.Context, s *runState, e engine, p providers, s
 			if err != nil {
 				return out, err
 			}
-			for attempt := 1; attempt <= 2; attempt++ {
+			fresh := 0
+			for attempt := 1; fresh < mediaCandidatesPerRun; attempt++ {
 				candidatePrompt := prompt
-				if attempt == 2 {
+				if attempt > 1 {
 					candidatePrompt += "\nCorrect all findings from the previous image:\n" + strings.Join(out.Findings, "\n")
 				}
-				data, id, err := requestImage(ctx, s, p.media, key, candidatePrompt, refs)
+				requestKey := key
+				if attempt > 2 {
+					requestKey = fmt.Sprintf("%s/candidate-%d", key, attempt)
+				}
+				data, id, err := requestImage(ctx, s, p.media, requestKey, candidatePrompt, refs)
 				if id != "" && !slices.Contains(out.ProviderIDs, id) {
 					out.ProviderIDs = append(out.ProviderIDs, id)
 				}
@@ -191,6 +198,7 @@ func makeIllustration(ctx context.Context, s *runState, e engine, p providers, s
 				}
 				candidateKey := fmt.Sprintf("%s/candidate-%d-review", key, attempt)
 				review, err := checkpoint(ctx, s, candidateKey, []any{input, digest(data)}, func() (stepResult[verdict], error) {
+					fresh++
 					return reviewIllustration(ctx, s, e, input, data, refs, id)
 				})
 				if err != nil {
@@ -207,7 +215,7 @@ func makeIllustration(ctx context.Context, s *runState, e engine, p providers, s
 				})
 				return out, err
 			}
-			return out, fmt.Errorf("illustration review rejected both candidates")
+			return out, fmt.Errorf("illustration review rejected the new candidates; resume to try a corrected illustration")
 		})
 		return err
 	})
@@ -247,14 +255,15 @@ func reviewIllustration(ctx context.Context, s *runState, e engine, input any, d
 	return out, err
 }
 
-func renderDesign(ctx context.Context, s *runState, e engine, key, path string, effect cue) (int, error) {
+func renderDesign(ctx context.Context, s *runState, e engine, key, path string, effect cue, findings []string) (int, error) {
+	input := map[string]any{"cue": effect, "reviewFindings": findings}
 	if effect.Kind == "sound" {
-		out, err := checkpoint(ctx, s, key+"/recipe", effect, func() (stepResult[soundRecipe], error) {
+		out, err := checkpoint(ctx, s, key+"/recipe", input, func() (stepResult[soundRecipe], error) {
 			var out stepResult[soundRecipe]
 			err := e.session(ctx, effect.Kind, func(a agentSession) error {
 				prompt := "Design a procedural voice-free sound in 50–30000 milliseconds using up to 24 layers: filtered seeded noise, sine or triangle tones, frequency sweeps, offsets, pulses and attack/release. Layer gain 0–1. Noise is band-pass between 10–10000 Hz. Sine and triangle require hz and endHz 10–8000, use the same number for a constant tone. Unused fields are zero. pulseHz 0–40, pulseDepth 0–1. Each layer must fit in the clip and its attack+release must fit the layer. A loop should have near-compatible beginning and ending textures; the playback mixer crossfades 50 ms on repeats."
 				var err error
-				out.Value, err = ask[soundRecipe](ctx, a, prompt, effect)
+				out.Value, err = ask[soundRecipe](ctx, a, prompt+" Address all supplied reviewFindings from the previous render.", input)
 				if err == nil {
 					err = renderSound(ctx, path, out.Value)
 				}
@@ -267,12 +276,12 @@ func renderDesign(ctx context.Context, s *runState, e engine, key, path string, 
 		})
 		return out.DurationMs, err
 	}
-	out, err := checkpoint(ctx, s, key+"/score", effect, func() (stepResult[musicScore], error) {
+	out, err := checkpoint(ctx, s, key+"/score", input, func() (stepResult[musicScore], error) {
 		var out stepResult[musicScore]
 		err := e.session(ctx, effect.Kind, func(a agentSession) error {
 			const prompt = "Compose a brief quiet instrumental underscore score for the requested mood, using MIDI pitches 28–100 and piano, strings, pad or bell. The duration is 100–30000 ms with up to 256 notes, each at least 10 ms. Every note must fit inside the score and gain must be in (0,1]. Use complementary voices, varied spacing, and phrasing suited to the story. If looped, choose progressions and phrase endings that feel natural repeating."
 			var err error
-			out.Value, err = ask[musicScore](ctx, a, prompt, effect)
+			out.Value, err = ask[musicScore](ctx, a, prompt+" Address all supplied reviewFindings from the previous render.", input)
 			if err == nil {
 				err = renderMusic(ctx, path, out.Value)
 			}
@@ -286,6 +295,31 @@ func renderDesign(ctx context.Context, s *runState, e engine, key, path string, 
 	return out.DurationMs, err
 }
 
+func reviewCue(ctx context.Context, p providers, model string, effect cue, path string, duration int) (stepResult[verdict], error) {
+	var out stepResult[verdict]
+	samples := []audioSample{{path, "Rendered cue", 0, duration}}
+	if effect.Mode == "loop" {
+		work := filepath.Dir(path)
+		probe := filepath.Join(work, "repeated.wav")
+		window := min(duration, 2400)
+		end := duration + window
+		if err := p.mix(ctx, filepath.Join(work, "loop.json"), probe, end,
+			[]renderCue{{effect.ID, path, "loop", 0, end, 0, 20, 35}}); err != nil {
+			return out, err
+		}
+		samples = append(samples, audioSample{probe, "Repeated render with an actual loop join near the middle", duration - window, 2 * window})
+	}
+	review, id, err := p.media.Listen(ctx, model, effect.Brief, samples)
+	out.Value, out.Findings = review, review.Findings
+	if id != "" {
+		out.ProviderIDs = []string{id}
+	}
+	if err == nil {
+		err = ensureReview(review)
+	}
+	return out, err
+}
+
 func makeCueAsset(ctx context.Context, s *runState, e engine, p providers, story storyPlan, n int, effect cue) (string, int, error) {
 	key := fmt.Sprintf("%s/media/section-%04d/%s-%s", story.ID, n+1, effect.Kind, effect.ID)
 	resultPath := filepath.Join("bundle", "stories", story.ID, "assets", fmt.Sprintf("%04d-%s-%s.wav", n+1, effect.Kind, effect.ID))
@@ -295,35 +329,43 @@ func makeCueAsset(ctx context.Context, s *runState, e engine, p providers, story
 		input := map[string]any{"cue": effect, "audioReviewModel": s.data.Config.AudioReviewModel, "transport": s.data.CodexTransport}
 		_, err := checkpoint(ctx, s, key, input, func() (stepResult[string], error) {
 			var out stepResult[string]
-			duration, err := renderDesign(ctx, s, e, key, absolutePath, effect)
-			if err != nil {
-				return out, err
-			}
-			samples := []audioSample{{absolutePath, "Rendered cue", 0, duration}}
-			if effect.Mode == "loop" {
-				work := filepath.Join(s.root, "provider", filepath.FromSlash(key))
-				probe := filepath.Join(work, "repeated.wav")
-				window := min(duration, 2400)
-				end := duration + window
-				if err := p.mix(ctx, filepath.Join(work, "loop.json"), probe, end,
-					[]renderCue{{effect.ID, absolutePath, "loop", 0, end, 0, 20, 35}}); err != nil {
+			var findings []string
+			fresh := 0
+			for attempt := 1; fresh < mediaCandidatesPerRun; attempt++ {
+				candidate := fmt.Sprintf("%s/candidate-%d", key, attempt)
+				path := filepath.Join(s.root, "provider", filepath.FromSlash(candidate), "cue.wav")
+				duration, err := renderDesign(ctx, s, e, candidate, path, effect, findings)
+				if err != nil {
 					return out, err
 				}
-				samples = append(samples, audioSample{probe, "Repeated render with an actual loop join near the middle", duration - window, 2 * window})
+				file, err := s.artifact(relative(s.root, path))
+				if err != nil {
+					return out, err
+				}
+				reviewKey := candidate + "/review"
+				review, err := checkpoint(ctx, s, reviewKey, []any{input, file}, func() (stepResult[verdict], error) {
+					fresh++
+					return reviewCue(ctx, p, s.data.Config.AudioReviewModel, effect, path, duration)
+				})
+				s.mu.Lock()
+				for _, id := range s.data.Stages[reviewKey].ProviderIDs {
+					if !slices.Contains(out.ProviderIDs, id) {
+						out.ProviderIDs = append(out.ProviderIDs, id)
+					}
+				}
+				s.mu.Unlock()
+				if err != nil {
+					return out, err
+				}
+				if !review.Approved {
+					findings = review.Findings
+					out.Findings = append(out.Findings, findings...)
+					continue
+				}
+				out.Value, out.Paths = resultPath, []string{resultPath}
+				return out, copyInput(path, absolutePath)
 			}
-			review, id, err := p.media.Listen(ctx, s.data.Config.AudioReviewModel, effect.Brief, samples)
-			out.Findings = review.Findings
-			if id != "" {
-				out.ProviderIDs = []string{id}
-			}
-			if err != nil {
-				return out, err
-			}
-			if !review.Approved {
-				return out, fmt.Errorf("%s review rejected the rendered cue", effect.Kind)
-			}
-			out.Value, out.Paths = resultPath, []string{resultPath}
-			return out, nil
+			return out, fmt.Errorf("%s review rejected the new cues; resume to try a corrected cue", effect.Kind)
 		})
 		if err != nil {
 			return err
