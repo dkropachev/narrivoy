@@ -171,9 +171,25 @@ def verify(request, source, audio):
     return {**answer, "accepted": True, "durationMs": duration_ms, "timings": timings}
 
 
+def verify_with_fallback(request, source, audio):
+    primary_model = request["asrModel"]
+    primary = {**verify(request, source, audio), "recognizer": primary_model}
+    fallback_model = os.environ.get("BOOK_ONBOARD_ASR_FALLBACK_MODEL")
+    if primary["accepted"] or not fallback_model or fallback_model == primary_model:
+        return primary
+
+    # Both recognizers decode the audio without receiving the expected text.
+    # The second model must pass the same full-script and timing checks.
+    fallback = {**verify({**request, "asrModel": fallback_model}, source, audio),
+                "recognizer": fallback_model}
+    if fallback["accepted"]:
+        return {**fallback, "alternateVerification": primary}
+    return {**primary, "alternateVerification": fallback}
+
+
 def main():
     request, source, audio, output = map(Path, sys.argv[1:])
-    answer = verify(json.loads(request.read_text(encoding="utf-8")), source, audio)
+    answer = verify_with_fallback(json.loads(request.read_text(encoding="utf-8")), source, audio)
     fd, staged = tempfile.mkstemp(dir=output.parent, suffix=".json")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:

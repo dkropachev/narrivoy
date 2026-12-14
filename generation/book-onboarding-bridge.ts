@@ -142,19 +142,22 @@ export async function downloadSunoTake(call: SunoCall, id: string, out: string, 
 
 type Verification = {
  accepted: boolean; findings: string[]; durationMs?: number; timings?: unknown[];
- inputSha256?: string; audioSha256?: string; verifierSha256?: string;
+ inputSha256?: string; audioSha256?: string; verifierSha256?: string; fallbackModel?: string;
 };
 
 async function verifyTake(input: PassageRequest, file: string, original: string, wav: string, report: string,
  verifyPath: string, verifierSha256: string) {
  const previous = await optional(report) as Verification | undefined;
  const inputSha256 = await sha256(original);
+ const fallbackModel = process.env.BOOK_ONBOARD_ASR_FALLBACK_MODEL || undefined;
  if (inputSha256 && previous?.inputSha256 === inputSha256 && previous.verifierSha256 === verifierSha256 &&
+     previous.fallbackModel === fallbackModel &&
      (!previous.accepted || previous.audioSha256 && previous.audioSha256 === await sha256(wav))) return previous;
  await exec(input.asrPython, [verifyPath, file, original, wav, report], {signal, maxBuffer: 1024 * 1024});
  const result = await readJson(report) as Verification;
  result.inputSha256 = inputSha256;
  result.verifierSha256 = verifierSha256;
+ result.fallbackModel = fallbackModel;
  if (result.accepted) result.audioSha256 = await sha256(wav);
  await atomicJson(report, result);
  return result;
