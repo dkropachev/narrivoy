@@ -1,5 +1,5 @@
-import {icon,escape,button,select,note,header} from './ui.js';
-import {stages,phaseView,badge,progressButton,bindProgress,closeStagePopover} from './progress.js';
+import {icon,escape,button,select,header} from './ui.js';
+import {stages,phaseView,badge,progressButton,pipelineDetails,bindProgress,closeStagePopover} from './progress.js';
 
 export const languages={en:'English',es:'Spanish',ru:'Russian'};
 const audienceOptions=['Boys / men','Girls / women','All readers','Unspecified'].map(value=>[value,value]);
@@ -8,8 +8,9 @@ const emptyFilters=()=>({search:'',age:'',reader:'',stage:''});
 
 export function setupCatalog({openRun,startDraft}){
  const $=selector=>document.querySelector(selector);
- const root=$('#onboarding-view'), coverage=$('#coverage-view');
- const state={selected:'',mobileDetail:false,filters:emptyFilters(),coverage:{age:'',stage:''},sort:'priority',page:0};
+ const root=$('#onboarding-view'), bookStatus=$('#book-status-view'), coverage=$('#coverage-view');
+ const state={selected:'',filters:emptyFilters(),coverage:{age:'',stage:''},sort:'priority',page:0};
+ let rowClick;
  let titles=[],status='Loading submitted books…',error=false;
  const books=()=>titles;
  const find=id=>titles.find(book=>book.id===id);
@@ -31,9 +32,8 @@ function filtered(){
 function catalogView(){
  const all=books();
  const chips=[['','All titles',all.length],['sourced','Sourced',all.filter(b=>phaseView(b)==='sourced').length],['blocked','Blocked',all.filter(b=>phaseView(b)==='blocked').length]];
- return header('Catalog','Find a title, check its sources, or pick up its onboarding run.',button('New manuscript','new',{kind:'primary',icon:'plus'}))+
- `<div class="columns catalog-layout" data-mobile-detail="${state.mobileDetail}">
- <section class="panel catalog-list" aria-label="Submitted books">
+ return header('Book list','Find a title and check its onboarding progress.',button('New manuscript','new',{kind:'primary',icon:'plus'}))+
+ `<section class="panel catalog-list" aria-label="Submitted books">
  <div class="tabs" id="catalog-tabs">${chips.map(([id,label,count])=>`<button type="button" class="tab" aria-pressed="${id===state.filters.stage}" data-action="stage" data-id="${id}">${label}<span class="tag-count num">${count}</span></button>`).join('')}</div>
  <div class="toolbar">
   <label class="search">${icon('search')}<input id="search" type="search" placeholder="Search title or author" aria-label="Search title or author" value="${escape(state.filters.search)}"></label>
@@ -42,9 +42,7 @@ function catalogView(){
   ${select('filter-stage','Pipeline stage','All stages',stageOptions,state.filters.stage)}
  </div>
  <div id="catalog-results"></div>
- </section>
- <aside id="catalog-detail" class="panel detail" aria-label="Book details"></aside>
- </div>`;
+ </section>`;
 }
 function renderCatalogResults(){
  closeStagePopover();
@@ -53,36 +51,47 @@ function renderCatalogResults(){
   state.page=Math.min(state.page,Math.max(0,Math.ceil(titles.length/size)-1));
  const first=state.page*size;
  const visible=titles.slice(first,first+size);
- const selected=visible.find(book=>book.id===state.selected)??visible[0];
- state.selected=selected?.id??'';
  $('#catalog-tabs')?.querySelectorAll('[data-action=stage]').forEach(control=>control.setAttribute('aria-pressed',String(control.dataset.id===state.filters.stage)));
  if($('#filter-stage'))$('#filter-stage').value=state.filters.stage;
  $('#catalog-results').innerHTML=visible.length?`<div class="table-scroll"><table aria-label="Submitted books">
  <thead><tr><th scope="col" aria-sort="${state.sort==='az'?'ascending':state.sort==='za'?'descending':'none'}"><button type="button" data-action="sort">Title ${icon('sort')}</button></th><th scope="col" class="hide-sm">Age</th><th scope="col" class="hide-sm">Intended readers</th><th scope="col">Progress</th></tr></thead>
  <tbody>${visible.map(book=>`<tr class="catalog-row" data-row="${escape(book.id)}" ${book.id===state.selected?'data-chosen':''}>
-  <td class="title-cell"><button type="button" class="title-button" data-action="select" data-id="${escape(book.id)}" ${book.id===state.selected?'aria-current="true"':''}>${escape(book.title)}</button><small>${escape(book.author)}</small></td>
+  <td class="title-cell"><a class="title-button" href="#book-status/${encodeURIComponent(book.id)}" data-action="select">${escape(book.title)}</a><small>${escape(book.author)}</small></td>
   <td class="age hide-sm">${escape(book.age||"Unspecified")}</td><td class="hide-sm">${escape(book.readers)}</td><td>${progressButton(book)}</td></tr>`).join('')}</tbody>
  </table></div><div class="table-foot"><span class="num" role="status">${first+1}–${Math.min(first+size,titles.length)} of ${titles.length} books</span><div>
  ${button('','prev',{icon:'left',kind:'icon',label:'Previous page',disabled:state.page===0})}
  ${button('','next',{icon:'right',kind:'icon',label:'Next page',disabled:first+size>=titles.length})}</div></div>`
  :`<div class="empty"><h3>No books match these filters</h3><p>Try another title or clear the filters.</p><div class="actions" style="justify-content:center">${button('Clear filters','reset')}</div></div>`;
- const details=$('#catalog-detail');
- details.hidden=!selected;
- if(selected)details.innerHTML=detailView(selected);
+}
+function renderBookStatus(){
+ const id=location.hash.split('/')[1]??encodeURIComponent(state.selected);
+ const book=titles.find(entry=>encodeURIComponent(entry.id)===id);
+ if(book){
+  state.selected=book.id;
+  bookStatus.innerHTML=detailView(book);
+  return;
+ }
+ bookStatus.innerHTML=header('Book status','Select a title from the book list.', '<a class="button" href="#onboarding">Back to book list</a>')+
+  `<p class="panel empty" role="status">${escape(status||(id?'This title is unavailable.':'Choose a book to see its status.'))}
+  ${error?button('Retry','retry'):''}</p>`;
 }
 function detailView(book){
- const stage=phaseView(book);
  const observed=book.observedAt?new Date(book.observedAt).toLocaleString():'';
  const editions=(book.editions??[]).filter(edition=>/^https?:\/\//i.test(edition.url));
- return `<div class="detail-top">${progressButton(book)}${button('','close-detail',{icon:'close',kind:'quiet icon mobile-back',label:'Back to titles'})}</div>
- <h2 tabindex="-1" id="detail-title">${escape(book.title)}</h2><p class="muted">${escape(book.author)}</p>
+ const action=book.runId?`<a class="button primary" href="#runs/book/${encodeURIComponent(book.id)}">View runs ${icon('arrow')}</a>`:
+  button('Prepare manuscript','new',{id:book.id,kind:'primary',icon:'arrow'});
+ return `<div class="record-page"><a href="#onboarding" class="back-link">Back to book list</a>
+ ${header(escape(book.title),escape(book.author),action)}
+ <section class="panel record-panel" aria-label="Book status">
+ <div class="detail-top">${badge(phaseView(book))}${observed?`<p class="small muted">Recorded ${escape(observed)}</p>`:''}</div>
+ ${book.runId?`<div class="run-stage-list">${pipelineDetails(book,true)}</div>`:'<p class="muted">No manuscript run yet.</p>'}
+ <section class="detail-section"><h3>Book details</h3>
  <dl class="facts"><div><dt>Age range</dt><dd>${escape(book.age||'Unspecified')}</dd></div><div><dt>Audience</dt><dd>${escape(book.readers||'Unspecified')}</dd></div><div><dt>Subject</dt><dd>${escape(book.subject||'Unspecified')}</dd></div></dl>
+ </section>
  <section class="detail-section"><h3>Source editions</h3>${editions.length?editions.map(edition=>`<div class="edition">
  <div><a href="${escape(edition.url)}" target="_blank" rel="noreferrer">${escape(languages[edition.lang]??edition.lang.toUpperCase())}</a><small>${escape(edition.rights)}${edition.translator?` · ${escape(edition.translator)}`:''}</small></div>${icon('external')}</div>`).join(''):`<p class="small muted">No external source edition recorded.</p>`}</section>
  ${book.note?`<div class="detail-section"><h3>Editorial note</h3><p class="small muted">${escape(book.note)}</p></div>`:''}
- ${book.runId?`<section class="detail-section"><h3>Latest run</h3>${stage==='blocked'?note(escape(book.milestones?.plan?.detail||"Inspect the recorded checkpoints for this run."),true):`<p class="muted small">${stages[stage]}</p>`}${observed?`<p class="small muted">Recorded ${escape(observed)}</p>`:''}</section>
- ${button('Open run','open-run',{id:book.id,kind:'primary action',icon:'arrow'})}`
- :button('Prepare manuscript','new',{id:book.id,kind:'primary action',icon:'arrow'})}`;
+ </section></div>`;
 }
 function coverageView(){
  const all=books();
@@ -117,7 +126,6 @@ function coverageView(){
   if(status){
    $('#catalog-results').innerHTML=`<div class="empty" role="status">${escape(status)}
     ${error?'<div class="actions"><a class="button" href="#onboarding" data-action="retry">Retry</a></div>':''}</div>`;
-   $('#catalog-detail').hidden=true;
    return;
   }
   renderCatalogResults();
@@ -126,34 +134,27 @@ function coverageView(){
   coverage.innerHTML=status?header('Catalog coverage','Compare intended audiences across age ranges and onboarding stages.')+
    `<p class="panel empty" role="status">${escape(status)} ${error?button('Retry','retry'):''}</p>`:coverageView();
  }
- function selectBook(id){
-  state.selected=id;
-  state.mobileDetail=true;
-  $('.catalog-layout').dataset.mobileDetail='true';
-  renderCatalogResults();
-  if(matchMedia('(max-width:950px)').matches){
-   $('#detail-title')?.focus();
-   window.scrollTo(0,0);
-  }else $(`[data-action=select][data-id="${CSS.escape(id)}"]`)?.focus({preventScroll:true});
+ function selectBook(event,row){
+  const {row:id}=row.dataset;
+  const openStatus=()=>{if(!root.hidden)location.hash=`book-status/${encodeURIComponent(id)}`;};
+  if(event.detail===0||event.pointerType==='touch'||!find(id)?.runId)openStatus();
+  // Give a second mouse click a chance to open the run before leaving the list.
+  else rowClick=setTimeout(openStatus,500);
  }
  function activate(event){
+  clearTimeout(rowClick);
   const control=event.target.closest('[data-action]');
   if(!control){
-   const row=event.target.closest('[data-row]');
-   if(row)selectBook(row.dataset.row);
+   const row=event.target.closest('.catalog-row');
+   if(row)selectBook(event,row);
    return;
   }
   const {action,id,stage}=control.dataset;
   if(action==='stage-popover')return;
+  if(action==='select'&&(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey))return;
   event.preventDefault();
   if(action==='new')startDraft(find(id));
-  if(action==='open-run')openRun(find(id).runId);
-  if(action==='select')selectBook(id);
-  if(action==='close-detail'){
-   state.mobileDetail=false;
-   $('.catalog-layout').dataset.mobileDetail='false';
-   $(`[data-action=select][data-id="${CSS.escape(state.selected)}"]`)?.focus();
-  }
+  if(action==='select')selectBook(event,control.closest('.catalog-row'));
   if(action==='stage'){
    state.filters.stage=id;state.page=0;renderCatalogResults();
   }
@@ -171,10 +172,18 @@ function coverageView(){
   if(action==='retry')root.dispatchEvent(new Event('retry-catalog'));
   if(action==='drill'){
    state.filters={...emptyFilters(),age:id,stage:stage??state.coverage.stage};
-   state.page=0;state.mobileDetail=false;location.hash='onboarding';
+   state.page=0;location.hash='onboarding';
   }
  }
  root.addEventListener('click',activate);
+ root.addEventListener('dblclick',event=>{
+  clearTimeout(rowClick);
+  if(event.target.closest('[data-action="stage-popover"]'))return;
+  const row=event.target.closest('.catalog-row');
+  const runId=row&&find(row.dataset.row)?.runId;
+  if(runId)openRun(runId);
+ });
+ bookStatus.addEventListener('click',activate);
  coverage.addEventListener('click',activate);
  root.addEventListener('input',event=>{
   if(event.target.id!=='search')return;
@@ -191,8 +200,9 @@ function coverageView(){
   state.coverage[id.slice(9)]=value;renderCoverage();$(`#${id}`).focus({preventScroll:true});
  });
  return {
-  renderCatalog,renderCoverage,
+  renderCatalog,renderCoverage,renderBookStatus,
   setBooks(books){
+   if(!status&&JSON.stringify(titles)===JSON.stringify(books))return;
    titles=books; status=''; error=false;
    if(!root.hidden){
     const focused=document.activeElement;
@@ -205,17 +215,20 @@ function coverageView(){
      if(search)control?.setSelectionRange(...search);
     }
    }
+   if(!bookStatus.hidden)renderBookStatus();
    if(!coverage.hidden)renderCoverage();
   },
   setStatus(message,failed=false){
    status=message;error=failed;
    if(!root.hidden)renderCatalog();
+   if(!bookStatus.hidden)renderBookStatus();
    if(!coverage.hidden)renderCoverage();
   },
   reset(){
-   titles=[];state.selected='';state.mobileDetail=false;state.filters=emptyFilters();
+   clearTimeout(rowClick);
+   titles=[];state.selected='';state.filters=emptyFilters();
    state.coverage={age:'',stage:''};state.sort='priority';state.page=0;
-   status='Loading submitted books…';error=false;root.replaceChildren();coverage.replaceChildren();
+   status='Loading submitted books…';error=false;root.replaceChildren();bookStatus.replaceChildren();coverage.replaceChildren();
   },
  };
 }
