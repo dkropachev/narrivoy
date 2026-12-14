@@ -203,6 +203,7 @@ async fn reader_serves_one_backoffice_and_requires_identity() {
         (Method::GET, "/admin/sales/api", 401),
         (Method::GET, "/admin/api/sales", 401),
         (Method::POST, "/admin/auth/profile", 401),
+        (Method::GET, "/admin/auth/session", 401),
         (Method::POST, "/admin/api/books/test-book/generate", 401),
         (Method::PUT, "/admin/api/books/test-book/scenes", 401),
         (Method::GET, "/me", 401),
@@ -360,6 +361,142 @@ async fn postgres_backoffice_submissions_are_seeded_and_admin_only() {
                 .filter(|book| book["readers"] == "Boys / men")
                 .count(),
             70
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL"]
+async fn postgres_hosted_admin_session_lifecycle() {
+    with_postgres(|db| async move {
+        let root = TempDir::new().unwrap();
+        let app = app(db.clone(), &root, Arc::default());
+        let profile = "/admin/auth/profile";
+        let session = "/admin/auth/session";
+        let sales = "/admin/api/sales";
+        let reader = "session-admin";
+        let regular = request(&app, Method::POST, profile, Some(reader), None, &[]).await;
+        assert!(!regular.headers().contains_key(header::SET_COOKIE));
+        assert_eq!(json_body(regular).await["isAdmin"], false);
+        crate::admin::change_role(&db, "grant", &hash(reader))
+            .await
+            .unwrap();
+
+        let sign_in = || async {
+            let response = request(&app, Method::POST, profile, Some(reader), None, &[]).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+            assert!(cookie.starts_with("__Host-narrivoy-admin="));
+            assert!(
+                cookie.ends_with("; Path=/; Max-Age=604800; Secure; HttpOnly; SameSite=Strict")
+            );
+            cookie.split_once(';').unwrap().0.to_owned()
+        };
+        let cookie = sign_in().await;
+        let authenticated = [("cookie", cookie.as_str()), ("x-narrivoy-admin", "1")];
+        let cookie_only = [authenticated[0]];
+        let stored: String = sqlx::query_scalar("SELECT token_hash FROM admin_sessions")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(stored, hash(cookie.split_once('=').unwrap().1));
+
+        let restored = request(&app, Method::GET, session, None, None, &cookie_only).await;
+        assert_eq!(restored.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            assert_json(restored, StatusCode::OK).await["accountId"],
+            hash(reader)
+        );
+        for path in [sales, "/admin/api/onboarding/submissions"] {
+            assert_eq!(
+                request(&app, Method::GET, path, None, None, &cookie_only)
+                    .await
+                    .status(),
+                StatusCode::OK
+            );
+        }
+        assert_eq!(
+            request(&app, Method::GET, "/me", None, None, &cookie_only)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            request(
+                &app,
+                Method::POST,
+                "/admin/api/codex",
+                None,
+                None,
+                &cookie_only
+            )
+            .await
+            .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            request(
+                &app,
+                Method::POST,
+                "/admin/api/codex",
+                None,
+                None,
+                &authenticated
+            )
+            .await
+            .status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            request(&app, Method::DELETE, session, None, None, &cookie_only)
+                .await
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+
+        let ended = request(&app, Method::DELETE, session, None, None, &authenticated).await;
+        assert_eq!(ended.status(), StatusCode::NO_CONTENT);
+        assert!(
+            ended.headers()[header::SET_COOKIE]
+                .to_str()
+                .unwrap()
+                .contains("Max-Age=0")
+        );
+        assert_eq!(
+            request(&app, Method::GET, sales, None, None, &cookie_only)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+
+        let cookie = sign_in().await;
+        let cookie_only = [("cookie", cookie.as_str())];
+        sqlx::query("UPDATE admin_sessions SET expires_at = now() - interval '1 second'")
+            .execute(&db)
+            .await
+            .unwrap();
+        assert_eq!(
+            request(&app, Method::GET, session, None, None, &cookie_only)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+
+        let cookie = sign_in().await;
+        let cookie_only = [("cookie", cookie.as_str())];
+        crate::admin::change_role(&db, "revoke", &hash(reader))
+            .await
+            .unwrap();
+        assert_eq!(
+            request(&app, Method::GET, sales, None, None, &cookie_only)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            get(&app, sales, reader).await.status(),
+            StatusCode::FORBIDDEN
         );
     })
     .await;
