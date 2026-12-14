@@ -483,32 +483,33 @@ func verifyTimings(text string, t take) error {
 func createNarration(ctx context.Context, s *runState, e engine, p providers, source []sectionSource, metadata approvedMetadata, pair narrationPair, approvals []string) (narrationResult, error) {
 	story := metadata.Story
 	key := story.ID + "/narration/" + pair.key()
-	var result narrationResult
-	err := e.worker(ctx, func() error {
-		takes := make([][]take, len(source))
-		var files []string
-		var passageErrors []error
-		total := 0
-		for n, section := range metadata.Sections {
-			passages := scripts(s.data.Config, source[n], section)[pair.Language]
-			for i, script := range passages {
-				id := fmt.Sprintf("section-%04d-passage-%03d", n+1, i+1)
-				path := key + "/" + id
-				var notes string
-				for _, persona := range section.Delivery {
-					if persona.Language == pair.Language && persona.Persona == pair.Persona {
-						notes = persona.Notes
-						break
-					}
+	takes := make([][]take, len(source))
+	var files []string
+	var passageErrors []error
+	total := 0
+	for n, section := range metadata.Sections {
+		passages := scripts(s.data.Config, source[n], section)[pair.Language]
+		for i, script := range passages {
+			id := fmt.Sprintf("section-%04d-passage-%03d", n+1, i+1)
+			path := key + "/" + id
+			var notes string
+			for _, persona := range section.Delivery {
+				if persona.Language == pair.Language && persona.Persona == pair.Persona {
+					notes = persona.Notes
+					break
 				}
-				input := map[string]any{"title": fmt.Sprintf("%s · %s · %s · %s", story.Title, pair.Language, pair.Persona, id),
-					"language": pair.Language, "persona": pair.Persona, "reference": pair.Reference, "passage": id, "script": script,
-					"submissionScope": s.data.RunID + "/" + story.ID,
-					"deliveryNotes":   notes, "asrPython": s.data.Config.ASRPython, "asrModel": s.data.Config.ASRModel}
-				if s.data.Config.NarrationProvider == "codex" {
-					input["narrationProvider"] = "codex"
-				}
-				value, err := checkpoint(ctx, s, path, input, func() (stepResult[take], error) {
+			}
+			input := map[string]any{"title": fmt.Sprintf("%s · %s · %s · %s", story.Title, pair.Language, pair.Persona, id),
+				"language": pair.Language, "persona": pair.Persona, "reference": pair.Reference, "passage": id, "script": script,
+				"submissionScope": s.data.RunID + "/" + story.ID,
+				"deliveryNotes":   notes, "asrPython": s.data.Config.ASRPython, "asrModel": s.data.Config.ASRModel}
+			if s.data.Config.NarrationProvider == "codex" {
+				input["narrationProvider"] = "codex"
+			}
+			var value take
+			err := e.worker(ctx, func() error {
+				var err error
+				value, err = checkpoint(ctx, s, path, input, func() (stepResult[take], error) {
 					var out stepResult[take]
 					encoded, _ := json.Marshal(input)
 					directory := filepath.Join(s.root, "provider", filepath.FromSlash(path), digest(encoded))
@@ -549,29 +550,33 @@ func createNarration(ctx context.Context, s *runState, e engine, p providers, so
 					}
 					return out, nil
 				})
-				if err != nil {
-					if ctx.Err() != nil {
-						return ctx.Err()
-					}
-					passageErrors = append(passageErrors, fmt.Errorf("%s: %w", id, err))
-					continue
-				}
-				total += value.DurationMs
-				files = append(files, value.Audio)
-				takes[n] = append(takes[n], value)
-			}
-		}
-		if len(passageErrors) > 0 {
-			return errors.Join(passageErrors...)
-		}
-		paths := make([]artifact, len(files))
-		for i, file := range files {
-			var err error
-			paths[i], err = s.artifact(file)
-			if err != nil {
 				return err
+			})
+			if err != nil {
+				if ctx.Err() != nil {
+					return narrationResult{}, ctx.Err()
+				}
+				passageErrors = append(passageErrors, fmt.Errorf("%s: %w", id, err))
+				continue
 			}
+			total += value.DurationMs
+			files = append(files, value.Audio)
+			takes[n] = append(takes[n], value)
 		}
+	}
+	if len(passageErrors) > 0 {
+		return narrationResult{}, errors.Join(passageErrors...)
+	}
+	paths := make([]artifact, len(files))
+	for i, file := range files {
+		var err error
+		paths[i], err = s.artifact(file)
+		if err != nil {
+			return narrationResult{}, err
+		}
+	}
+	var result narrationResult
+	err := e.worker(ctx, func() error {
 		var err error
 		result, err = checkpoint(ctx, s, key+"/assembled", []any{paths, takes}, func() (stepResult[narrationResult], error) {
 			var out stepResult[narrationResult]
