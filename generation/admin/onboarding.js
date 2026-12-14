@@ -442,8 +442,6 @@ export function setupOnboarding(session){
  function showRunProgress(book){
   $('run-detail').hidden=false;
   $('run-detail').dataset.recorded=String(!!book.recorded);
-  $('run-finding').hidden=!(book.stage==='blocked'&&book.milestones?.plan?.detail);
-  $('run-finding-text').textContent=book.milestones?.plan?.detail??'';
   $('run-empty').hidden=true;
   $('run-title').textContent=book.title;
   const signature=JSON.stringify([book.runId,book.stage,book.milestones,book.recorded]);

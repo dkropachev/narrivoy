@@ -13,7 +13,7 @@ type Configuration = {
  sourceLanguage:string;
  narrations?:{language:string;persona:string}[];
 };
-type Milestone = {state:'done'|'running'|'blocked'|'approval'|'waiting'|'queued'|'skipped';detail?:string};
+type Milestone = {state:'done'|'running'|'blocked'|'approval'|'waiting'|'queued'|'skipped';detail?:string;findings?:string[]};
 
 const storyMap=z.object({stories:z.array(z.object({id:z.string().regex(/^[a-z0-9-]+$/)})).min(1)});
 const asset=z.object({id:z.string()});
@@ -32,11 +32,29 @@ async function readRecord<T>(dir:string,path:string,schema:z.ZodType<T>){
  }catch{return undefined;}
 }
 
+function isBlocked(stage:Checkpoint|undefined,running:boolean){
+ return !!stage&&(['blocked','failed','interrupted'].includes(stage.status)||(!running&&stage.status==='running'));
+}
+
+function planFindings(stages:Record<string,Checkpoint>,approvalKey:string){
+ const approval=stages[approvalKey];
+ if(approval.findings?.length)return approval.findings;
+ // Older runs reported rejection on the approval checkpoint and kept findings on the reviews.
+ if(!approval.error?.startsWith('metadata rejected after review of '))return [];
+ const prefix=approvalKey.replace(/approval$/,'revision-');
+ const reviews=Object.entries(stages).flatMap(([key,stage])=>{
+  if(stage.status!=='complete'||!key.startsWith(prefix))return [];
+  const match=/^(\d+)\/review-(\d+)$/.exec(key.slice(prefix.length));
+  return match?[{revision:Number(match[1]),section:Number(match[2]),findings:stage.findings??[]}]:[];
+ }).sort((a,b)=>b.revision-a.revision||a.section-b.section);
+ return reviews.filter(review=>review.revision===reviews[0]?.revision).flatMap(review=>review.findings);
+}
+
 export function runPhase(stages:Record<string,Checkpoint>,running:boolean){
  if(running)return 'running';
  if(stages.bundle?.status==='complete')return 'review';
  if(Object.values(stages).some(stage=>stage.pendingSunoDownloadIds?.length||stage.downloadApproval))return 'awaiting-approval';
- if(Object.values(stages).some(stage=>['blocked','failed','running','interrupted'].includes(stage.status)))return 'blocked';
+ if(Object.values(stages).some(stage=>isBlocked(stage,running)))return 'blocked';
  return 'queued';
 }
 
@@ -72,7 +90,7 @@ export async function onboardingMilestones(dir:string,config:Configuration,stage
   if(known&&done===expected.length)return {state:'done',detail:completeDetail};
   const approval=details.find(stage=>stage.downloadApproval||stage.pendingSunoDownloadIds?.length);
   if(approval&&!running)return {state:'approval',detail:approval.downloadApproval?.reason??'A Suno take is ready to review before download.'};
-  const issue=details.find(stage=>['blocked','failed','interrupted'].includes(stage.status)||(!running&&stage.status==='running'));
+  const issue=details.find(stage=>isBlocked(stage,running));
   if(issue)return {state:'blocked',detail:(issue.error??issue.findings?.[0]??'Resume the run to continue this checkpoint.').slice(0,420)};
   if(running&&details.some(stage=>stage.status==='running'))return {state:'running',
    detail:known&&expected.length>1?`${done} of ${expected.length} checkpoints completed.`:undefined};
@@ -80,7 +98,15 @@ export async function onboardingMilestones(dir:string,config:Configuration,stage
  }
  const extract=status(['extract'],[],true,'Source text extracted.');
  if(extract.state==='waiting'&&runPhase(stages,running)==='queued')extract.state='queued';
- const plan=status(planKeys,family(/\/metadata\/approval$/),stories.length>0,'Production plans approved for all stories.');
+ const planStages=family(/\/metadata\/approval$/);
+ const plan=status(planKeys,planStages,stories.length>0,'Production plans approved for all stories.');
+ if(plan.state==='blocked'){
+  const approvalKey=[...planKeys,...planStages].find(key=>isBlocked(stages[key],running));
+  if(approvalKey){
+   const findings=planFindings(stages,approvalKey);
+   if(findings.length)plan.findings=findings;
+  }
+ }
  const translation=takes.length>0&&takes.every(take=>take.language===config.sourceLanguage)
   ?{state:'skipped' as const,detail:'Only source-language narration was requested.'}
   :plan.state==='done'?{state:'done' as const,detail:'Requested translations approved for all stories.'}

@@ -80,7 +80,7 @@ function detailView(book){
  const editions=(book.editions??[]).filter(edition=>/^https?:\/\//i.test(edition.url));
  const action=book.runId?`<a class="button primary" href="#runs/book/${encodeURIComponent(book.id)}">View runs ${icon('arrow')}</a>`:
   button('Prepare manuscript','new',{id:book.id,kind:'primary',icon:'arrow'});
- return `<div class="record-page"><a href="#onboarding" class="back-link">Back to book list</a>
+ return `<a href="#onboarding" class="back-link">Back to book list</a>
  ${header(escape(book.title),escape(book.author),action)}
  <section class="panel record-panel" aria-label="Book status">
  <div class="detail-top">${badge(phaseView(book))}${observed?`<p class="small muted">Recorded ${escape(observed)}</p>`:''}</div>
@@ -91,7 +91,7 @@ function detailView(book){
  <section class="detail-section"><h3>Source editions</h3>${editions.length?editions.map(edition=>`<div class="edition">
  <div><a href="${escape(edition.url)}" target="_blank" rel="noreferrer">${escape(languages[edition.lang]??edition.lang.toUpperCase())}</a><small>${escape(edition.rights)}${edition.translator?` · ${escape(edition.translator)}`:''}</small></div>${icon('external')}</div>`).join(''):`<p class="small muted">No external source edition recorded.</p>`}</section>
  ${book.note?`<div class="detail-section"><h3>Editorial note</h3><p class="small muted">${escape(book.note)}</p></div>`:''}
- </section></div>`;
+ </section>`;
 }
 function coverageView(){
  const all=books();

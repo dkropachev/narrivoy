@@ -17,12 +17,27 @@ const milestoneNames=[
  ['bundle','Review bundle'],
 ];
 const milestoneText={done:'Done',running:'In progress',blocked:'Blocked',approval:'Needs approval',waiting:'Waiting',queued:'Queued',skipped:'Not needed',unknown:'Unrecorded'};
+function blockedPlan(book){
+ const plan=book.milestones?.plan;
+ return book.stage==='blocked'&&plan?.state==='blocked'?plan:undefined;
+}
 function stageItems(book){
  return milestoneNames.map(([id,name])=>{
   const item=book.milestones?.[id];
   const state=Object.hasOwn(milestoneText,item?.state)?item.state:book.runId?'unknown':'waiting';
-  return {id,name,state,detail:item?.detail??''};
+  return {id,name,state,detail:item?.findings?.[0]??item?.detail??''};
  });
+}
+
+function planBlocker(plan){
+ const [first,...more]=plan?.findings??[];
+ const reason=first??plan?.detail;
+ if(!reason)return '';
+ return `<section class="note warning plan-blocker" aria-label="Production plan blocked">
+  <h3>Production plan blocked</h3><p>${escape(reason)}</p>
+  ${more.length?`<details><summary>${more.length} more ${more.length===1?'finding':'findings'}</summary>
+   <ul>${more.map(finding=>`<li>${escape(finding)}</li>`).join('')}</ul></details>`:''}
+ </section>`;
 }
 
 function segmentBar(items){
@@ -51,7 +66,8 @@ export function progressButton(book){
 export function pipelineDetails(book,detailed=false){
  const items=stageItems(book), done=doneCount(items);
  const stateLabel=phaseView(book)==='sourced'?' · No manuscript run':book.recorded?' · Last recorded':'';
- return `
+ const blocker=detailed?planBlocker(blockedPlan(book)):'';
+ return `${blocker}
  <div class="milestone-heading">
   <div><h3 ${detailed?'':'id="stage-popover-title" tabindex="-1"'}>${detailed?'Pipeline stages':escape(book.title)}</h3>
    <p class="small muted num">${items.every(item=>item.state==='unknown')?'Checkpoints unrecorded':`${done} of ${items.length} stages complete${items.some(item=>item.state==='skipped')?' or not needed':''}`}${stateLabel}</p></div>
@@ -62,7 +78,7 @@ export function pipelineDetails(book,detailed=false){
   <li>
    <span class="milestone-dot ${item.state}" aria-hidden="true">${item.state==='done'?icon('check'):''}</span>
    <div class="milestone-description"><strong>${item.name}</strong>
-    ${item.detail&&(detailed||['running','blocked','approval'].includes(item.state))?`<p>${escape(item.detail)}</p>`:''}</div>
+    ${item.detail&&!(blocker&&item.id==='plan')&&(detailed||['running','blocked','approval'].includes(item.state))?`<p>${escape(item.detail)}</p>`:''}</div>
    <span class="milestone-state ${item.state}">${milestoneText[item.state]}</span>
   </li>`).join('')}</ul>`;
 }
