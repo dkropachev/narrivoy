@@ -54,20 +54,20 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - name: Run Rust tests while installing FFmpeg
+      - name: Run Rust tests while installing FFmpeg and Poppler
         run: |
           (
-            sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-          ) > "$RUNNER_TEMP/ffmpeg-install.log" 2>&1 &
-          ffmpeg_install_pid=$!
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg poppler-utils
+          ) > "$RUNNER_TEMP/media-tools-install.log" 2>&1 &
+          media_install_pid=$!
 
           rust_status=0
           cargo test --locked || rust_status=$?
 
-          ffmpeg_status=0
-          wait "$ffmpeg_install_pid" || ffmpeg_status=$?
-          cat "$RUNNER_TEMP/ffmpeg-install.log"
-          test "$rust_status" -eq 0 && test "$ffmpeg_status" -eq 0
+          media_status=0
+          wait "$media_install_pid" || media_status=$?
+          cat "$RUNNER_TEMP/media-tools-install.log"
+          test "$rust_status" -eq 0 && test "$media_status" -eq 0
       - run: npm test
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
