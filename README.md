@@ -203,8 +203,11 @@ Add `-headless` to SDK setup for native device sign-in. Set
 Supply `approvedReferenceImages` as an optional array of PNG or JPEG paths.
 Paths in the config resolve relative to that file. `asrModel` defaults to
 `medium` and accepts a Faster Whisper model name or an existing local model
-directory. `codexModel`, `imageModel`, and `audioReviewModel` are optional model
-overrides.
+directory. To recheck rejected takes with a second recognizer, place an existing
+Faster Whisper model in `.runtime/asr-model-large-v3` or set
+`BOOK_ONBOARD_ASR_FALLBACK_MODEL` to its directory. The second recognizer follows
+the same full-script and timing checks. `codexModel`, `imageModel`, and
+`audioReviewModel` are optional model overrides.
 
 Set `narrationProvider` to `codex` to use the workstation's signed-in Codex
 voice through Google Chrome. Omit the Suno references for those narration
