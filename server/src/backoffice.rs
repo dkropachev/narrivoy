@@ -137,6 +137,18 @@ async fn review_asset(Path(name): Path<String>) -> Result<Response> {
 
 async fn asset(Path(name): Path<String>) -> Result<Response> {
     let response = match name.as_str() {
+        "reader-preview.html" => page(
+            "text/html; charset=utf-8",
+            include_bytes!("../../generation/admin/reader-preview.html"),
+        ),
+        "reader-preview.js" => page(
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../generation/admin/reader-preview.js"),
+        ),
+        "reader-preview.css" => page(
+            "text/css; charset=utf-8",
+            include_bytes!("../../generation/admin/reader-preview.css"),
+        ),
         "ui.js" => page(
             "text/javascript; charset=utf-8",
             include_bytes!("../../generation/admin/ui.js"),

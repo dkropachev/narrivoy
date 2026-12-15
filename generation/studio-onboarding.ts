@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import {access,link,mkdir,mkdtemp,open,readFile,readdir,realpath,rm,stat,writeFile} from 'node:fs/promises';
 import {basename,dirname,extname,join,resolve,relative} from 'node:path';
+import {tmpdir} from 'node:os';
 import {promisify} from 'node:util';
 import type {FastifyInstance} from 'fastify';
 import yazl from 'yazl';
@@ -10,7 +11,7 @@ import {z} from 'zod';
 import {HttpError} from './db.js';
 import {language as readerLanguage} from '../shared/book.js';
 import {atomicJson,hash,readJson} from '../shared/io.js';
-import {readPackage,validateContents} from '../shared/package.js';
+import {readPackage,references,validateContents} from '../shared/package.js';
 import {bundleIndex,packageOnboarding,publicationInput} from './onboarding-package.js';
 import {registerPublication} from './catalog-preview.js';
 import {onboardingMilestones,runPhase} from './onboarding-progress.js';
@@ -199,6 +200,24 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   for(const path of run.files)paths.push(await run.verifiedFile(path));
   return {...run,paths,bundleHash:hash(paths.map(({path,sha256})=>[path,sha256]))};
  }
+
+ async function buildReaderPreview(id:string,details:z.infer<typeof publicationInput>){
+  const {state,index,paths}=await completeBundle(id);
+  const temporary=await mkdtemp(join(tmpdir(),'narrivoy-reader-'));
+  const archive=join(temporary,'preview.bookpack');
+  try {
+   try{await packageOnboarding(index,paths,state.config,details,temporary,archive);}
+   catch(error){throw new HttpError(422,`Could not build the reader package: ${(error as Error).message.slice(0,400)}`);}
+   const files=await readPackage(archive);
+   const book=validateContents(files);
+   const assets=new Map([...references(book)].filter(path=>path.startsWith('art/')||path.startsWith('audio/'))
+    .map(path=>[path,files.get(path)!]));
+   return {book,assets};
+  } finally {await rm(temporary,{recursive:true,force:true});}
+ }
+
+ // Keep the last two validated packages warm. Coalesce simultaneous opens of the same book.
+ const readerPreviews=new Map<string,{id:string;revision:string|undefined;package:ReturnType<typeof buildReaderPreview>}>();
 
  async function milestones(dir:string,state:z.infer<typeof manifest>,running:boolean,index?:z.infer<typeof bundleIndex>){
   const revision=state.bundleRevision?{directory:bundleRoot(dir,state),artifacts:state.stages.bundle?.artifacts??[]}:undefined;
@@ -423,6 +442,43 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   for(const {path,file} of paths)zip.addFile(file,path,{compress:!['.png','.wav'].includes(extname(path))});
   zip.end();
   return reply.type('application/zip').header('Content-Disposition',`attachment; filename="${id}.zip"`).send(zip.outputStream);
+ });
+
+ api.post('/onboarding/:id/reader-preview',async(req,reply)=>{
+  const {id}=idParam.parse(req.params);
+  const {state,index}=await completedIndex(id);
+  const input=publicationInput.omit({version:true}).partial().parse(req.body);
+  const details={author:input.author??'Unknown author',version:1,title:input.title||
+   (index.stories.length>1?basename(state.sourceName,extname(state.sourceName)).slice(0,160):undefined)};
+  const revision=reviewBundleBinding(state.stages);
+  const key=hash([id,revision,details]);
+  const preview=readerPreviews.get(key)??{id,revision,package:buildReaderPreview(id,details)};
+  readerPreviews.delete(key);
+  readerPreviews.set(key,preview);
+  while(readerPreviews.size>2)readerPreviews.delete(readerPreviews.keys().next().value!);
+  try {
+   const {book}=await preview.package;
+   if(reviewBundleBinding((await completedIndex(id)).state.stages)!==revision){
+    throw new HttpError(409,'The verified bundle changed. Reload the reader preview.');
+   }
+   return reply.header('Cache-Control','no-store').send({book,key});
+  } catch(error){
+   if(readerPreviews.get(key)===preview)readerPreviews.delete(key);
+   throw error;
+  }
+ });
+
+ api.get('/onboarding/:id/reader-preview-asset',async(req,reply)=>{
+  const {id}=idParam.parse(req.params);
+  const {key,path}=z.object({key:artifact.shape.sha256,path:z.string().max(768)}).parse(req.query);
+  const {state}=await completedIndex(id);
+  const preview=readerPreviews.get(key);
+  if(!preview||preview.id!==id||preview.revision!==reviewBundleBinding(state.stages)){
+   throw new HttpError(409,'Reload the reader preview to load this book.');
+  }
+  const data=(await preview.package).assets.get(path);
+  if(!data)throw new HttpError(404,'This file is unavailable in the reader package.');
+  return reply.header('Cache-Control','no-store').type(contentTypes[extname(path)]).send(data);
  });
 
  api.post('/onboarding/:id/publish',async(req,reply)=>{

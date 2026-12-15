@@ -1,4 +1,4 @@
-import {setupCatalog,languages} from './catalog.js';
+import {setupCatalog,languages,readerPreviewLink} from './catalog.js';
 import {escape,icon} from './ui.js';
 import {activityText,closeStagePopover,bindProgress,isProcessing,needsAttention,progressButton,progressCell,pipelineDetails,phaseView,stages as phaseLabels} from './progress.js';
 
@@ -182,6 +182,7 @@ export function setupOnboarding(session){
   const visible=reviewReady&&!$('run-detail').querySelector('[data-run-pane="review"]').hidden;
   const frame=$('run-review-frame');
   $('review-unavailable').hidden=reviewReady;
+  $('run-reader-preview').hidden=!reviewReady;
   frame.hidden=!visible;
   if(visible){
    const path='/admin/review-studio/?'+new URLSearchParams({run:selected,...(reviewBinding?{bundle:reviewBinding}:{})});
@@ -583,6 +584,7 @@ export function setupOnboarding(session){
   workerOnline=true;
   const stage=run.stage??(run.complete?'review':run.running?'running':run.stages.some(item=>item.pendingSunoDownloadIds?.length||item.downloadApproval)?'awaiting-approval':previous.stage);
   const updated={...previous,stage,milestones:run.milestones??previous.milestones,recorded:false};
+  const book=submissions.find(item=>item.id===(updated.bookId??run.bookId));
   const changed=JSON.stringify(previous)!==JSON.stringify(updated);
   if(changed){
    runs=runs.map(item=>item.id===id?updated:item);
@@ -602,6 +604,7 @@ export function setupOnboarding(session){
   reviewReady=run.complete;
   reviewBinding=run.reviewBinding;
   $('run-review-tab').hidden=!reviewReady;
+  if(reviewReady)$('run-reader-preview').href=readerPreviewLink({runId:id,id:book?.id,title:book?.title??'',author:book?.author});
   $('review-unavailable').textContent='Review Studio opens when the bundle has been verified.';
   if(!reviewReady)pauseReviewStudio();
   showReviewStudio();
@@ -609,7 +612,10 @@ export function setupOnboarding(session){
   $('approval-empty').textContent='No take is awaiting approval.';
   $('bundle-empty').textContent='The bundle will appear after manuscript, audio, and timing checks finish.';
   $('catalog-title').required=(run.bundle?.stories.length??0)>1;
-  if(!($('book-author').value))$('book-author').value=bookForRun(updated).author??'';
+  if(!$('publish-run').open){
+   if(!$('book-author').value)$('book-author').value=book?.author??'';
+   if(!$('catalog-title').value)$('catalog-title').value=book?.title??'';
+  }
   if(run.publication&&!$('publish-run').open)$('package-version').value=run.publication.version+1;
   $('publication-state').textContent=run.publication?`Package ${run.publication.id} v${run.publication.version} staged.`:'';
   $('log-details').hidden=!run.log;
