@@ -1,15 +1,51 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 )
+
+func TestChromaCutoutKeepsMarginAndCleansOnlyEdgeSpill(t *testing.T) {
+	input := image.NewNRGBA(image.Rect(0, 0, 13, 13))
+	key := color.NRGBA{R: 255, B: 255, A: 255}
+	purple := color.NRGBA{R: 110, G: 50, B: 110, A: 255}
+	for y := range 13 {
+		for x := range 13 {
+			c := key
+			if 5 <= x && x <= 7 && 5 <= y && y <= 7 {
+				c = purple
+			}
+			input.SetNRGBA(x, y, c)
+		}
+	}
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, input); err != nil {
+		t.Fatal(err)
+	}
+	cutout, err := chromaCutout(encoded.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cutout.Bounds() != image.Rect(2, 2, 11, 11) {
+		t.Fatalf("crop needs transparent clearance, got %v", cutout.Bounds())
+	}
+	if c := color.NRGBAModel.Convert(cutout.At(5, 6)).(color.NRGBA); c.R > c.G || c.B > c.G || c.A == 0 || c.A == 255 {
+		t.Fatalf("edge spill was not removed: %+v", c)
+	}
+	if pixel := cutout.At(6, 6); pixel != purple {
+		t.Fatalf("interior color changed: %v", pixel)
+	}
+}
 
 func TestMotionArtworkReviewsComponentsAndResumesInterruptedSubscriptionImage(t *testing.T) {
 	f, _, editor, media := setupFixture(t, "The cat steps forward.")
