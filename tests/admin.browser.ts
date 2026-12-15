@@ -458,6 +458,10 @@ try {
    `Review workspace should fill the frame at ${width}px`);
   assert.equal(await studio.locator('.review-grid').evaluate(grid=>grid.scrollWidth===grid.clientWidth),true,
    `Review controls should fit at ${width}px`);
+  const illustration=await studio.locator('#image-wrap').boundingBox();
+  const playback=await studio.locator('#play-animation').boundingBox();
+  assert.ok(illustration&&playback&&illustration.y+illustration.height<=playback.y,
+   `The illustration should sit above the playback controls at ${width}px`);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth===document.documentElement.clientWidth),true,
    `The admin page should fit at ${width}px`);
  }
@@ -510,6 +514,7 @@ try {
  await expect(studio.getByLabel('Animate illustrations')).toBeChecked();
  await expect.poll(()=>player.evaluate((audio:HTMLAudioElement)=>audio.currentTime)).toBeGreaterThanOrEqual(.6);
  await expect(scene.locator('img')).toHaveCount(2);
+ await expect.poll(()=>scene.locator('img').nth(1).evaluate(sprite=>sprite.style.transform)).toBe('scale(1) rotateY(85deg)');
  await page.emulateMedia({reducedMotion:'no-preference'});
  await page.getByRole('button',{name:'Progress',exact:true}).click();
  const stageList=page.locator('#run-milestones');
