@@ -17,10 +17,9 @@ const trackAreas = {mix:'Mix', narration:'Narration', sound:'Sound', music:'Musi
 let workspace, bookId, detail, versionNo, language, clipId, track = 'mix';
 let showAll = false, page = 'review', snapshot, running = false, timer, selectionToken = 0;
 let pendingSeek;
-let playOnLoad = false;
-let sceneFrame;
+let sceneFrame, scenePreview;
+let sceneVisible = false;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-let motionOverride;
 const scenePictures = new Map();
 
 function node(tag, text, className) {
@@ -88,8 +87,11 @@ function selectTake(next) {
  const languages = [...new Set(next.takes.map(take=>take.language))];
  options(dom['review-language'],languages.map(lang=>[lang,formatLang(lang)]),next.take.language);
  const narrators = next.takes.filter(take=>take.language===next.take.language);
- options(dom['review-narrator'],narrators.map(take=>[take.persona,take.persona]),next.take.persona);
+ options(dom['review-narrator'],narrators.map(take=>[take.persona,narrationLabel(take.persona)]),next.take.persona);
  dom['review-takes'].hidden = false;
+}
+function narrationLabel(persona) {
+ return persona === 'codex-subscription' ? 'Codex' : persona;
 }
 async function openTake(take) {
  const token = ++selectionToken;
@@ -255,6 +257,7 @@ function picture(path, alt = '') {
  if (!scenePictures.has(key)) {
   const img = node('img');
   img.alt = alt;
+  img.addEventListener('load',refreshScenePlayback);
   if (embedded) {
    const params = new URLSearchParams({path,binding:detail.binding});
    setMedia(img,key,reviewPath.replace(/\/review$/u,'/asset')+'?'+params);
@@ -263,15 +266,12 @@ function picture(path, alt = '') {
  }
  return scenePictures.get(key);
 }
-function renderScene() {
+function renderScene(at, previewScene) {
  const clip = current().clip;
  if (!clip) return;
  const stage = dom['scene-image'];
- const at = (pendingSeek ?? dom.audio.currentTime) * 1000;
- const scene = clip.visuals?.findLast(change => change.startMs <= at);
- const animate = motionOverride ?? !reducedMotion.matches;
- dom['animate-illustrations'].checked = animate;
- const layers = animate ? scene?.layers : undefined;
+ const scene = previewScene ?? clip.visuals?.findLast(change => change.startMs <= at);
+ const layers = reducedMotion.matches ? undefined : scene?.layers;
  const layered = !!layers?.length;
  const finalStill = scene?.stillAfter && scene.layers?.every(layer => at >= layer.endMs) && scene.stillAfter;
  const path = (layered && scene.background) || finalStill || scene?.image || clip.image;
@@ -296,18 +296,29 @@ function renderScene() {
 }
 function refreshScenePlayback() {
  cancelAnimationFrame(sceneFrame);
- renderScene();
- if (!dom.audio.paused && !dom.audio.ended) sceneFrame=requestAnimationFrame(refreshScenePlayback);
+ const preview = scenePreview;
+ const visible = sceneVisible && !document.hidden;
+ if (preview && !reducedMotion.matches && preview.images.every(img => img.complete && img.naturalWidth > 0)) {
+  const now = performance.now();
+  if (visible && preview.lastFrame !== undefined) {
+   preview.at = Math.min(preview.end, preview.at + now - preview.lastFrame);
+  }
+  preview.lastFrame = visible ? now : undefined;
+  renderScene(preview.at, preview.scene);
+  if (visible && preview.at < preview.end) sceneFrame = requestAnimationFrame(refreshScenePlayback);
+  return;
+ }
+ renderScene((pendingSeek ?? dom.audio.currentTime) * 1000);
+ if (!dom.audio.paused && !dom.audio.ended) sceneFrame = requestAnimationFrame(refreshScenePlayback);
 }
-function animationCues(version) {
- return version.clips.filter(clip=>clip.lang===language&&(clip.mix||clip.narration)).flatMap(clip=>
-  (clip.visuals??[]).filter(scene=>scene.layers?.some(layer=>layer.startMs>=0&&layer.startMs<clip.durationMs))
-   .map(scene=>({id:clip.id,at:Math.min(...scene.layers.filter(layer=>layer.startMs>=0).map(layer=>layer.startMs))/1000})));
-}
-function playMotion() {
- void dom.audio.play().catch(error=>{
-  if(error.name!=='AbortError')announce('Press play on the audio player to watch this animation.');
- });
+function firstMotion(clip) {
+ for (const scene of clip.visuals ?? []) {
+  const moving = scene.layers?.filter(layer => layer.endMs > 0 && layer.startMs < clip.durationMs);
+  if (!scene.background || !moving?.length) continue;
+  const start = Math.max(0, Math.min(...moving.map(layer => layer.startMs)));
+  const end = Math.min(clip.durationMs, start + 5000, Math.max(...moving.map(layer => layer.endMs)));
+  if (end > start) return {scene, start, end};
+ }
 }
 function renderClip(review, version, clip) {
  if (!clip) return;
@@ -323,15 +334,24 @@ function renderClip(review, version, clip) {
  }
  for (const path of needed) picture(path,clip.imageAlt);
  dom['scene-caption'].textContent = clip.label;
- dom['voice-credit'].textContent = clip.voice ?? '';
+ dom['voice-credit'].textContent = narrationLabel(clip.voice ?? '');
  if (!clip[track]) track = clip.mix ? 'mix' : 'narration';
- const sameSection = dom.audio.dataset.clip === clip.id && dom.audio.dataset.binding === (detail.binding ?? '');
- if (!sameSection) {pendingSeek = undefined;playOnLoad = false;}
+ const take = embedded ? detail.take.language + '/' + detail.take.persona : '';
+ const sameSection = dom.audio.dataset.clip === clip.id && dom.audio.dataset.binding === (detail.binding ?? '') &&
+  dom.audio.dataset.take === take;
+ if (!sameSection) {
+  pendingSeek = undefined;
+  const motion = embedded && firstMotion(clip);
+  scenePreview = motion ? {scene:motion.scene, at:motion.start, end:motion.end,
+   images:[picture(motion.scene.background), ...motion.scene.layers.map(layer => picture(layer.image))]} : undefined;
+ }
  dom.audio.dataset.clip = clip.id;
  dom.audio.dataset.binding = detail.binding ?? '';
+ dom.audio.dataset.take = take;
  dom.tracks.replaceChildren(...Object.entries(trackNames).filter(([name])=>name!=='music'||embedded).map(([name,label]) => {
   const item = button(label, () => {
    if (track === name) return;
+   scenePreview = undefined;
    pendingSeek ??= dom.audio.currentTime;
    track = name;
    render();
@@ -342,7 +362,6 @@ function renderClip(review, version, clip) {
   return item;
  }));
  updateAudio(dom.audio, clip[track]);
- dom['motion-controls'].hidden=animationCues(version).length===0;
  refreshScenePlayback();
  dom['audio-empty'].hidden = !!clip.narration;
  const editable = !snapshot && !review.accepted && version.number === review.versions.at(-1).number;
@@ -519,6 +538,7 @@ function render() {
  dom.edition.disabled = !!narration;
  dom['edition-label'].textContent = narration ? 'Edition (locked for review)' : 'Edition';
  const sections = passages.filter(clip => clip.lang === language);
+ if (!clipId && embedded && !reducedMotion.matches) clipId = sections.find(clip => firstMotion(clip))?.id;
  clipId = options(dom.section, sections.map(clip => [clip.id,clip.label]), clipId);
  const clip = sections.find(clip => clip.id === clipId);
  const availableVersions = [...review.versions].reverse().filter(item => reviewPassages(item, narration).length);
@@ -625,39 +645,21 @@ async function mutate(body) {
 dom.audio.addEventListener('loadedmetadata', () => {
  if (pendingSeek !== undefined) dom.audio.currentTime = Math.min(dom.audio.duration, pendingSeek);
  pendingSeek = undefined;
- if(playOnLoad){playOnLoad=false;playMotion();}
  renderIssueContext();
 });
 dom.audio.addEventListener('timeupdate', renderIssueContext);
-for (const event of ['loadedmetadata','seeking','seeked','play','pause','ended','timeupdate']) {
+for (const event of ['loadedmetadata','seeked','pause','ended','timeupdate']) {
  dom.audio.addEventListener(event,refreshScenePlayback);
 }
-reducedMotion.addEventListener('change',refreshScenePlayback);
-dom['animate-illustrations'].onchange=()=>{
- motionOverride=dom['animate-illustrations'].checked;
+for (const event of ['play','seeking']) dom.audio.addEventListener(event,() => {
+ scenePreview = undefined;
  refreshScenePlayback();
-};
-dom['play-animation'].onclick=()=>{
- const {version,clip}=current();
- const cues=animationCues(version);
- const index=version.clips.indexOf(clip);
- const next=cues.find(cue=>cue.id===clip.id?cue.at>=dom.audio.currentTime:
-  version.clips.findIndex(item=>item.id===cue.id)>index)??cues[0];
- if(!next)return;
- motionOverride=true;
- clipId=next.id;
- track='mix';
- render();
- dom['image-wrap'].scrollIntoView({block:'nearest'});
- if(dom.audio.readyState){
-  dom.audio.currentTime=next.at;
-  playMotion();
- }else{
-  pendingSeek=next.at;
-  playOnLoad=true;
-  refreshScenePlayback();
- }
-};
+});
+reducedMotion.addEventListener('change',() => {
+ if (scenePreview) scenePreview.lastFrame = undefined;
+ refreshScenePlayback();
+});
+document.addEventListener('visibilitychange',refreshScenePlayback);
 dom['report-nav'].onclick = () => navigate('report');
 dom['review-nav'].onclick = () => navigate('review');
 dom.print.onclick = () => window.print();
@@ -700,10 +702,13 @@ if (embedded) {
  dom['review-narrator'].onchange = () => void openTake({language:detail.take.language,persona:dom['review-narrator'].value});
  window.addEventListener('message',event=>{
   if(event.source===window.parent&&event.origin===location.origin&&event.data?.type==='narrivoy-review-pause'){
-   playOnLoad=false;
    dom.audio.pause();
   }
  });
+ new IntersectionObserver(([entry]) => {
+  sceneVisible = entry.intersectionRatio >= .25;
+  refreshScenePlayback();
+ }, {threshold:.25}).observe(dom['image-wrap']);
  new ResizeObserver(()=>window.parent.postMessage({type:'narrivoy-review-height',height:dom.workspace.scrollHeight},location.origin)).observe(dom.workspace);
  if (!runId) announce('Open a completed run to start its human review.');
  else await openTake();
