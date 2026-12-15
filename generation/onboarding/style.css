@@ -35,6 +35,13 @@ h3 {font-size:.95rem}
 .masthead button:focus-visible {outline-color:#d7e5dc}
 .snapshot {padding:.55rem 1.2rem; background:var(--amber); color:#49371b; text-align:center; font-size:.84rem}
 .workspace {display:grid; grid-template-columns:minmax(208px,255px) minmax(0,1fr); max-width:1540px; margin:auto; min-height:calc(100vh - 62px)}
+body.embedded {min-width:0; background:var(--sheet)}
+.embedded .workspace {display:block; min-height:0}
+.embedded .masthead,.embedded .library,.embedded .version-control,.embedded #history,
+.embedded #edition-label,.embedded label:has(#edition) {display:none}
+.embedded .studio {padding:1rem clamp(.8rem,2vw,1.7rem) 1.5rem}
+.embedded #book-title {font-size:clamp(1.35rem,3vw,2.2rem)}
+.embedded #review-takes {margin-top:1rem}
 .library {border-right:1px solid var(--line); padding:2.05rem 1.16rem; min-width:0}
 .library-header {margin:0 .18rem 1.18rem}
 .library-header p,.subtle,.book-context {color:var(--muted)}

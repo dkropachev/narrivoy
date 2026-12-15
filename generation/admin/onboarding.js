@@ -9,6 +9,7 @@ export function setupOnboarding(session){
  let submissions=[],runs=[],catalogLoaded=false,loadingCatalog,workerOnline=false,listRequest=0,listTimer;
  let runFilter='all',runScope,renderedRunList='';
  let currentBundle='',renderedStages='',renderedPending='',renderedProgress='';
+ let reviewReady=false,reviewBinding;
  const objectUrls=new Set();
  const catalog=setupCatalog({openRun,startDraft});
 
@@ -171,7 +172,30 @@ export function setupOnboarding(session){
  function showRunTab(tab){
   for(const button of $('run-tabs').querySelectorAll('[data-run-tab]'))button.setAttribute('aria-pressed',String(button.dataset.runTab===tab));
   for(const pane of $('run-detail').querySelectorAll('[data-run-pane]'))pane.hidden=pane.dataset.runPane!==tab;
+  if(tab==='review')showReviewStudio();
+  else pauseReviewStudio();
  }
+ function pauseReviewStudio(){
+  $('run-review-frame').contentWindow?.postMessage({type:'narrivoy-review-pause'},location.origin);
+ }
+ function showReviewStudio(){
+  const visible=reviewReady&&!$('run-detail').querySelector('[data-run-pane="review"]').hidden;
+  const frame=$('run-review-frame');
+  $('review-unavailable').hidden=reviewReady;
+  frame.hidden=!visible;
+  if(visible){
+   const path='/admin/review-studio/?'+new URLSearchParams({run:selected,...(reviewBinding?{bundle:reviewBinding}:{})});
+   if(frame.getAttribute('src')!==path)frame.src=path;
+  }
+ }
+ window.addEventListener('message',event=>{
+  const frame=$('run-review-frame');
+  if(event.origin!==location.origin||event.source!==frame.contentWindow||!reviewReady||!selected)return;
+  if(event.data?.type==='narrivoy-review-height'&&Number.isFinite(event.data.height)){
+   frame.style.height=Math.min(12000,Math.max(520,event.data.height+2))+'px';
+  }
+  if(event.data?.type==='narrivoy-review-changed'&&listVisible('run-page'))void action(()=>updateRun(selected));
+ });
  $('run-tabs').onclick=event=>{
   const tab=event.target.closest('[data-run-tab]');
   if(tab)showRunTab(tab.dataset.runTab);
@@ -328,7 +352,7 @@ export function setupOnboarding(session){
    $('run-empty').textContent='This run is unavailable.';
    return;
   }
-  if(location.hash.split('/')[2]==='review')showRunTab('bundle');
+  if(location.hash.split('/')[2]==='review')showRunTab('review');
   else if(changed)showRunTab('progress');
   bindProgress($('run-page-view'),[bookForRun(run)]);
   if(!workerOnline||run?.recorded){
@@ -347,9 +371,15 @@ export function setupOnboarding(session){
  function showRecordedRun(run){
   if(!run)return;
   showRunProgress(bookForRun({...run,recorded:true}));
-  for(const id of ['resume-run','recheck-bundle','stop-run','export-run','publish-run','download-approval','approval-shortcut','run-stages','log-details'])$(id).hidden=true;
+  for(const id of ['resume-run','recheck-bundle','stop-run','export-run','publish-run','review-before-staging',
+   'download-approval','approval-shortcut','run-stages','log-details'])$(id).hidden=true;
   $('approval-empty').hidden=false;
   $('approval-empty').textContent='Reconnect the processing worker to review approvals.';
+  reviewReady=false;
+  reviewBinding=undefined;
+  $('run-review-tab').hidden=true;
+  pauseReviewStudio();showReviewStudio();
+  $('review-unavailable').textContent='Reconnect the processing worker to open Review Studio.';
   renderBundle(null,run.id);
   $('bundle-empty').textContent='Reconnect the processing worker to access the review bundle.';
  }
@@ -365,6 +395,12 @@ export function setupOnboarding(session){
   $('run-detail').hidden=true;
   $('resume-run').hidden=$('recheck-bundle').hidden=$('stop-run').hidden=$('approval-shortcut').hidden=true;
   $('run-stages').open=false;
+  reviewReady=false;
+  reviewBinding=undefined;
+  $('run-review-tab').hidden=true;
+  $('run-review-frame').removeAttribute('src');
+  $('run-review-frame').removeAttribute('style');
+  showReviewStudio();
   setText('run-title','Run details');setText('run-meta','');
   $('run-empty').hidden=false;
   $('run-progress').replaceChildren();
@@ -554,7 +590,14 @@ export function setupOnboarding(session){
   $('stop-run').hidden=!run.running;
   if(focused?.hidden&&['resume-run','recheck-bundle','stop-run','approval-shortcut'].includes(focused.id))$('run-state').focus({preventScroll:true});
   $('export-run').hidden=!run.complete;
-  $('publish-run').hidden=!run.complete;
+  $('publish-run').hidden=!run.complete||!!(run.milestones?.humanReview&&run.milestones.humanReview.state!=='done');
+  $('review-before-staging').hidden=!run.complete||!$('publish-run').hidden;
+  reviewReady=run.complete;
+  reviewBinding=run.reviewBinding;
+  $('run-review-tab').hidden=!reviewReady;
+  $('review-unavailable').textContent='Review Studio opens when the bundle has been verified.';
+  if(!reviewReady)pauseReviewStudio();
+  showReviewStudio();
   $('run-stages').hidden=!run.stages.length;
   $('approval-empty').textContent='No take is awaiting approval.';
   $('bundle-empty').textContent='The bundle will appear after manuscript, audio, and timing checks finish.';
@@ -648,6 +691,7 @@ export function setupOnboarding(session){
   pauseRun(){
    clearTimeout(polling);clearTimeout(listTimer);++requestNumber;++listRequest;
    for(const media of $('run-detail').querySelectorAll('audio'))media.pause();
+   pauseReviewStudio();
   },
   setCodexStatus(status){
    ready=status==='signed-in';

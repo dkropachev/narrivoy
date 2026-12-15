@@ -1,9 +1,18 @@
 import {icon,escape} from './ui.js';
 
-export const stages={sourced:'Sourced',queued:'Queued',running:'Processing','awaiting-approval':'Awaiting approval',blocked:'Blocked',review:'Ready for review',published:'Published'};
-export const phaseView=book=>Object.hasOwn(stages,book.stage)?book.stage:'sourced';
+export const stages={sourced:'Sourced',queued:'Queued',running:'Processing','awaiting-approval':'Awaiting approval',blocked:'Blocked',
+ review:'Ready for review',reviewing:'In review','review-changes':'Review issues','review-complete':'Review complete',published:'Published'};
+export const phaseView=book=>{
+ if(book.stage==='review'){
+  const state=book.milestones?.humanReview?.state;
+  if(state==='done')return 'review-complete';
+  if(state==='blocked')return 'review-changes';
+  if(state==='running')return 'reviewing';
+ }
+ return Object.hasOwn(stages,book.stage)?book.stage:'sourced';
+};
 export const isProcessing=book=>phaseView(book)==='running'&&!book.recorded;
-export const needsAttention=book=>['blocked','awaiting-approval'].includes(phaseView(book));
+export const needsAttention=book=>['blocked','awaiting-approval','review-changes'].includes(phaseView(book));
 export const badge=(stage,recorded=false)=>`<span class="stage ${stage}${stage==='running'&&!recorded?' live-stage':''}">${recorded&&stage==='running'?'Was processing':stages[stage]}</span>`;
 
 const milestoneNames=[
@@ -16,7 +25,7 @@ const milestoneNames=[
  ['effects','Sound effects'],
  ['music','Background music'],
  ['mix','Audio timing and mix'],
- ['bundle','Review bundle'],
+ ['bundle','Bundle verification'],
 ];
 const milestoneText={done:'Done',running:'In progress',blocked:'Blocked',approval:'Needs approval',waiting:'Waiting',queued:'Queued',skipped:'Not needed',unknown:'Unrecorded'};
 function blockedPlan(book){
@@ -24,11 +33,21 @@ function blockedPlan(book){
  return book.stage==='blocked'&&plan?.state==='blocked'?plan:undefined;
 }
 function stageItems(book){
- return milestoneNames.map(([id,name])=>{
+ const names=book.milestones?.humanReview?[...milestoneNames,['humanReview','Human review']]:milestoneNames;
+ return names.map(([id,name])=>{
   const item=book.milestones?.[id];
   const state=Object.hasOwn(milestoneText,item?.state)?item.state:book.runId?'unknown':'waiting';
-  return {id,name,state,label:state==='running'&&book.recorded?'Was in progress':milestoneText[state],detail:item?.findings?.[0]??item?.detail??''};
+  return {id,name,state,label:state==='running'&&book.recorded?'Was in progress':milestoneText[state],
+   detail:item?.findings?.[0]??item?.detail??'',languages:item?.languages};
  });
+}
+
+const languageNames=new Intl.DisplayNames(['en'],{type:'language',fallback:'code'});
+function reviewSubstages(languages){
+ if(!languages?.length)return '';
+ return `<ul class="review-substages">${languages.map(({language,state,narrations})=>`
+  <li><strong>${escape(languageNames.of(language))}</strong> · ${escape(milestoneText[state])}
+   <ul>${narrations.map(({persona,state:status})=>`<li>Narration · ${escape(persona)} · ${escape(milestoneText[status])}</li>`).join('')}</ul></li>`).join('')}</ul>`;
 }
 
 function planBlocker(plan){
@@ -90,7 +109,8 @@ export function pipelineDetails(book,detailed=false){
   <li data-state="${item.state}"${isProcessing(book)&&item.state==='running'?' class="live-checkpoint"':''}>
    <span class="milestone-dot ${item.state}" aria-hidden="true">${item.state==='done'?icon('check'):''}</span>
    <div class="milestone-description"><strong>${item.name}</strong>
-    ${item.detail&&!(blocker&&item.id==='plan')&&(detailed||['running','blocked','approval'].includes(item.state))?`<p>${escape(item.detail)}</p>`:''}</div>
+    ${item.detail&&!(blocker&&item.id==='plan')&&(detailed||['running','blocked','approval'].includes(item.state))?`<p>${escape(item.detail)}</p>`:''}
+    ${detailed&&item.id==='humanReview'?reviewSubstages(item.languages):''}</div>
    <span class="milestone-state ${item.state}">${item.label}</span>
   </li>`).join('')}</ul>`;
 }

@@ -15,10 +15,10 @@ use crate::{
 };
 
 const CSP: &str = concat!(
-    "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; ",
+    "default-src 'none'; base-uri 'none'; form-action 'none'; ",
     "script-src 'self' https://accounts.google.com/gsi/client; ",
     "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; ",
-    "connect-src 'self' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; ",
+    "connect-src 'self' https://accounts.google.com/gsi/; frame-src 'self' https://accounts.google.com/gsi/; ",
     "img-src 'self' data: blob:; font-src 'self'; media-src blob:; manifest-src 'self'",
 );
 
@@ -26,6 +26,8 @@ pub fn routes() -> Router<App> {
     Router::new()
         .route("/admin", get(|| async { Redirect::to("/admin/") }))
         .route("/admin/", get(index))
+        .route("/admin/review-studio/", get(review_index))
+        .route("/admin/review-studio/{asset}", get(review_asset))
         .route("/admin/auth/config", get(config))
         .route("/admin/api/onboarding/submissions", get(submissions))
         .route(
@@ -83,11 +85,19 @@ async fn submissions(State(app): State<App>, _: Administrator) -> Result<Respons
 }
 
 fn page(content_type: &'static str, body: &'static [u8]) -> Response {
+    admin_page(content_type, body, false)
+}
+
+fn admin_page(content_type: &'static str, body: &'static [u8], embedded: bool) -> Response {
+    let ancestors = if embedded { "'self'" } else { "'none'" };
     (
         [
             (header::CONTENT_TYPE, content_type),
             (header::CACHE_CONTROL, "no-store"),
-            (header::CONTENT_SECURITY_POLICY, CSP),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                &*format!("{CSP}; frame-ancestors {ancestors}"),
+            ),
             (header::REFERRER_POLICY, "strict-origin-when-cross-origin"),
             (
                 HeaderName::from_static("cross-origin-opener-policy"),
@@ -97,6 +107,32 @@ fn page(content_type: &'static str, body: &'static [u8]) -> Response {
         body,
     )
         .into_response()
+}
+
+async fn review_index() -> Response {
+    admin_page(
+        "text/html; charset=utf-8",
+        include_bytes!("../../generation/onboarding/index.html"),
+        true,
+    )
+}
+
+async fn review_asset(Path(name): Path<String>) -> Result<Response> {
+    Ok(match name.as_str() {
+        "app.js" => page(
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../generation/onboarding/app.js"),
+        ),
+        "style.css" => page(
+            "text/css; charset=utf-8",
+            include_bytes!("../../generation/onboarding/style.css"),
+        ),
+        "icon.png" => page(
+            "image/png",
+            include_bytes!("../../generation/onboarding/icon.png"),
+        ),
+        _ => return Err(Error::http(404, "Page not found")),
+    })
 }
 
 async fn asset(Path(name): Path<String>) -> Result<Response> {

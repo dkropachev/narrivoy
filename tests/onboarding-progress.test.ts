@@ -4,6 +4,7 @@ import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {onboardingMilestones,runPhase,type Checkpoint} from '../generation/onboarding-progress.js';
+import {humanReviewMilestone,reviewBundleBinding} from '../generation/onboarding-review.js';
 
 test('onboarding verifies all expected work and reports parallel checkpoints independently',async t=>{
  const root=await mkdtemp(join(tmpdir(),'narrivoy-progress-'));
@@ -57,4 +58,32 @@ test('blocked production plans retain actionable findings from current and older
 
  state[approval]={status:'failed',error:'Animated shot end phrase occurs multiple times.'};
  assert.deepEqual(await plan(),{state:'blocked',detail:'Animated shot end phrase occurs multiple times.'});
+});
+
+test('human review tracks each language and narrator on the verified bundle only',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'narrivoy-human-review-'));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ const takes=[
+  {language:'en',persona:'cedar'},
+  {language:'es',persona:'darya'},
+  {language:'es',persona:'sasha'},
+ ];
+ const stage={bundle:{status:'complete',output:{path:'bundle/index.json',sha256:'a'.repeat(64)},
+  artifacts:[{path:'bundle/narration.wav',sha256:'b'.repeat(64)}]}};
+ const binding=reviewBundleBinding(stage);
+ const now='2026-12-14T00:00:00.000Z';
+ const open={started:now,issues:[]};
+ const accepted={...open,accepted:now};
+ const save=(entries:object)=>writeFile(join(dir,`studio-review-${binding}.json`),JSON.stringify(entries));
+ await save({'en/cedar':accepted,'es/darya':accepted,'es/sasha':open});
+ const partial=await humanReviewMilestone(dir,takes,stage);
+ assert.equal(partial.state,'running');
+ assert.deepEqual(partial.languages,[
+  {language:'en',state:'done',narrations:[{persona:'cedar',state:'done'}]},
+  {language:'es',state:'running',narrations:[{persona:'darya',state:'done'},{persona:'sasha',state:'running'}]},
+ ]);
+ await save({'en/cedar':accepted,'es/darya':accepted,'es/sasha':accepted});
+ assert.equal((await humanReviewMilestone(dir,takes,stage)).state,'done');
+ stage.bundle.artifacts[0].sha256='c'.repeat(64);
+ assert.equal((await humanReviewMilestone(dir,takes,stage)).state,'waiting');
 });

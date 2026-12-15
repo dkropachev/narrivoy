@@ -205,6 +205,7 @@ pub async fn forward(
             | "text/plain"
             | "image/png"
             | "audio/wav"
+            | "audio/mpeg"
             | "application/zip"
             | "application/octet-stream"
     ) {

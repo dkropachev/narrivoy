@@ -196,7 +196,7 @@ textarea{font:inherit;width:100%;border:1px solid #cbdad7;border-radius:7px;padd
 .milestone-heading p{margin-top:3px}
 .milestone-heading .stage-close{min-height:34px;min-width:35px;padding:6px}
 .milestone-list{list-style:none;margin:0;padding:0}
-.milestone-list li{display:grid;grid-template-columns:15px minmax(0,1fr) auto;gap:8px;align-items:start;border-top:1px solid #e4eeeb;padding:7px 0}
+.milestone-list>li{display:grid;grid-template-columns:15px minmax(0,1fr) auto;gap:8px;align-items:start;border-top:1px solid #e4eeeb;padding:7px 0}
 .milestone-description strong{font-size:13px;font-weight:640}
 .milestone-description p{font-size:12px;line-height:1.3;color:var(--muted);margin-top:2px}
 .milestone-dot{width:13px;height:13px;margin-top:4px;border:1px solid #a9bfbb;border-radius:50%;display:grid;place-items:center}
@@ -209,10 +209,10 @@ textarea{font:inherit;width:100%;border:1px solid #cbdad7;border-radius:7px;padd
 .milestone-state.running{color:#275b88}
 .milestone-state.blocked,.milestone-state.approval{color:#7e420b}
 .run-stage-list>.milestone-track{height:6px;margin:10px 0 13px;gap:4px}
-.milestone-full li{padding:10px 0}
+.milestone-full>li{padding:10px 0}
 .milestone-full .milestone-state{font-size:12px}
 .milestone-full .live-checkpoint{background:#f4f8fc}
-[data-run-pane=progress] .milestone-full li{padding-inline:8px}
+[data-run-pane=progress] .milestone-full>li{padding-inline:8px}
 @media(min-width:1120px){[data-run-pane=progress] .milestone-full{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px}}
 @media(max-width:600px){#stage-popover:popover-open{inset:auto 12px 12px;top:auto!important;left:12px!important;width:auto;max-height:calc(100dvh - 24px)}.milestone-trigger{min-width:91px}}
 
@@ -257,9 +257,9 @@ button:disabled{cursor:default}
 #codex-sign-in{margin-top:16px;padding:14px 15px;border:1px solid var(--line);border-radius:8px;background:var(--white)}
 #codex-sign-in p+button{margin-top:8px}
 #codex-code{font-variant-numeric:tabular-nums}
-.stage.running,.stage.queued,.stage.review{background:#e8effa;color:#2d5283}
-.stage.blocked,.stage.awaiting-approval{background:#faebd8;color:#79410a}
-.stage.published{background:#e3f1ea;color:#205943}
+.stage.running,.stage.queued,.stage.review,.stage.reviewing{background:#e8effa;color:#2d5283}
+.stage.blocked,.stage.awaiting-approval,.stage.review-changes{background:#faebd8;color:#79410a}
+.stage.published,.stage.review-complete{background:#e3f1ea;color:#205943}
 .milestone-track .skipped{background:#88a6a0}
 .milestone-track .unknown{background:#edf2f1}
 .studio-columns{grid-template-columns:minmax(212px,238px) minmax(0,1fr)}
