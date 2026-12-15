@@ -83,6 +83,7 @@ type editorialCall struct {
 	findings                         []string
 	stillPrompt                      string
 	imageReviewPrompt                string
+	imageBrief                       string
 	imageReferences                  int
 }
 
@@ -105,6 +106,7 @@ func (f *fixture) Run(ctx context.Context, request sdk.Request, _ func(sdk.Event
 		DraftRules  []string         `json:"draftBookRules"`
 		Findings    []string         `json:"reviewFindings"`
 		StillPrompt string           `json:"stillPrompt"`
+		Brief       string           `json:"brief"`
 	}
 	if err := json.Unmarshal([]byte(arguments), &in); err != nil {
 		return sdk.Response{}, err
@@ -200,6 +202,7 @@ func (f *fixture) Run(ctx context.Context, request sdk.Request, _ func(sdk.Event
 	case strings.HasPrefix(prompt, "Inspect the first"):
 		call.role = "image-reviewer"
 		call.imageReviewPrompt = prompt
+		call.imageBrief = in.Brief
 		if len(request.Content) < 2 || request.Content[1].Image == nil {
 			return sdk.Response{}, fmt.Errorf("illustration reviewer did not receive the actual image")
 		}

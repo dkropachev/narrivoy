@@ -58,10 +58,11 @@ func makeMotionArtwork(ctx context.Context, s *runState, e engine, p providers, 
 func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, story string, section int, shot, layer, prompt string, reference artifact, cutout bool) (string, error) {
 	path := layerPath(story, section, shot, layer)
 	key := fmt.Sprintf("%s/media/section-%04d/motion/%s/%s", story, section+1, shot, layer)
-	reviewPrompt := "Inspect the first image as a background plate for a layered shot. The second image is the approved reference still. Check that the marked subject was removed, the missing area was cleanly filled, and the framing and static details align. Reject visible artifacts and material continuity or alignment problems. Give specific corrections."
+	reviewPrompt := "Inspect the first image as a background plate for a layered shot. The second image is the approved reference still. The written brief identifies what to remove. Check that the subject was removed, the missing area was cleanly filled, and the framing and static details align at reader size. Reject visible artifacts, doubled subjects, or displaced objects that disrupt the composite."
 	if cutout {
-		reviewPrompt = "Inspect the first image as a moving sprite after chroma keying and cropping, shown over a light paper-colored matte. The second image is the approved reference still. Judge the isolated subject as artwork that will be positioned and moved separately. Check its silhouette, opening pose, art style and perspective against the brief and reference. Reject visible key spill, unwanted scenery and material defects in the supplied sprite. Timing, movement and layer placement are verified separately. Give specific corrections for the supplied image."
+		reviewPrompt = "Inspect the first image as a cutout for a moving layer, over a paper-colored matte after chroma keying. The second image is the approved reference still. Reject visible key spill, unwanted scenery, clipped silhouettes, broken anatomy, the wrong subject, or a pose or perspective that makes the intended action unreadable. Judge defects by how the sprite will look as part of the full illustration. Timing, movement and layer placement are verified separately."
 	}
+	reviewPrompt += " The finished shot has a separate human review. Approve coherent artwork with no blocking defect. Ordinary differences in hue, line weight, texture, and small pose details are acceptable if the subject, action and visual continuity are clear. Report only visible blocking defects that require a correction."
 	err := e.worker(ctx, func() error {
 		_, err := checkpoint(ctx, s, key, []any{prompt, reference, reviewPrompt, s.data.Config.ImageModel, s.data.CodexTransport}, func() (stepResult[string], error) {
 			var out stepResult[string]
@@ -92,10 +93,6 @@ func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, st
 					return out, err
 				}
 				generated := artifact{imageRequestPath(s, candidate, brief, refs), digest(data)}
-				criteria := reviewPrompt
-				if !cutout {
-					criteria += " The written brief identifies the edits. No separate mark or mask is supplied. Review the requested changes and visible continuity. Do not require a mark on the reference."
-				}
 				var keyingError error
 				reviewData := data
 				if cutout {
@@ -120,13 +117,13 @@ func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, st
 						reviewData = proof.Bytes()
 					}
 				}
-				review, err := checkpoint(ctx, s, candidate+"/review", []any{brief, criteria, digest(data)}, func() (stepResult[verdict], error) {
+				review, err := checkpoint(ctx, s, candidate+"/review", []any{prompt, reviewPrompt, reference, digest(data)}, func() (stepResult[verdict], error) {
 					fresh++
 					if keyingError != nil {
 						finding := verdict{Findings: []string{keyingError.Error()}}
 						return stepResult[verdict]{Value: finding, Findings: finding.Findings}, nil
 					}
-					return reviewImage(ctx, s, e, criteria, map[string]string{"brief": brief}, reviewData, []artifact{reference}, id)
+					return reviewImage(ctx, s, e, reviewPrompt, map[string]string{"brief": prompt}, reviewData, []artifact{reference}, id)
 				})
 				if err != nil {
 					return out, err
