@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -60,6 +61,42 @@ func TestChromaCutoutKeepsMarginAndCleansOnlyEdgeSpill(t *testing.T) {
 	}
 }
 
+func TestChromaCutoutCleansWideFringeAndPreservesNativeAlpha(t *testing.T) {
+	bounds := image.Rect(0, 0, 1024, 1024)
+	subject := image.Rect(96, 96, 512, 512)
+	purple := color.NRGBA{R: 120, G: 60, B: 110, A: 255}
+	salmon := color.NRGBA{R: 253, G: 165, B: 162, A: 255}
+	key := color.NRGBA{R: 255, B: 255, A: 255}
+	for _, background := range []color.NRGBA{key, {}} {
+		input := image.NewNRGBA(bounds)
+		draw.Draw(input, bounds, image.NewUniform(background), image.Point{}, draw.Src)
+		draw.Draw(input, subject, image.NewUniform(purple), image.Point{}, draw.Src)
+		input.SetNRGBA(subject.Min.X+3, 301, salmon)
+		var encoded bytes.Buffer
+		if err := png.Encode(&encoded, input); err != nil {
+			t.Fatal(err)
+		}
+		cutout, err := chromaCutout(encoded.Bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		fringe := cutout.At(subject.Min.X+3, 300).(color.NRGBA)
+		if background == key && (fringe.B > fringe.G || fringe.A == 0) {
+			t.Fatalf("wide keyed fringe remained: %+v", fringe)
+		}
+		warmEdge := cutout.At(subject.Min.X+3, 301).(color.NRGBA)
+		if background == key && (warmEdge.B >= salmon.B || warmEdge.A != salmon.A) {
+			t.Fatalf("blended key spill remained: %+v", warmEdge)
+		}
+		if background != key && (fringe != purple || warmEdge != salmon) {
+			t.Fatalf("native alpha edges changed: %+v, %+v", fringe, warmEdge)
+		}
+		if pixel := cutout.At(subject.Min.X+4, 300); pixel != purple {
+			t.Fatalf("interior color changed: %v", pixel)
+		}
+	}
+}
+
 func TestMotionArtworkReviewsComponentsAndResumesInterruptedSubscriptionImage(t *testing.T) {
 	f, _, editor, media := setupFixture(t, "The cat steps forward.")
 	work := f.state
@@ -89,17 +126,17 @@ func TestMotionArtworkReviewsComponentsAndResumesInterruptedSubscriptionImage(t 
 		return out, nil
 	}
 	ctx := context.Background()
-	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", brief, ref, false); err != nil {
+	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", brief, ref, 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "cat", "The isolated cat", ref, true); err != nil {
+	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "cat", "The isolated cat", ref, 96); err != nil {
 		t.Fatal(err)
 	}
 	if len(reviewPrompts) != 2 || !strings.Contains(reviewPrompts[0], "doubled subjects") ||
 		!strings.Contains(reviewPrompts[1], "visible key spill") {
 		t.Fatalf("component review prompts: %v", reviewPrompts)
 	}
-	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", brief, ref, false); err != nil || f.images != 2 {
+	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", brief, ref, 0); err != nil || f.images != 2 {
 		t.Fatalf("resumed approved imagery: %v, image requests %d", err, f.images)
 	}
 }
@@ -202,10 +239,10 @@ func TestMotionRetryEditsLastRejectedCandidate(t *testing.T) {
 	}
 	ctx := context.Background()
 	var rejected *motionArtworkRejected
-	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", prompt, ref, false); !errors.As(err, &rejected) {
+	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", prompt, ref, 0); !errors.As(err, &rejected) {
 		t.Fatalf("expected actionable review rejection, got %v", err)
 	}
-	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", prompt, ref, false); err != nil {
+	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", prompt, ref, 0); err != nil {
 		t.Fatal(err)
 	}
 	if len(provider.prompts) != 3 || reviews != 3 || !strings.Contains(provider.prompts[2], "Repair the gap 2.") {

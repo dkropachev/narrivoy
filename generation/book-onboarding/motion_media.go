@@ -37,7 +37,7 @@ func makeMotionArtwork(ctx context.Context, s *runState, e engine, p providers, 
 		}
 		if !shot.UseStillAsBackground {
 			plate := "Make one full-frame background plate using the attached approved still as a reference. Match its aspect ratio, framing, colors, style and continuity. Remove only the moving subjects specified here and fill in what was behind them. " + shot.Background
-			path, err := makeMotionImage(ctx, s, e, p, story.ID, section, shot.ID, "background", plate, reference, false)
+			path, err := makeMotionImage(ctx, s, e, p, story.ID, section, shot.ID, "background", plate, reference, 0)
 			if err != nil {
 				return nil, err
 			}
@@ -45,7 +45,11 @@ func makeMotionArtwork(ctx context.Context, s *runState, e engine, p providers, 
 		}
 		for _, layer := range shot.Layers {
 			prompt := "Use the attached still as a visual reference. Render one isolated sprite, tight around the entire subject, preserving the exact art style and perspective. Use solid pure magenta (#ff00ff) everywhere around the subject. No horizon, shadow or other objects. " + layer.Brief
-			path, err := makeMotionImage(ctx, s, e, p, story.ID, section, shot.ID, layer.ID, prompt, reference, true)
+			// Match the layer's display size within a representative reader frame.
+			// Keep a minimum proof size for reviewing small silhouettes.
+			const reviewFrame = 768
+			proofSize := max(96, min(1024, int(reviewFrame*max(layer.Width, layer.Height)*max(layer.From.Scale, layer.To.Scale))))
+			path, err := makeMotionImage(ctx, s, e, p, story.ID, section, shot.ID, layer.ID, prompt, reference, proofSize)
 			if err != nil {
 				return nil, err
 			}
@@ -55,16 +59,18 @@ func makeMotionArtwork(ctx context.Context, s *runState, e engine, p providers, 
 	return paths, nil
 }
 
-func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, story string, section int, shot, layer, prompt string, reference artifact, cutout bool) (string, error) {
+func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, story string, section int, shot, layer, prompt string, reference artifact, spriteProofSize int) (string, error) {
 	path := layerPath(story, section, shot, layer)
 	key := fmt.Sprintf("%s/media/section-%04d/motion/%s/%s", story, section+1, shot, layer)
 	reviewPrompt := "Inspect the first image as a background plate for a layered shot. The second image is the approved reference still. The written brief identifies what to remove. Check that the subject was removed, the missing area was cleanly filled, and the framing and static details align at reader size. Reject visible artifacts, doubled subjects, or displaced objects that disrupt the composite."
-	if cutout {
-		reviewPrompt = "Inspect the first image as a cutout for a moving layer, over a paper-colored matte after chroma keying. The second image is the approved reference still. Reject visible key spill, unwanted scenery, clipped silhouettes, broken anatomy, the wrong subject, or a pose or perspective that makes the intended action unreadable. Judge defects by how the sprite will look as part of the full illustration. Timing, movement and layer placement are verified separately."
+	reviewSize := 1024
+	if spriteProofSize > 0 {
+		reviewSize = spriteProofSize
+		reviewPrompt = "Inspect the first image as a cutout for a moving layer, over a paper-colored matte after chroma keying. The proof shows the approximate size of the cutout in the finished illustration. The second image is the approved reference still. Reject visible key spill, unwanted scenery, clipped silhouettes, broken anatomy, the wrong subject, or a pose or perspective that makes the intended action unreadable. A faint one-pixel fringe from antialiasing is acceptable at reader size. Timing, movement and layer placement are verified separately."
 	}
 	reviewPrompt += " The finished shot has a separate human review. Approve coherent artwork with no blocking defect. Ordinary differences in hue, line weight, texture, and small pose details are acceptable if the subject, action and visual continuity are clear. Report only visible blocking defects that require a correction."
 	err := e.worker(ctx, func() error {
-		_, err := checkpoint(ctx, s, key, []any{prompt, reference, reviewPrompt, s.data.Config.ImageModel, s.data.CodexTransport}, func() (stepResult[string], error) {
+		_, err := checkpoint(ctx, s, key, []any{prompt, reference, reviewPrompt, reviewSize, s.data.Config.ImageModel, s.data.CodexTransport}, func() (stepResult[string], error) {
 			var out stepResult[string]
 			var previous *artifact
 			fresh := 0
@@ -95,7 +101,7 @@ func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, st
 				generated := artifact{imageRequestPath(s, candidate, brief, refs), digest(data)}
 				var keyingError error
 				reviewData := data
-				if cutout {
+				if spriteProofSize > 0 {
 					img, err := chromaCutout(data)
 					keyingError = err
 					if err == nil {
@@ -117,13 +123,13 @@ func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, st
 						reviewData = proof.Bytes()
 					}
 				}
-				review, err := checkpoint(ctx, s, candidate+"/review", []any{prompt, reviewPrompt, reference, digest(data)}, func() (stepResult[verdict], error) {
+				review, err := checkpoint(ctx, s, candidate+"/review", []any{prompt, reviewPrompt, reviewSize, reference, digest(data)}, func() (stepResult[verdict], error) {
 					fresh++
 					if keyingError != nil {
 						finding := verdict{Findings: []string{keyingError.Error()}}
 						return stepResult[verdict]{Value: finding, Findings: finding.Findings}, nil
 					}
-					return reviewImage(ctx, s, e, reviewPrompt, map[string]string{"brief": prompt}, reviewData, []artifact{reference}, id)
+					return reviewImage(ctx, s, e, reviewPrompt, map[string]string{"brief": prompt}, reviewData, []artifact{reference}, id, reviewSize)
 				})
 				if err != nil {
 					return out, err
@@ -159,11 +165,15 @@ func chromaCutout(data []byte) (image.Image, error) {
 	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
 		for x := bounds.Min.X; x < bounds.Max.X; x++ {
 			c := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
-			if c.A < 16 || (c.R > 130 && c.B > 130 && int(c.G)+65 < min(int(c.R), int(c.B))) {
+			if c.A < 16 {
 				clear++
 				continue
 			}
-			matte.SetAlpha(x, y, color.Alpha{A: 255})
+			if c.R > 130 && c.B > 130 && int(c.G)+65 < min(int(c.R), int(c.B)) {
+				matte.SetAlpha(x, y, color.Alpha{A: 255})
+				clear++
+				continue
+			}
 			out.SetNRGBA(x, y, c)
 			foreground = foreground.Union(image.Rect(x, y, x+1, y+1))
 		}
@@ -171,20 +181,24 @@ func chromaCutout(data []byte) (image.Image, error) {
 	if foreground.Empty() || clear < bounds.Dx()*bounds.Dy()/20 {
 		return nil, fmt.Errorf("sprite needs a visible subject surrounded by removable magenta or transparency")
 	}
-	// Remove spill only along the keyed silhouette. The same colors can
-	// legitimately occur inside the subject. Keep transparent clearance for
-	// interpolation at the edge of the cropped sprite.
+	// Antialiased source images can carry the key several pixels into the
+	// fur or ink. Scale the cleanup with source resolution and keep it near
+	// the magenta matte so interior colors and native alpha edges survive.
+	radius := max(1, min(4, min(bounds.Dx(), bounds.Dy())/256))
 	for y := foreground.Min.Y; y < foreground.Max.Y; y++ {
 		for x := foreground.Min.X; x < foreground.Max.X; x++ {
 			c := out.NRGBAAt(x, y)
 			spill := min(int(c.R), int(c.B)) - int(c.G)
-			if c.A == 0 || spill <= 8 {
+			// Magenta mixed into warm fur or ink can look salmon even
+			// when its blue channel is slightly below green.
+			warmFringe := int(c.R)-int(c.G) > 35 && int(c.B)+16 > int(c.G)
+			if c.A == 0 || (spill <= 8 && !warmFringe) {
 				continue
 			}
 			touchesMatte := false
-			for dy := -1; dy <= 1 && !touchesMatte; dy++ {
-				for dx := -1; dx <= 1; dx++ {
-					if matte.AlphaAt(x+dx, y+dy).A == 0 {
+			for dy := -radius; dy <= radius && !touchesMatte; dy++ {
+				for dx := -radius; dx <= radius; dx++ {
+					if matte.AlphaAt(x+dx, y+dy).A != 0 {
 						touchesMatte = true
 						break
 					}
@@ -193,9 +207,15 @@ func chromaCutout(data []byte) (image.Image, error) {
 			if !touchesMatte {
 				continue
 			}
-			c.R -= uint8(spill)
-			c.B -= uint8(spill)
-			c.A = uint8(int(c.A) * (255 - min(192, 2*spill)) / 255)
+			if spill > 8 {
+				c.R -= uint8(spill)
+				c.B -= uint8(spill)
+				c.A = uint8(int(c.A) * (255 - min(192, 2*spill)) / 255)
+			}
+			if warmFringe {
+				blueLimit := max(0, int(c.G)-min(36, (int(c.R)-int(c.G))/2))
+				c.B = uint8(min(int(c.B), blueLimit))
+			}
 			out.SetNRGBA(x, y, c)
 		}
 	}

@@ -289,15 +289,15 @@ func reviewIllustration(ctx context.Context, s *runState, e engine, input any, d
 	if s.data.Config.AnimatedScenes {
 		prompt = "Inspect the first attached image as a single finished static illustration. Check that stillPrompt chose a coherent moment supported by the approved production brief and that the image depicts it with the required details and continuity. Compare to any later attachments, which are the approved references. Reject contact sheets, mismatched characters, incorrect props, missing details required in this moment, and visible artifacts. Give specific corrections. Alternate poses, motion and editable layers belong to the animation brief and do not appear in a static reference."
 	}
-	return reviewImage(ctx, s, e, prompt, input, data, refs, id)
+	return reviewImage(ctx, s, e, prompt, input, data, refs, id, 1024)
 }
 
-func reviewImage(ctx context.Context, s *runState, e engine, prompt string, input any, data []byte, refs []artifact, id string) (stepResult[verdict], error) {
+func reviewImage(ctx context.Context, s *runState, e engine, prompt string, input any, data []byte, refs []artifact, id string, bound int) (stepResult[verdict], error) {
 	var out stepResult[verdict]
 	if id != "" {
 		out.ProviderIDs = []string{id}
 	}
-	generated, err := imageForReview(data, 1024)
+	generated, err := imageForReview(data, bound)
 	if err != nil {
 		return out, err
 	}
