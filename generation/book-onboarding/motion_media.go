@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"io"
 	"path/filepath"
@@ -46,7 +47,7 @@ func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, st
 	key := fmt.Sprintf("%s/media/section-%04d/motion/%s/%s", story, section+1, shot, layer)
 	reviewPrompt := "Inspect the first image as a background plate for a layered shot. The second image is the approved reference still. Check that the marked subject was removed, the missing area was cleanly filled, and the framing and static details align. Reject visible artifacts and material continuity or alignment problems. Give specific corrections."
 	if cutout {
-		reviewPrompt = "Inspect the first image as a moving sprite after chroma keying and cropping. The second image is the approved reference still. Judge the isolated subject as artwork that will be positioned and moved separately. Check its silhouette, opening pose, art style and perspective against the brief and reference. Reject visible matte contamination, unwanted scenery and material defects in the supplied sprite. Timing, movement and layer placement are verified separately. Give specific corrections for the supplied image."
+		reviewPrompt = "Inspect the first image as a moving sprite after chroma keying and cropping, shown over a light paper-colored matte. The second image is the approved reference still. Judge the isolated subject as artwork that will be positioned and moved separately. Check its silhouette, opening pose, art style and perspective against the brief and reference. Reject visible key spill, unwanted scenery and material defects in the supplied sprite. Timing, movement and layer placement are verified separately. Give specific corrections for the supplied image."
 	}
 	err := e.worker(ctx, func() error {
 		_, err := checkpoint(ctx, s, key, []any{prompt, reference, reviewPrompt, s.data.Config.ImageModel, s.data.CodexTransport}, func() (stepResult[string], error) {
@@ -63,6 +64,7 @@ func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, st
 					return out, err
 				}
 				var keyingError error
+				reviewData := data
 				if cutout {
 					img, err := chromaCutout(data)
 					keyingError = err
@@ -72,6 +74,17 @@ func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, st
 							return out, err
 						}
 						data = keyed.Bytes()
+						// Image review may resize to JPEG. Composite explicitly
+						// so semi-transparent ink is examined against paper.
+						preview := image.NewRGBA(img.Bounds())
+						paper := image.NewUniform(color.RGBA{R: 248, G: 239, B: 218, A: 255})
+						draw.Draw(preview, preview.Bounds(), paper, image.Point{}, draw.Src)
+						draw.Draw(preview, preview.Bounds(), img, img.Bounds().Min, draw.Over)
+						var proof bytes.Buffer
+						if err := png.Encode(&proof, preview); err != nil {
+							return out, err
+						}
+						reviewData = proof.Bytes()
 					}
 				}
 				review, err := checkpoint(ctx, s, candidate+"/review", []any{brief, reviewPrompt, digest(data)}, func() (stepResult[verdict], error) {
@@ -80,7 +93,7 @@ func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, st
 						finding := verdict{Findings: []string{keyingError.Error()}}
 						return stepResult[verdict]{Value: finding, Findings: finding.Findings}, nil
 					}
-					return reviewImage(ctx, s, e, reviewPrompt, map[string]string{"brief": brief}, data, []artifact{reference}, id)
+					return reviewImage(ctx, s, e, reviewPrompt, map[string]string{"brief": brief}, reviewData, []artifact{reference}, id)
 				})
 				if err != nil {
 					return out, err
