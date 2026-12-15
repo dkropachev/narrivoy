@@ -144,7 +144,22 @@ test('studio sends a manuscript to the local workflow and publishes a package th
   assert.equal((await previewAsset('source.json')).statusCode,404);
   assert.equal((await app.inject('/admin/api/onboarding'+previewUrl+'-asset?'+new URLSearchParams({key,path:previewBook.cover}))).statusCode,401);
   const reviewUrl=`/${id}/review`;
+  const editorial=(await request('GET',reviewUrl)).json();
+  assert.equal(editorial.phase,'editorial');
+  const editorialChange=(change:object)=>request('POST',reviewUrl,{take:editorial.take,binding:editorial.binding,change});
+  const editorialClip=editorial.review.versions[0].clips[0];
+  assert.equal(editorialClip.text,script);
+  assert.equal(editorialClip.narration,undefined);
+  const illustrationIssue=await editorialChange({action:'issue',clipId:editorialClip.id,kind:'Illustration',image:artwork,
+   note:'Check the bell illustration.',atMs:null});
+  assert.equal(illustrationIssue.statusCode,200,illustrationIssue.body);
+  assert.equal((await editorialChange({action:'accept'})).statusCode,409);
+  assert.equal((await editorialChange({action:'dismiss',issueId:illustrationIssue.json().review.issues[0].id})).statusCode,200);
+  assert.equal((await editorialChange({action:'accept'})).statusCode,200);
+  assert.equal((await request('POST',`/${id}/publish`,details)).statusCode,409);
   const studio=(await request('GET',reviewUrl)).json();
+  assert.equal(studio.phase,'final');
+  assert.notEqual(studio.binding,editorial.binding);
   const passage=studio.review.versions[0].clips[0];
   assert.equal(passage.text,script);
   assert.equal(studio.take.language,'es');

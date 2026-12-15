@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -23,7 +24,7 @@ func TestMotionBundleRetainsVerifiedAudioAndUsesEachTakeClock(t *testing.T) {
 			{Language: "en", Narration: "en.wav", Sound: "en-sound.wav", Music: "en-music.wav", Timeline: "en.json"},
 			{Language: "es", Narration: "es.wav", Sound: "es-sound.wav", Music: "es-music.wav", Timeline: "es.json"},
 		}}
-	index := verifiedBundle{Source: "source.txt", SourceMap: "source-map.json", Stories: []storyBundle{story}}
+	index := verifiedBundle{Source: "source.txt", SourceMap: "source-map.json", Stories: []storyBundle{story}, DeferredAnimation: true}
 	run := &runState{root: root, data: manifest{Stages: map[string]stage{}}}
 	record := stage{Status: "complete"}
 	for _, path := range index.paths() {
@@ -37,6 +38,9 @@ func TestMotionBundleRetainsVerifiedAudioAndUsesEachTakeClock(t *testing.T) {
 	must(err)
 	record.Output = &receipt
 	must(run.update("bundle", record))
+	if err := animateBundle(context.Background(), root, run, receipt.SHA256, true); err == nil || !strings.Contains(err.Error(), "approve the text and illustrations") {
+		t.Fatalf("animation without studio approval: %v", err)
+	}
 
 	stageDir := filepath.Join(root, "work")
 	work := &runState{root: stageDir}
@@ -67,6 +71,11 @@ func TestMotionBundleRetainsVerifiedAudioAndUsesEachTakeClock(t *testing.T) {
 	revisions := filepath.Join(root, "bundle-revisions")
 	must(activateMotionBundle(context.Background(), run, work, index, fields, revisions, receipt.SHA256))
 	destination := filepath.Join(revisions, run.data.BundleRevision)
+	var active verifiedBundle
+	must(readJSON(filepath.Join(destination, "index.json"), &active))
+	if active.DeferredAnimation {
+		t.Fatal("activated bundle is still marked deferred")
+	}
 	prior, err := os.ReadFile(filepath.Join(revisions, "prior-"+receipt.SHA256+".json"))
 	must(err)
 	var before manifest

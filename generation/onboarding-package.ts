@@ -35,6 +35,7 @@ const production=z.object({sourceSections:z.array(z.object({
  source:z.object({location:z.string()}),passages:z.array(z.string().min(1)).min(1),
 })).min(1)});
 export const bundleIndex=z.object({source:z.string(),sourceManifest:z.string(),audioReview:z.string(),
+ deferredAnimation:z.boolean().optional(),
  incompleteStories:z.array(z.string()),stories:z.array(z.object({id:z.string(),title:z.string(),source:z.string(),metadata:z.string(),
   illustrations:z.array(z.string()).nullable(),motionAssets:z.array(z.string()).optional(),cueAssets:z.array(z.string()).nullable(),narrations:z.array(z.object({
    language:z.string(),persona:z.string(),narration:z.string(),sound:z.string(),music:z.string(),timeline:z.string(),

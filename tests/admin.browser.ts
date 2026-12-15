@@ -324,11 +324,12 @@ try {
  }
  let voiceComplete=false,workerOnline=true,runLoading=true,detailOnline=true,reviewComplete=false;
  let animationState='waiting';
+ let editorialApproved=false;
  const milestones=()=>({
   extract:{state:'done'},sections:{state:'done'},plan:{state:'done'},translation:{state:'done'},
   art:{state:'done'},voice:{state:voiceComplete?'done':'running'},effects:{state:'done'},music:{state:'running'},
   mix:{state:'waiting'},bundle:{state:'waiting'},
-  ...(reviewComplete?{animation:{state:animationState},humanReview:{state:'waiting',languages:[
+  ...(reviewComplete?{editorialReview:{state:editorialApproved?'done':'waiting'},animation:{state:animationState},humanReview:{state:'waiting',languages:[
    {language:'en',state:'waiting',narrations:[{persona:'cedar',state:'waiting'}]},
    {language:'es',state:'waiting',narrations:[{persona:'darya',state:'waiting'}]},
   ]}}:{}),
@@ -408,6 +409,7 @@ try {
 
  runLoading=false;detailOnline=true;reviewComplete=true;
  let savedNote=false;
+ let startedEditorial=false;
  const takes=[{language:'en',persona:'cedar'},{language:'es',persona:'darya'}];
  await page.route(/\/admin\/api\/onboarding\/rabbit-1\/review(?:\?.*)?$/u,route=>{
   const url=new URL(route.request().url());
@@ -421,6 +423,21 @@ try {
      from:{x:.3,y:.2,scale:1,turn:0,opacity:1},to:{x:.3,y:.2,scale:1,turn:85,opacity:1}}]}]};
   const opening={...clip,id:'passage-1',label:'Section 1 · Passage 1',
    text:'Opening passage.',cues:[],visuals:[]};
+  if(!editorialApproved){
+   if(body?.change.action==='start-review')startedEditorial=true;
+   if(body?.change.action==='accept'){editorialApproved=true;animationState='queued';}
+   return route.fulfill({json:{book:{id:'rabbit',title:'Peter Rabbit',prepared:true,status:'Ready for review'},
+    take,takes,binding:'b'.repeat(64),phase:'editorial',pictures:[{path:'opening.png',label:'Opening illustration'}],
+    review:{narration:startedEditorial?{lang:'en',voice:'cedar'}:undefined,issues:[],
+     versions:[{number:1,created:'2026-12-01T00:00:00Z',complete:true,clips:[
+      {id:clip.id,lang:clip.lang,voice:clip.voice,text:clip.text,label:clip.label,image:clip.image,pictures:['opening.png']},
+     ]}]}}});
+  }
+  if(animationState!=='done')return route.fulfill({json:{book:{id:'rabbit',title:'Peter Rabbit',prepared:true,status:'Accepted'},
+   take,takes,binding:'b'.repeat(64),phase:'animation',animationState,pictures:[],
+   review:{issues:[],versions:[{number:1,created:'2026-12-01T00:00:00Z',complete:true,clips:[{
+    id:clip.id,lang:clip.lang,voice:clip.voice,text:clip.text,label:clip.label,
+   }]}]}}});
   if(body){
    assert.equal(body.binding,'a'.repeat(64));
    assert.equal(body.change.action,'issue');
@@ -430,7 +447,7 @@ try {
    savedNote=true;
   }
   return route.fulfill({json:{book:{id:'rabbit',title:'Peter Rabbit',prepared:true,status:'Ready for review'},
-   take,takes,binding:'a'.repeat(64),review:{narration:savedNote&&take.language==='en'?{lang:'en',voice:'cedar'}:undefined,
+   take,takes,binding:'a'.repeat(64),phase:'final',review:{narration:savedNote&&take.language==='en'?{lang:'en',voice:'cedar'}:undefined,
     issues:savedNote&&take.language==='en'?[{id:'issue',version:1,clipId:clip.id,lang:'en',section:clip.label,kind:'Text',
      note:'Check this sentence.',atMs:0,status:'open'}]:[],
     versions:[{number:1,created:'2026-12-01T00:00:00Z',complete:true,clips:[opening,clip]}]}}});
@@ -454,6 +471,24 @@ try {
  const player=studio.locator('audio#audio');
  const scene=studio.locator('#scene-image');
  const image=studio.locator('#image-wrap');
+ await expect(player).toBeHidden();
+ await expect(studio.getByRole('combobox',{name:'Illustration',exact:true})).toHaveValue('opening.png');
+ await expect(studio.getByLabel('Narration',{exact:true})).toBeHidden();
+ await studio.getByRole('button',{name:'Start review'}).click();
+ await studio.getByRole('button',{name:'Approve text and illustrations'}).click();
+ await expect(studio.getByText('Final approval opens when animation is complete.')).toBeVisible();
+ await expect(player).toBeHidden();
+ await page.getByRole('button',{name:'Progress',exact:true}).click();
+ const stageList=page.locator('#run-milestones');
+ const animationStage=stageList.locator('[data-stage="animation"]');
+ await expect(animationStage.getByText('Queued',{exact:true})).toBeVisible();
+ animationState='blocked';
+ await animationStage.getByRole('button',{name:'Resume animation'}).click();
+ await expect(animationStage.getByText('In progress')).toBeVisible();
+ animationState='done';
+ await expect(animationStage.getByText('Done',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Review Studio',exact:true}).click();
+ await expect(studio.locator('#book-context')).toContainText('Final approval');
  await image.scrollIntoViewIfNeeded();
  await expect(studio.locator('#section')).toHaveValue('passage-2');
  await expect(studio.getByRole('button',{name:'Play animation'})).toHaveCount(0);
@@ -525,14 +560,9 @@ try {
  await expect(studio.getByText('Opening passage.',{exact:true})).toBeVisible();
  await expect(scene.locator('img')).toHaveCount(1);
  await page.getByRole('button',{name:'Progress',exact:true}).click();
- const stageList=page.locator('#run-milestones');
- const animationStage=stageList.locator('[data-stage="animation"]');
- await animationStage.getByRole('button',{name:'Start animation'}).click();
- await expect(animationStage.getByText('In progress')).toBeVisible();
  await expect(page.getByRole('button',{name:'Review Studio',exact:true})).toBeVisible();
- animationState='done';
  await expect(animationStage.getByText('Done',{exact:true})).toBeVisible();
- await stageList.getByText('Human review',{exact:true}).waitFor();
+ await stageList.getByText('Final approval',{exact:true}).waitFor();
  await stageList.locator('.review-substages').getByText('English',{exact:true}).waitFor();
  await stageList.locator('.review-substages').getByText('Spanish',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Bundle files',exact:true}).click();
@@ -541,7 +571,6 @@ try {
  await page.reload();
  await studio.getByText('Check this sentence.',{exact:true}).waitFor();
 
- animationState='waiting';
  const readerPassages=[
   {id:'opening',sceneId:'garden',title:'The garden',words:[{id:'w1',text:'Peter.',start:0,end:650}]},
   {id:'next',sceneId:'door',title:'The door',words:[{id:'w2',text:'Knock!',start:700,end:2600}]},

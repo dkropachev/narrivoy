@@ -38,15 +38,15 @@ const upload=z.object({
   ctx.addIssue({code:'custom',path:['narrations'],message:'Each narration language and persona pair must be unique'});
  }
 });
-const recordedStage=z.object({status:z.string(),findings:z.array(z.string()).optional(),error:z.string().optional(),
+const recordedStage=z.object({status:z.string(),inputSha256:z.string().optional(),findings:z.array(z.string()).optional(),error:z.string().optional(),
  pendingSunoDownloadIds:z.array(clipId).optional(),providerIds:z.array(z.string()).optional(),
  artifacts:z.array(artifact).optional(),output:artifact.optional(),
  downloadApproval:z.object({clipId,reason:z.string()}).optional()});
 const manifest=z.object({runId,bundleRevision:artifact.shape.sha256.optional(),sourceName:z.string(),config:z.object({bookId:slug,sourceLanguage:language,narrations:z.array(z.object({language,persona:slug})).optional()}),stages:z.record(z.string(),recordedStage)});
-const animationRequest=z.object({base:artifact.shape.sha256,state:z.enum(['queued','failed','done'])});
+const animationRequest=z.object({base:artifact.shape.sha256,state:z.enum(['queued','failed','done']),editorial:artifact.shape.sha256.optional()});
 const animationPlan=z.object({sections:z.array(z.object({
  animation:z.array(z.object({layers:z.array(z.unknown()).nullish(),still:z.boolean().optional()})).nullish(),
-}))});
+})).default([])});
 const contentTypes:Record<string,string>={'.json':'application/json; charset=utf-8','.txt':'text/plain; charset=utf-8','.png':'image/png','.wav':'audio/wav'};
 
 async function optionalJSON(path:string) {
@@ -138,33 +138,31 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
 
  async function onboardingRunning(id:string,dir:string,state:z.infer<typeof manifest>) {
   const job=await animationJob(dir);
-  if(animationWorkers.has(id)||(job?.state==='queued'&&job.base===state.stages.bundle?.output?.sha256))return false;
+  if(animationWorkers.has(id)||(job?.editorial&&job.state==='queued'&&job.base===state.stages.bundle?.output?.sha256))return false;
   return isRunning(id,dir);
  }
 
- async function animationMilestone(id:string,dir:string,state:z.infer<typeof manifest>,index:z.infer<typeof bundleIndex>|undefined) {
+ async function animationMilestone(id:string,dir:string,state:z.infer<typeof manifest>,index:z.infer<typeof bundleIndex>|undefined,
+  editorial:string|undefined) {
   if(state.stages.bundle?.status!=='complete'||!index||index.incompleteStories.length)return undefined;
   let pending=0,moving=0,still=0;
   for(const story of index.stories){
-   const file=await bundleFile(dir,bundleRoot(dir,state),story.metadata).catch(error=>{
-    if(error instanceof HttpError&&error.statusCode===404)return undefined;
-    throw error;
-   });
-   if(!file)return undefined;
+   const file=await bundleFile(dir,bundleRoot(dir,state),story.metadata);
    const plan=animationPlan.safeParse(await optionalJSON(file));
-   if(!plan.success)return undefined;
+   if(!plan.success)throw new HttpError(409,'The bundle has an invalid animation plan.');
    const shots=plan.data.sections.flatMap(section=>section.animation??[]);
-   moving+=shots.filter(shot=>shot.layers?.length).length;
+   moving+=index.deferredAnimation?0:shots.filter(shot=>shot.layers?.length).length;
    still+=shots.filter(shot=>shot.still&&!shot.layers?.length).length;
-   pending+=shots.filter(shot=>!shot.still&&!shot.layers?.length).length;
+   pending+=shots.filter(shot=>!shot.still&&(index.deferredAnimation||!shot.layers?.length)).length;
   }
   if(!pending)return moving||still?{state:'done',detail:`${moving} shots with motion · ${still} intentional stills.`}
    :{state:'skipped',detail:'The approved plan has no animation shots.'};
   const job=await animationJob(dir);
-  const active=job?.base===state.stages.bundle.output?.sha256?job?.state:undefined;
+  const active=editorial&&job?.editorial===editorial&&job.base===state.stages.bundle.output?.sha256?job.state:undefined;
   const working=active==='queued'&&(animationWorkers.has(id)||await locked(join(dir,'studio.lock')));
   return {state:working?'running':active==='failed'?'blocked':active==='queued'?'queued':'waiting',
-   detail:`${moving} shots with motion · ${pending} shots awaiting animation.${active==='failed'?' Resume to continue from saved artwork.':''}`};
+   detail:!editorial?'Starts after approval of text and illustrations.':
+    `${moving} shots with motion · ${pending} shots awaiting animation.${active==='failed'?' Resume to continue from saved artwork.':''}`};
  }
 
  async function completedIndex(id:string) {
@@ -201,6 +199,27 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   return {...run,paths,bundleHash:hash(paths.map(({path,sha256})=>[path,sha256]))};
  }
 
+ async function reviewStages(dir:string,state:z.infer<typeof manifest>,index?:z.infer<typeof bundleIndex>){
+  const takes=index?availableReviewTakes(index):[];
+  let editorialBinding=index&&reviewBundleBinding(state.stages);
+  const activation=state.stages.animation;
+  if(editorialBinding&&activation?.status==='complete'&&activation.output?.sha256===state.stages.bundle?.output?.sha256&&
+   artifact.shape.sha256.safeParse(activation.inputSha256).success){
+   // Animation activates a new bundle with the exact approved text and stills.
+   const prior=manifest.parse(await optionalJSON(join(dir,'bundle-revisions',`prior-${activation.inputSha256}.json`)));
+   if(prior.runId!==state.runId||prior.stages.bundle?.output?.sha256!==activation.inputSha256)throw new HttpError(409,'The animation source bundle could not be verified.');
+   editorialBinding=reviewBundleBinding(prior.stages);
+  }
+  const editorialReview=await humanReviewMilestone(dir,takes,state.stages,{binding:editorialBinding});
+  const approved=editorialReview.state==='done';
+  const animation=await animationMilestone(state.runId,dir,state,index,approved?editorialBinding:undefined);
+  const pending=animation&&!['done','skipped'].includes(animation.state);
+  const phase=!approved?'editorial':pending?'animation':'final';
+  const humanReview=phase==='final'?await humanReviewMilestone(dir,state.config.narrations?.length?state.config.narrations:takes,state.stages):
+   {state:'waiting',detail:approved?'Available after animation is complete.':'Available after approval of text and illustrations.'};
+  return {editorialBinding,editorialReview,animation,humanReview,phase} as const;
+ }
+
  async function buildReaderPreview(id:string,details:z.infer<typeof publicationInput>){
   const {state,index,paths}=await completeBundle(id);
   const temporary=await mkdtemp(join(tmpdir(),'narrivoy-reader-'));
@@ -226,9 +245,8 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    const parsed=bundleIndex.safeParse(await optionalJSON(join(bundleRoot(dir,state),'index.json')));
    if(parsed.success)index=parsed.data;
   }
-  const takes=state.config.narrations?.length?state.config.narrations:index?availableReviewTakes(index):[];
-  const animation=await animationMilestone(state.runId,dir,state,index);
-  return {...checks,animation,humanReview:await humanReviewMilestone(dir,takes,running?{}:state.stages)};
+  const {editorialReview,animation,humanReview}=await reviewStages(dir,state,running?undefined:index);
+  return {...checks,editorialReview,animation,humanReview};
  }
 
  async function start(id:string,dir:string,options:{approval?:string;animation?:string}={}) {
@@ -268,6 +286,17 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   catch(error){if(!(error instanceof HttpError&&error.statusCode===409))throw error;}
  }
 
+ async function queueAnimation(run:Awaited<ReturnType<typeof completedIndex>>,retry=false){
+  const {dir,state,index}=run;
+  const {phase,editorialBinding,animation}=await reviewStages(dir,state,index);
+  if(phase!=='animation'||!editorialBinding)return;
+  const base=state.stages.bundle.output!.sha256;
+  if(animation?.state==='waiting'||(retry&&animation?.state==='blocked')){
+   await atomicJson(join(dir,'studio-animation.json'),{state:'queued',base,editorial:editorialBinding});
+  }
+  return {base,editorialBinding};
+ }
+
  async function recoverAnimation() {
   if(closing||recovering)return;
   recovering=true;
@@ -278,13 +307,14 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    for(const entry of entries){
     if(!entry.isDirectory()||!runId.safeParse(entry.name).success||workers.has(entry.name)||animationStarts.has(entry.name))continue;
     try{
-     const job=await animationJob(join(runs,entry.name));
-     if(job?.state!=='queued')continue;
      const {dir,state}=await load(entry.name);
-     if(state.stages.bundle?.status==='complete'&&state.stages.bundle.output?.sha256===job.base){
-      await pickUpAnimation(entry.name,dir,job.base);
-     }
-    }catch(error){api.log.error(error);}
+     const binding=reviewBundleBinding(state.stages);
+     if(!binding||!await access(join(dir,`studio-editorial-${binding}.json`)).then(()=>true,()=>false))continue;
+     const queued=await lockReview(dir,async()=>queueAnimation(await completedIndex(entry.name)));
+     if(!queued)continue;
+     const job=await animationJob(dir);
+     if(job?.state==='queued'&&job.base===queued.base&&job.editorial===queued.editorialBinding&&await codexReady())await pickUpAnimation(entry.name,dir,job.base);
+    }catch(error){if(!(error instanceof HttpError&&error.statusCode===409))api.log.error(error);}
    }
   }finally{recovering=false;}
  }
@@ -343,7 +373,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    const cachedPython=join(project,'.runtime','asr','bin','python');
    const cachedModel=join(project,'.runtime','asr-model-medium');
    const exists=(file:string)=>access(file).then(()=>true,()=>false);
-   await writeFile(config,JSON.stringify({bookId:data.bookId,sourceLanguage:data.sourceLanguage,narrations:data.narrations,
+   await writeFile(config,JSON.stringify({bookId:data.bookId,sourceLanguage:data.sourceLanguage,narrations:data.narrations,animatedScenes:true,
     asrPython:process.env.BOOK_ONBOARD_ASR_PYTHON||(await exists(cachedPython)?cachedPython:'python3'),
     asrModel:process.env.BOOK_ONBOARD_ASR_MODEL||(await exists(cachedModel)?cachedModel:'medium'),
    }),{mode:0o600});
@@ -373,22 +403,21 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    publication,log:running?'':await logTail(dir)};
  });
 
- registerOnboardingReview(api,completedIndex,runId);
+ registerOnboardingReview(api,completedIndex,runId,async({dir,state,index})=>{
+  const {phase,editorialBinding,animation}=await reviewStages(dir,state,index);
+  if(!editorialBinding)throw new HttpError(409,'Finish verifying the bundle before starting review.');
+  return {phase,editorialBinding,animationState:animation?.state};
+ },async run=>{await queueAnimation(run);});
 
  api.post('/onboarding/:id/animation',async(req,reply)=>{
   const {id}=idParam.parse(req.params);
   if(closing||animationStarts.has(id))throw new HttpError(409,'Animation is already being queued');
   animationStarts.add(id);
   try{
-   const {dir,state,index}=await completedIndex(id);
-   const base=state.stages.bundle.output!.sha256;
-   const animation=await animationMilestone(id,dir,state,index);
-   if(!animation||['done','skipped'].includes(animation.state))throw new HttpError(409,'This verified bundle has no unfinished animation shots');
-   if(!['running','queued'].includes(animation.state)){
-    if(!await codexReady())throw new HttpError(409,'Connect Codex in the studio before starting animation');
-    await atomicJson(join(dir,'studio-animation.json'),{state:'queued',base});
-   }
-   await pickUpAnimation(id,dir,base);
+   const {dir}=await load(id);
+   const queued=await lockReview(dir,async()=>queueAnimation(await completedIndex(id),true));
+   if(!queued)throw new HttpError(409,'Approve the text and illustrations in Review Studio before generating animation, or check whether animation is complete.');
+   if(await codexReady())await pickUpAnimation(id,dir,queued.base);
    return reply.code(202).send({id});
   }finally{animationStarts.delete(id);}
  });
@@ -397,7 +426,8 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   const {id}=idParam.parse(req.params);
   const {clip}=z.object({clip:clipId.optional()}).parse(req.body??{});
   const {dir,state}=await load(id);
-  if((await animationJob(dir))?.state==='queued')throw new HttpError(409,'Animation is already queued for this run');
+  const job=await animationJob(dir);
+  if(job?.editorial&&job.state==='queued')throw new HttpError(409,'Animation is already queued for this run');
   if(state.bundleRevision)throw new HttpError(409,'This run uses a verified bundle revision. Open Review Studio to review it.');
   if(clip&&!Object.values(state.stages).some(stage=>stage.pendingSunoDownloadIds?.includes(clip)||stage.downloadApproval?.clipId===clip)) {
    throw new HttpError(409,'This Suno clip is not waiting for approval');
@@ -485,8 +515,8 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   const details=publicationInput.parse(req.body);
   const {id}=idParam.parse(req.params);
   const {dir,state,index,paths,bundleHash}=await completeBundle(id);
-  const {humanReview}=await milestones(dir,state,false,index);
-  if(humanReview.state!=='done')throw new HttpError(409,'Accept every narration in Review Studio before staging this book.');
+  const {humanReview}=await reviewStages(dir,state,index);
+  if(humanReview.state!=='done')throw new HttpError(409,'Complete final approval in Review Studio before staging this book.');
   if(process.env.PACKAGE_BUCKET)throw new HttpError(409,'This studio publishes to a local catalog. Use the deployment publication job for cloud storage.');
   await mkdir(packages,{recursive:true});
   const temporary=await mkdtemp(join(packages,'.onboarding-publication-'));
@@ -498,7 +528,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    const book=validateContents(files);
    const result=await lockReview(dir,async()=>{
     const current=await completeBundle(id);
-    if(current.bundleHash!==bundleHash||(await milestones(dir,current.state,false,current.index)).humanReview.state!=='done'){
+    if(current.bundleHash!==bundleHash||(await reviewStages(dir,current.state,current.index)).humanReview.state!=='done'){
      throw new HttpError(409,'The run or its human review changed during publication. Review the current bundle before publishing.');
     }
     const sha256=await fileHash(input),size=(await stat(input)).size;
