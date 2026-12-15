@@ -130,6 +130,7 @@ try {
  await page.getByRole('dialog').getByRole('button',{name:'Approve and resume'}).click();
  await page.locator('#run-state').getByText('Ready for review',{exact:true}).waitFor();
  assert.equal(await page.locator('#resume-run').isVisible(),false);
+ await page.getByRole('button',{name:'Progress',exact:true}).click();
  assert.equal(await page.locator('#recheck-bundle').isVisible(),false);
  await page.getByText('Checkpoint details',{exact:true}).click();
  await page.getByRole('button',{name:'Recheck bundle'}).waitFor();
