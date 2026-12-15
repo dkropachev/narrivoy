@@ -69,6 +69,10 @@ jobs:
           cat "$RUNNER_TEMP/media-tools-install.log"
           test "$rust_status" -eq 0 && test "$media_status" -eq 0
       - run: npm test
+      - name: Prepare a clean Go module cache
+        run: |
+          go telemetry off
+          echo "GOMODCACHE=$RUNNER_TEMP/narrivoy-go-mod" >> "$GITHUB_ENV"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: generation/book-onboarding/go.mod
