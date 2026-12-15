@@ -21,12 +21,14 @@ func makeMotionArtwork(ctx context.Context, s *runState, e engine, p providers, 
 		if err != nil {
 			return nil, err
 		}
-		plate := "Make one full-frame background plate using the attached approved still as a reference. Match its aspect ratio, framing, colors, style and continuity. Remove only the moving subjects specified here and fill in what was behind them. " + shot.Background
-		path, err := makeMotionImage(ctx, s, e, p, story.ID, section, shot.ID, "background", plate, reference, false)
-		if err != nil {
-			return nil, err
+		if !shot.UseStillAsBackground {
+			plate := "Make one full-frame background plate using the attached approved still as a reference. Match its aspect ratio, framing, colors, style and continuity. Remove only the moving subjects specified here and fill in what was behind them. " + shot.Background
+			path, err := makeMotionImage(ctx, s, e, p, story.ID, section, shot.ID, "background", plate, reference, false)
+			if err != nil {
+				return nil, err
+			}
+			paths = append(paths, path)
 		}
-		paths = append(paths, path)
 		for _, layer := range shot.Layers {
 			prompt := "Use the attached still as a visual reference. Render one isolated sprite, tight around the entire subject, preserving the exact art style and perspective. Use solid pure magenta (#ff00ff) everywhere around the subject. No horizon, shadow or other objects. " + layer.Brief
 			path, err := makeMotionImage(ctx, s, e, p, story.ID, section, shot.ID, layer.ID, prompt, reference, true)
