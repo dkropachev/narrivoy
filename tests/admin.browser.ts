@@ -123,11 +123,16 @@ try {
  await page.getByText('Checkpoint details',{exact:true}).click();
  await page.getByText('Production plan still needs changes after 8 fix rounds.').waitFor();
  await page.getByText('Section 1 · Check the scene continuity.').waitFor();
+ await page.getByText('Checkpoint details',{exact:true}).click();
  await page.getByRole('button',{name:'Resume run',exact:true}).click();
  await page.getByRole('button',{name:'Review Suno take'}).click();
  await page.getByRole('button',{name:'Approve download and resume'}).click();
  await page.getByRole('dialog').getByRole('button',{name:'Approve and resume'}).click();
  await page.locator('#run-state').getByText('Ready for review',{exact:true}).waitFor();
+ assert.equal(await page.locator('#resume-run').isVisible(),false);
+ assert.equal(await page.locator('#recheck-bundle').isVisible(),false);
+ await page.getByText('Checkpoint details',{exact:true}).click();
+ await page.getByRole('button',{name:'Recheck bundle'}).waitFor();
  await page.getByRole('button',{name:'Review bundle',exact:true}).click();
  await page.getByRole('button',{name:'View extracted manuscript'}).click();
  await page.getByText(manuscript).waitFor();
@@ -315,7 +320,7 @@ try {
   await page.setViewportSize({width:390,height:844});
   await page.screenshot({path:join(screenshotDir,'runs-mobile.png'),fullPage:true});
  }
- let voiceComplete=false,workerOnline=true,runLoading=true,detailOnline=true;
+ let voiceComplete=false,workerOnline=true,runLoading=true,detailOnline=true,reviewComplete=false;
  const milestones=()=>({
   extract:{state:'done'},sections:{state:'done'},plan:{state:'done'},translation:{state:'done'},
   art:{state:'done'},voice:{state:voiceComplete?'done':'running'},effects:{state:'done'},music:{state:'running'},
@@ -326,7 +331,11 @@ try {
   {id:'rabbit-1',bookId:'rabbit',name:'Peter Rabbit',stage:runLoading?'running':'review',milestones:milestones()},
  ]}}):route.fulfill({status:503,json:{error:'The workstation is unavailable.'}}));
  await page.route('**/admin/api/onboarding/rabbit-1',route=>detailOnline?route.fulfill({json:{
-  id:'rabbit-1',stage:'running',running:true,complete:false,stages:[],milestones:milestones(),
+  id:'rabbit-1',stage:reviewComplete?'review':'running',running:!reviewComplete,complete:reviewComplete,
+  stages:reviewComplete?[{name:'bundle',status:'complete'}]:[],milestones:milestones(),
+  bundle:reviewComplete?{source:'source.txt',sourceManifest:'source-manifest.json',incompleteStories:[],stories:[{
+   title:'Peter Rabbit',metadata:'production.json',illustrations:[],narrations:[],
+  }]}:null,
  }}):route.fulfill({status:503,json:{error:'The workstation is unavailable.'}}));
  await page.getByRole('button',{name:'Refresh',exact:true}).click();
  await page.locator('#run-state').getByText(/Processing/).waitFor();
@@ -384,6 +393,19 @@ try {
  workerOnline=true;
  await page.locator('#catalog-connection').getByText('Live updates',{exact:true}).waitFor({timeout:12000});
  await page.locator('#onboarding-view .live-stage').getByText('Processing',{exact:true}).waitFor();
+
+ runLoading=false;detailOnline=true;reviewComplete=true;
+ await page.getByRole('button',{name:/^All titles/}).click();
+ await page.getByRole('link',{name:'Peter Rabbit',exact:true}).press('Enter');
+ const bookStatus=page.locator('#book-status-view');
+ await bookStatus.getByRole('link',{name:'Review bundle'}).click();
+ await page.waitForURL('**/admin/#runs/rabbit-1/review');
+ await page.getByRole('heading',{name:'Review the bundle',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Download bundle'}).waitFor();
+ assert.equal(await page.locator('#resume-run').isVisible(),false);
+ await page.reload();
+ await page.getByRole('heading',{name:'Review the bundle',exact:true}).waitFor();
+
  await page.getByRole('button',{name:'Sign out'}).click();
  await page.getByText('Signed out.',{exact:true}).waitFor();
  assert.equal((await page.context().cookies()).length,0);
