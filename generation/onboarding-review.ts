@@ -220,9 +220,11 @@ export function registerOnboardingReview(api:FastifyInstance,load:(id:string)=>P
   const keys=query.track==='mix'?(['narration','sound','music'] as const).filter(key=>item.clip[key]):[query.track];
   const files=await Promise.all(keys.map(key=>data.run.verifiedFile(item.media[key])));
   const range=['-ss',(item.startMs/1000).toFixed(3)];
+  // A streamed MP3 has no seek table. A constant bitrate keeps the browser's
+  // duration and seek positions close to the verified passage, even on sparse stems.
   const {stdout}=await exec('ffmpeg',['-nostdin','-v','error',...files.flatMap(({file})=>[...range,'-i',file]),
    ...(files.length>1?['-filter_complex',`amix=inputs=${files.length}:duration=first:normalize=0,alimiter=limit=0.95:level=false:latency=true`]:[]),
-   '-t',(item.clip.durationMs/1000).toFixed(3),'-c:a','libmp3lame','-q:a','3','-f','mp3','pipe:1'],
+   '-t',(item.clip.durationMs/1000).toFixed(3),'-c:a','libmp3lame','-b:a','96k','-f','mp3','pipe:1'],
    {encoding:'buffer',maxBuffer:16*1024*1024,timeout:90_000});
   return reply.type('audio/mpeg').send(stdout);
  });
