@@ -248,6 +248,13 @@ func animateStory(ctx context.Context, work *runState, e engine, p providers, st
 			}
 			applyMotionPlan(shot, plan)
 		}
+		repaired, err := savedMotionRepair(work, story.ID, job.section, *shot, scripts[job.section])
+		if err != nil {
+			return err
+		}
+		if repaired != nil {
+			applyMotionPlan(shot, *repaired)
+		}
 		render := func() ([]string, error) {
 			// Verify exact speech coverage before spending any image calls.
 			for _, n := range takes {
@@ -352,12 +359,34 @@ func applyMotionPlan(shot *animatedShot, plan motionPlan) {
 	shot.UseStillAsBackground = plan.UseStillAsBackground
 }
 
+func motionPlanKey(story string, section int, shot string) string {
+	return fmt.Sprintf("%s/animation/section-%04d/%s", story, section+1, shot)
+}
+
+func savedMotionRepair(work *runState, story string, section int, shot animatedShot, scripts map[string][]string) (*motionPlan, error) {
+	// The work directory belongs to a single verified bundle revision.
+	work.mu.Lock()
+	repair := work.data.Stages[motionPlanKey(story, section, shot.ID)+"/repair"]
+	work.mu.Unlock()
+	if repair.Status != "complete" || repair.Output == nil || !work.valid(*repair.Output) {
+		return nil, nil
+	}
+	var plan motionPlan
+	if err := readJSON(filepath.Join(work.root, repair.Output.Path), &plan); err != nil {
+		return nil, err
+	}
+	if plan.Still || checkMotionPlan(shot, plan, scripts) != nil {
+		return nil, nil
+	}
+	return &plan, nil
+}
+
 func planMotion(ctx context.Context, work *runState, e engine, story string, section int, shot animatedShot, scripts map[string][]string, rejected *motionArtworkRejected) (motionPlan, error) {
 	reference, err := work.artifact(illustrationPath(story, section, shot.IllustrationID))
 	if err != nil {
 		return motionPlan{}, err
 	}
-	key := fmt.Sprintf("%s/animation/section-%04d/%s", story, section+1, shot.ID)
+	key := motionPlanKey(story, section, shot.ID)
 	input := map[string]any{"shot": shot, "scripts": scripts}
 	direction := missingMotionPrompt + "\n" + reuseMotionBackground
 	if rejected != nil {
