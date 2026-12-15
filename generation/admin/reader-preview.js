@@ -5,10 +5,15 @@ const query=new URLSearchParams(location.search);
 const run=query.get('run'),bookId=query.get('book');
 const reader=$('reader'),audio=$('audio'),position=$('position'),passages=$('passages');
 const language=$('language'),narrator=$('narrator'),play=$('play'),scene=$('scene');
+const remarksDialog=$('remarks'),openRemarks=$('open-remarks'),remarkNote=$('remark-note'),remarkStatus=$('remark-status');
+const saveRemark=$('save-remark'),closeRemarks=$('close-remarks');
+const illustrationChoice=$('illustration-choice'),approveIllustration=$('approve-illustration'),illustrationStatus=$('illustration-status');
 const languageNames={en:'English',es:'Español',ru:'Русский'};
 const art=new Map(),bookmarks=new Map(),voices=new Map();
 let preview,loading,trackRequest,track,trackUrl,frame,shown,spoken;
 let speechNodes,editionLanguage,scenes,restore=0,resume=false;
+let remarkRequest,remarkDraft;
+let pictureRequest,pictureTimer,pictureGroup,pictureBusy=false;
 
 if(bookId)$('back').href='/admin/#book-status/'+encodeURIComponent(bookId);
 if(run){
@@ -31,10 +36,19 @@ function clearTrack(){
  trackUrl=undefined;
  play.disabled=true;
  position.disabled=true;
+ openRemarks.disabled=true;
 }
 
 function clearBook(){
  loading?.abort();
+ remarkRequest?.abort();
+ remarksDialog.close();
+ pictureRequest?.abort();
+ clearTimeout(pictureTimer);
+ pictureGroup=undefined;
+ illustrationChoice.hidden=true;
+ approveIllustration.hidden=true;
+ illustrationStatus.textContent='';
  clearTrack();
  for(const entry of art.values())if(entry.url)URL.revokeObjectURL(entry.url);
  art.clear();
@@ -102,24 +116,103 @@ function showPassage(index){
  shown=index;
  const passage=track.passages[index];
  $('caption').textContent=`${index+1} / ${track.passages.length}  ·  ${passage.title}`;
- const label=`Illustrated scene: ${passage.title}`;
- const current=scene.firstElementChild;
- if(current)current.alt=label;
- const path=scenes.get(passage.sceneId).background;
+ const group=scenes.get(passage.sceneId).background;
+ if(pictureGroup===group)return;
+ pictureGroup=group;
+ const choices=(preview.illustrations??[]).filter(item=>item.group===group);
+ illustrationChoice.replaceChildren(...choices.map(item=>new Option(item.label,item.image)));
+ illustrationChoice.value=group;
+ illustrationChoice.hidden=choices.length<2;
+ showIllustration(group);
+ const next=track.passages.slice(index+1).map(p=>scenes.get(p.sceneId).background).find(image=>image!==group);
+ if(next)void illustration(next);
+}
+
+function showIllustration(path){
  if(scene.dataset.path===path)return;
  scene.dataset.path=path;
+ approveIllustration.hidden=true;
+ illustrationStatus.textContent='';
+ void loadIllustrationApproval(path);
  scene.replaceChildren();
  const {signal}=loading;
  void illustration(path).then(url=>{
   if(!url||signal.aborted||scene.dataset.path!==path||reader.hidden)return;
   const image=new Image();
-  image.alt=`Illustrated scene: ${track.passages[shown].title}`;
+  image.alt=illustrationChoice.selectedOptions[0]?.label??`Illustrated scene: ${track.passages[shown].title}`;
+  image.addEventListener('load',()=>{if(scene.firstElementChild===image)updatePictureButton();},{once:true});
   image.src=url;
   scene.replaceChildren(image);
  });
- const next=track.passages.slice(index+1).map(p=>scenes.get(p.sceneId).background).find(image=>image!==path);
- if(next)void illustration(next);
 }
+
+illustrationChoice.addEventListener('change',()=>{
+ audio.pause();
+ showIllustration(illustrationChoice.value);
+});
+
+function pictureUrl(){
+ return `/admin/api/onboarding/${encodeURIComponent(run)}/reader-preview-illustration`;
+}
+
+function updatePictureButton(){
+ approveIllustration.disabled=pictureBusy||!scene.firstElementChild?.naturalWidth;
+}
+
+function renderIllustrationApproval(image,{state,moving}){
+ const messages={queued:'Animation queued',running:'Generating animation…',done:moving?'Animation ready':'Illustration approved',
+  failed:'Animation blocked'};
+ illustrationStatus.textContent=messages[state]??'';
+ approveIllustration.hidden=!['waiting','failed'].includes(state);
+ approveIllustration.textContent=state==='failed'?'Retry animation':'Approve illustration';
+ if(state==='queued'||state==='running')pictureTimer=setTimeout(()=>void loadIllustrationApproval(image),3000);
+}
+
+async function loadIllustrationApproval(image){
+ if(scene.dataset.path!==image||reader.hidden)return;
+ pictureRequest?.abort();
+ clearTimeout(pictureTimer);
+ const request=pictureRequest=new AbortController();
+ pictureBusy=true;
+ updatePictureButton();
+ try {
+  const search=new URLSearchParams({key:preview.key,image});
+  const response=await session.request(`${pictureUrl()}?${search}`,{signal:request.signal});
+  const approval=await response.json();
+  if(!request.signal.aborted)renderIllustrationApproval(image,approval);
+ }catch(error){
+  if(!request.signal.aborted){
+   approveIllustration.hidden=true;
+   illustrationStatus.textContent=error.message;
+  }
+ }finally{
+  if(!request.signal.aborted){
+   pictureBusy=false;
+   updatePictureButton();
+  }
+ }
+}
+
+approveIllustration.addEventListener('click',async()=>{
+ audio.pause();
+ const image=scene.dataset.path;
+ pictureBusy=true;
+ updatePictureButton();
+ const {signal}=loading;
+ try {
+  const response=await session.request(pictureUrl(),{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({key:preview.key,image}),signal});
+  const approval=await response.json();
+  if(!signal.aborted&&scene.dataset.path===image)renderIllustrationApproval(image,approval);
+ }catch(error){
+  if(!signal.aborted&&scene.dataset.path===image)illustrationStatus.textContent=error.message;
+ }finally{
+  if(!signal.aborted&&scene.dataset.path===image){
+   pictureBusy=false;
+   updatePictureButton();
+  }
+ }
+});
 
 function renderWords(base){
  speechNodes=new Map();
@@ -190,6 +283,91 @@ function formatTime(ms){
  return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
 }
 
+function remarkPlace(atMs,passage){
+ return `${formatTime(atMs)}.${String(atMs%1000).padStart(3,'0')} · ${passage.title}`;
+}
+
+function renderRemarks(remarks){
+ $('remark-list').replaceChildren(...remarks.map(remark=>{
+  const passage=track.passages.find(item=>item.id===remark.passageId);
+  const item=document.createElement('li');
+  const jump=document.createElement('button');
+  jump.type='button';
+  jump.textContent=remarkPlace(remark.atMs,passage);
+  jump.addEventListener('click',()=>{
+   if(saveRemark.disabled)return;
+   audio.currentTime=remark.atMs/1000;
+   renderTime(remark.atMs);
+   remarksDialog.close();
+   position.focus();
+  });
+  const note=document.createElement('p');
+  note.textContent=remark.note;
+  item.append(jump,note);
+  return item;
+ }));
+}
+
+function remarkUrl(){
+ return `/admin/api/onboarding/${encodeURIComponent(run)}/reader-preview-remarks`;
+}
+
+openRemarks.addEventListener('click',async()=>{
+ if(!track||position.disabled)return;
+ audio.pause();
+ const atMs=Math.min(track.duration,Math.max(0,Math.floor(audio.currentTime*1000)));
+ const selection={key:preview.key,language:editionLanguage,narrator:narrator.value};
+ remarkDraft={selection,atMs,id:crypto.randomUUID()};
+ remarkNote.value='';
+ $('remark-position').textContent=remarkPlace(atMs,track.passages[atPassage(track,atMs)]);
+ $('remark-list').replaceChildren();
+ remarkStatus.textContent='Loading remarks…';
+ remarksDialog.showModal();
+ remarkNote.focus();
+ remarkRequest?.abort();
+ const request=remarkRequest=new AbortController();
+ try {
+  const response=await session.request(`${remarkUrl()}?${new URLSearchParams(selection)}`,{signal:request.signal});
+  const {remarks}=await response.json();
+  if(request.signal.aborted)return;
+  renderRemarks(remarks);
+  remarkStatus.textContent='';
+ }catch(error){
+  if(!request.signal.aborted)remarkStatus.textContent=error.message;
+ }
+});
+
+closeRemarks.addEventListener('click',()=>remarksDialog.close());
+remarksDialog.addEventListener('close',()=>remarkRequest?.abort());
+remarksDialog.addEventListener('cancel',event=>{if(saveRemark.disabled)event.preventDefault();});
+$('remark-form').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const note=remarkNote.value.trim();
+ if(!note||!remarkDraft||saveRemark.disabled)return;
+ const {selection,atMs}=remarkDraft;
+ if(remarkDraft.note!==undefined&&remarkDraft.note!==note)remarkDraft.id=crypto.randomUUID();
+ remarkDraft.note=note;
+ const {id}=remarkDraft;
+ remarkRequest?.abort();
+ saveRemark.disabled=closeRemarks.disabled=remarkNote.readOnly=true;
+ remarkStatus.textContent='Saving remark…';
+ const {signal}=loading;
+ try {
+  const response=await session.request(remarkUrl(),{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({...selection,remark:{id,atMs,note}}),signal});
+  const {remarks}=await response.json();
+  if(signal.aborted)return;
+  renderRemarks(remarks);
+  remarkNote.value='';
+  remarkDraft={selection,atMs,id:crypto.randomUUID()};
+  remarkStatus.textContent='Remark saved.';
+ }catch(error){
+  if(!signal.aborted)remarkStatus.textContent=error.message;
+ }finally{
+  saveRemark.disabled=closeRemarks.disabled=remarkNote.readOnly=false;
+ }
+});
+
 function renderTime(time=Math.floor(audio.currentTime*1000)){
  if(!track)return;
  position.value=Math.min(time,track.duration);
@@ -231,7 +409,7 @@ audio.addEventListener('loadedmetadata',()=>{
  if(!trackUrl||audio.currentSrc!==trackUrl)return;
  audio.currentTime=restore/1000;
  audio.playbackRate=Number($('speed').value);
- play.disabled=position.disabled=false;
+ play.disabled=position.disabled=openRemarks.disabled=false;
  $('media-status').textContent='';
  renderTime(restore);
  if(resume)playAudio();

@@ -38,8 +38,11 @@ func TestMotionBundleRetainsVerifiedAudioAndUsesEachTakeClock(t *testing.T) {
 	must(err)
 	record.Output = &receipt
 	must(run.update("bundle", record))
-	if err := animateBundle(context.Background(), root, run, receipt.SHA256, true); err == nil || !strings.Contains(err.Error(), "approve the text and illustrations") {
+	if err := animateBundle(context.Background(), root, run, receipt.SHA256, "", true); err == nil || !strings.Contains(err.Error(), "approve the text and illustrations") {
 		t.Fatalf("animation without studio approval: %v", err)
+	}
+	if err := animateBundle(context.Background(), root, run, receipt.SHA256, "still.png", true); err == nil || !strings.Contains(err.Error(), "approve this illustration") {
+		t.Fatalf("single-picture animation without approval: %v", err)
 	}
 
 	stageDir := filepath.Join(root, "work")
@@ -91,6 +94,32 @@ func TestMotionBundleRetainsVerifiedAudioAndUsesEachTakeClock(t *testing.T) {
 		}
 		if original, err := os.ReadFile(filepath.Join(source, take.Timeline)); err != nil || string(original) != take.Timeline {
 			t.Fatalf("previous timeline changed: %q %v", original, err)
+		}
+	}
+}
+
+func TestSinglePictureAnimationLeavesOtherShotsAndTimelinesAlone(t *testing.T) {
+	work := &runState{root: t.TempDir()}
+	bundle := filepath.Join(work.root, "bundle")
+	if err := os.Mkdir(bundle, 0700); err != nil {
+		t.Fatal(err)
+	}
+	story := storyBundle{ID: "story", Metadata: "story.json", Narrations: []pairBundle{{Language: "en", Timeline: "en.json"}}}
+	plan := []byte(`{"sections":[{"animation":[{"id":"later","illustrationId":"other"}]}]}`)
+	times := []byte(`{"durationMs":1000,"passages":[{"section":1,"passage":1,"script":"door","timings":[{"start":0,"end":4,"startMs":0,"endMs":500}]}]}`)
+	for path, data := range map[string][]byte{story.Metadata: plan, "en.json": times} {
+		if err := os.WriteFile(filepath.Join(bundle, path), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	picture := bundlePath(illustrationPath(story.ID, 0, "door"))
+	if err := animateStory(context.Background(), work, engine{}, providers{}, &story, true, picture); err != nil {
+		t.Fatalf("the unselected shot was processed: %v", err)
+	}
+	for path, original := range map[string][]byte{story.Metadata: plan, "en.json": times} {
+		got, err := os.ReadFile(filepath.Join(bundle, path))
+		if err != nil || string(got) != string(original) {
+			t.Fatalf("partial animation changed %s: %q %v", path, got, err)
 		}
 	}
 }

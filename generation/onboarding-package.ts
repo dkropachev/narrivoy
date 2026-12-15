@@ -52,6 +52,10 @@ type TimelinePassage=Timeline['passages'][number];
 type Asset={path:string;file:string;sha256:string};
 type Language=z.infer<typeof language>;
 
+export function sectionIllustration(story:Index['stories'][number],section:number){
+ return story.illustrations?.find(path=>basename(path).startsWith(String(section).padStart(4,'0')+'-'));
+}
+
 function timedWords(passage:TimelinePassage,id:string,offset:number):Word[]{
  const tokens:{text:string;start:number;end:number}[]=[];
  let pending='',byteIndex=0,characterIndex=0;
@@ -136,7 +140,7 @@ export async function packageOnboarding(index:Index,assets:Asset[],config:{bookI
   for(const passage of passages){
    const {section,id}=passage;
    if(!artwork.has(section)){
-    const image=story.illustrations?.find(path=>basename(path).startsWith(String(section).padStart(4,'0')+'-'));
+    const image=sectionIllustration(story,section);
     if(!image)throw new Error(`Missing illustration for ${story.title}, section ${section}`);
     const target=`art/story-${storyIndex+1}-section-${section}.png`;
     await write(target,await bytes(image));

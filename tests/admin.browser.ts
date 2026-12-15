@@ -579,7 +579,10 @@ try {
   assert.equal(route.request().method(),'POST');
   assert.equal(route.request().headers()['x-narrivoy-admin'],'1');
   assert.deepEqual(route.request().postDataJSON(),{title:'Peter Rabbit',author:'Beatrix Potter'});
-  return route.fulfill({json:{key:'test',book:{author:'Beatrix Potter',sourceLanguage:'en',scenes:[
+  return route.fulfill({json:{key:'test',illustrations:[
+   {image:'art/door.png',group:'art/door.png',label:'Door'},
+   {image:'art/door-closeup.png',group:'art/door.png',label:'Door close-up'},
+  ],book:{author:'Beatrix Potter',sourceLanguage:'en',scenes:[
    {id:'garden',background:'art/garden.png'},{id:'door',background:'art/door.png'},
   ],editions:{en:{title:'Peter Rabbit',audio:'audio/en-default.wav',narrator:'cedar',duration:3000,passages:readerPassages,
    narrations:[{id:'voice-1',title:'robin',audio:'audio/en-voice-1.wav',duration:3000,words:[
@@ -599,6 +602,26 @@ try {
   const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=','base64');
   return route.fulfill({contentType:'image/png',body:image});
  });
+ const readerRemarks:Array<{id:string;atMs:number;note:string;passageId:string}>=[];
+ await page.route('**/admin/api/onboarding/rabbit-1/reader-preview-remarks**',route=>{
+  if(route.request().method()==='POST'){
+   const {key,language,narrator,remark}=route.request().postDataJSON();
+   assert.deepEqual({key,language,narrator},{key:'test',language:'en',narrator:'voice-1'});
+   assert.equal(remark.atMs,1200);
+   readerRemarks.push({...remark,passageId:'next'});
+  }
+  return route.fulfill({json:{remarks:readerRemarks}});
+ });
+ let pictureApproved=false;
+ await page.route('**/admin/api/onboarding/rabbit-1/reader-preview-illustration**',route=>{
+  const post=route.request().method()==='POST';
+  const image=post?route.request().postDataJSON().image:new URL(route.request().url()).searchParams.get('image');
+  if(post){
+   assert.equal(image,'art/door-closeup.png');
+   pictureApproved=true;
+  }
+  return route.fulfill({json:{state:pictureApproved&&image==='art/door-closeup.png'?'queued':'waiting',moving:true}});
+ });
  await page.goto(`${address}/admin/#book-status/rabbit`);
  const openPreview=page.getByRole('link',{name:'Open reader preview'});
  await expect(openPreview).toHaveClass(/primary/);
@@ -613,6 +636,29 @@ try {
  await page.getByLabel('Narrator',{exact:true}).selectOption('voice-1');
  await expect.poll(()=>readerAudio.at(-1)).toEqual('audio/en-voice-1.wav');
  await expect(page.getByRole('button',{name:'Play',exact:true})).toBeEnabled();
+ const playbackSlider=page.getByRole('slider',{name:'Playback position'});
+ await playbackSlider.evaluate(input=>{
+  (input as HTMLInputElement).value='1200';
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+ });
+ await page.getByLabel('Illustration',{exact:true}).selectOption('art/door-closeup.png');
+ await expect(page.getByRole('img',{name:'Door close-up'})).toBeVisible();
+ await page.getByRole('button',{name:'Approve illustration'}).click();
+ await expect(page.getByText('Animation queued',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Remarks',exact:true}).click();
+ const remarks=page.getByRole('dialog',{name:'Narration remarks'});
+ await expect(remarks.getByText('0:01.200 · The door')).toBeVisible();
+ await remarks.getByRole('textbox').fill('Check the emphasis on “Knock!”');
+ await remarks.getByRole('button',{name:'Save remark'}).click();
+ await expect(remarks.getByText('Remark saved.')).toBeVisible();
+ await remarks.getByRole('button',{name:'Close',exact:true}).click();
+ await playbackSlider.press('Home');
+ await page.getByRole('button',{name:'Remarks',exact:true}).click();
+ await expect(remarks.getByText('Check the emphasis on “Knock!”')).toBeVisible();
+ if(screenshotDir)await page.screenshot({path:join(screenshotDir,'reader-remarks.png')});
+ await remarks.getByRole('button',{name:'0:01.200 · The door'}).click();
+ await expect(remarks).toBeHidden();
+ await expect(playbackSlider).toHaveValue('1200');
  await page.getByRole('slider',{name:'Playback position'}).press('Home');
  await expect(page.locator('#caption')).toHaveText(/1 \/ 2.*The garden/);
  await page.getByLabel('Language',{exact:true}).selectOption('es');

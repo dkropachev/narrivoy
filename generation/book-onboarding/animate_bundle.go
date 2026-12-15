@@ -39,17 +39,26 @@ func (b verifiedBundle) paths() []string {
 	return slices.Compact(paths)
 }
 
-func animateBundle(ctx context.Context, project string, original *runState, base string, plain bool) (err error) {
+func animateBundle(ctx context.Context, project string, original *runState, base, picture string, plain bool) (err error) {
 	record := original.data.Stages["bundle"]
 	if !revisionHash.MatchString(base) || record.Status != "complete" || record.Output == nil || record.Output.SHA256 != base {
 		return fmt.Errorf("animation needs the current verified bundle")
 	}
-	var approval struct {
-		Base, State, Editorial string
-	}
-	if err := readJSON(filepath.Join(original.root, "studio-animation.json"), &approval); err != nil ||
-		approval.Base != base || approval.State != "queued" || !revisionHash.MatchString(approval.Editorial) {
-		return fmt.Errorf("approve the text and illustrations in Review Studio before generating animation")
+	if picture == "" {
+		var approval struct{ Base, State, Editorial string }
+		if err := readJSON(filepath.Join(original.root, "studio-animation.json"), &approval); err != nil ||
+			approval.Base != base || approval.State != "queued" || !revisionHash.MatchString(approval.Editorial) {
+			return fmt.Errorf("approve the text and illustrations in Review Studio before generating animation")
+		}
+	} else {
+		var approval struct {
+			Base     string
+			Pictures map[string]string
+		}
+		if err := readJSON(filepath.Join(original.root, "studio-picture-animation.json"), &approval); err != nil ||
+			approval.Base != base || approval.Pictures[picture] != "queued" {
+			return fmt.Errorf("approve this illustration before generating its animation")
+		}
 	}
 	revisions := filepath.Join(original.root, "bundle-revisions")
 	source := filepath.Join(original.root, "bundle")
@@ -72,6 +81,14 @@ func animateBundle(ctx context.Context, project string, original *runState, base
 	if err != nil {
 		return err
 	}
+	stories := index.Stories
+	if picture != "" {
+		i := slices.IndexFunc(stories, func(story storyBundle) bool { return slices.Contains(story.Illustrations, picture) })
+		if i < 0 {
+			return fmt.Errorf("approved illustration is missing from the verified bundle")
+		}
+		stories = stories[i : i+1]
+	}
 	var backend sdk.Backend = codexBackend(filepath.Join(project, runtimeDirectory, "sdk"))
 	media := defaultMediaServices()
 	if candidate.data.CodexTransport == "plain-codex" {
@@ -83,10 +100,13 @@ func animateBundle(ctx context.Context, project string, original *runState, base
 		return err
 	}
 	defer func() { err = errors.Join(err, team.Close()) }()
-	for i := range index.Stories {
-		if err := animateStory(ctx, candidate, e, providers{media: media}, &index.Stories[i], index.DeferredAnimation); err != nil {
+	for i := range stories {
+		if err := animateStory(ctx, candidate, e, providers{media: media}, &stories[i], index.DeferredAnimation, picture); err != nil {
 			return err
 		}
+	}
+	if picture != "" {
+		return nil
 	}
 	return activateMotionBundle(ctx, original, candidate, index, indexData, revisions, base)
 }
@@ -179,7 +199,7 @@ type verifiedTake struct {
 	raw  map[string]json.RawMessage
 }
 
-func animateStory(ctx context.Context, work *runState, e engine, p providers, story *storyBundle, deferred bool) error {
+func animateStory(ctx context.Context, work *runState, e engine, p providers, story *storyBundle, deferred bool, picture string) error {
 	if !slug.MatchString(story.ID) {
 		return fmt.Errorf("invalid story ID %q", story.ID)
 	}
@@ -219,8 +239,12 @@ func animateStory(ctx context.Context, work *runState, e engine, p providers, st
 		}
 		for i, shot := range shots[section] {
 			if !shot.Still && (deferred || len(shot.Layers) == 0) {
+				path := bundlePath(illustrationPath(story.ID, section, shot.IllustrationID))
+				if picture != "" && picture != path {
+					continue
+				}
 				if !slug.MatchString(shot.ID) || !slug.MatchString(shot.IllustrationID) ||
-					!pictures[bundlePath(illustrationPath(story.ID, section, shot.IllustrationID))] {
+					!pictures[path] {
 					return fmt.Errorf("shot %q needs an approved illustration", shot.ID)
 				}
 				missing = append(missing, missingShot{section, i})
@@ -280,7 +304,7 @@ func animateStory(ctx context.Context, work *runState, e engine, p providers, st
 		}
 		return err
 	})
-	if err != nil {
+	if err != nil || picture != "" {
 		return err
 	}
 	for _, paths := range assets {

@@ -29,7 +29,12 @@
   </header>
   <figure>
    <div id="scene"></div>
-   <figcaption id="caption"></figcaption>
+   <figcaption class="scene-caption">
+    <span id="caption"></span>
+    <select id="illustration-choice" aria-label="Illustration" hidden></select>
+    <span id="illustration-status" role="status"></span>
+    <button id="approve-illustration" type="button" hidden>Approve illustration</button>
+   </figcaption>
   </figure>
   <div id="passages" tabindex="0" role="region" aria-label="Book text"></div>
   <footer class="transport">
@@ -46,10 +51,26 @@
    </div>
    <div class="transport-details">
     <output id="time" for="position"></output>
-    <label><input id="follow" type="checkbox" checked> Follow words</label>
+    <div class="transport-options">
+     <label><input id="follow" type="checkbox" checked> Follow words</label>
+     <button id="open-remarks" type="button" aria-haspopup="dialog" disabled>Remarks</button>
+    </div>
    </div>
   </footer>
   <audio id="audio" preload="auto"></audio>
  </main>
+ <dialog id="remarks" aria-labelledby="remarks-title">
+  <h2 id="remarks-title">Narration remarks</h2>
+  <form id="remark-form">
+   <label for="remark-note">Remark at <span id="remark-position"></span></label>
+   <textarea id="remark-note" maxlength="1800" rows="3" required></textarea>
+   <div class="remark-actions">
+    <button id="close-remarks" type="button">Close</button>
+    <button id="save-remark" type="submit">Save remark</button>
+   </div>
+  </form>
+  <p id="remark-status" role="status"></p>
+  <ul id="remark-list" aria-label="Saved remarks"></ul>
+ </dialog>
 </body>
 </html>

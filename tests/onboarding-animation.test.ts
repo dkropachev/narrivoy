@@ -7,6 +7,7 @@ import {test} from 'node:test';
 import Fastify from 'fastify';
 import {registerStudioOnboarding} from '../generation/studio-onboarding.js';
 import {atomicJson,hash,readJson} from '../shared/io.js';
+import {wav} from '../generation/narration.js';
 
 test('editorial approval queues animation, survives worker restarts, and unlocks final approval after activation',async()=>{
  const root=await mkdtemp(join(tmpdir(),'narrivoy-animation-'));
@@ -16,15 +17,19 @@ test('editorial approval queues animation, survives worker restarts, and unlocks
  const launcher=join(root,'generation','book-onboarding');
  const narration={language:'en',persona:'fixture-voice',narration:'narration.wav',sound:'sound.wav',music:'music.wav',timeline:'timeline.json'};
  const image='0001-door.png';
+ const firstImage='0001-garden.png';
  const index={source:'source.txt',sourceManifest:'source-manifest.json',audioReview:'fixture',incompleteStories:[],deferredAnimation:true,
-  stories:[{id:'story',title:'Story',source:'story.txt',metadata:'production.json',illustrations:[image],cueAssets:[],narrations:[narration]}]};
+  stories:[{id:'story',title:'Story',source:'story.txt',metadata:'production.json',illustrations:[firstImage,image],cueAssets:[],narrations:[narration]}]};
  const indexJSON=JSON.stringify(index);
  const base=hash(indexJSON);
  const bundle=join(dir,'bundle-revisions',base);
- const plan=JSON.stringify({sections:[{animation:[{layers:[{}]},{still:true}]}]});
+ const script='The door opens.';
+ const plan=JSON.stringify({sourceSections:[{source:{location:'Opening'},passages:[script]}],
+  sections:[{animation:[{illustrationId:'door',layers:[{}]},{still:true}]}]});
  const timeline=JSON.stringify({durationMs:1000,sound:[],music:[],passages:[{
-  section:1,passage:1,startMs:0,endMs:1000,clipId:'11111111-2222-4333-8444-555555555555',script:'The door opens.',
-  timings:[{start:0,end:15,startMs:0,endMs:1000}],
+  section:1,passage:1,startMs:0,endMs:1000,clipId:'11111111-2222-4333-8444-555555555555',script,
+  timings:[{start:0,end:3,startMs:0,endMs:250},{start:4,end:8,startMs:250,endMs:550},
+   {start:9,end:14,startMs:550,endMs:1000}],
  }]});
  const requestPath=join(dir,'studio-animation.json');
  const url='/onboarding/'+id;
@@ -47,11 +52,14 @@ test('editorial approval queues animation, survives worker restarts, and unlocks
   await mkdir(bundle,{recursive:true});
   await mkdir(launcher,{recursive:true});
   await writeFile(join(bundle,'index.json'),indexJSON);
-  await writeFile(join(bundle,'production.json'),plan);
-  await writeFile(join(bundle,'timeline.json'),timeline);
-  await writeFile(join(bundle,image),'still');
-  const receipts=[['production.json',plan],['timeline.json',timeline],[image,'still']]
-   .map(([path,data])=>({path:'bundle/'+path,sha256:hash(data)}));
+  const files:Record<string,string|Buffer>={
+   'source.txt':script,'source-manifest.json':'{}','story.txt':script,'production.json':plan,'timeline.json':timeline,
+   [image]:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=','base64'),
+   ...Object.fromEntries(['narration.wav','sound.wav','music.wav'].map(path=>[path,wav(Buffer.alloc(48000),24000,1)])),
+  };
+  files[firstImage]=files[image];
+  await Promise.all(Object.entries(files).map(([path,data])=>writeFile(join(bundle,path),data)));
+  const receipts=Object.entries(files).map(([path,data])=>({path:'bundle/'+path,sha256:hash(data)}));
   const manifest={
    runId:id,sourceName:'Story.txt',bundleRevision:base,config:{bookId:'animated-book',sourceLanguage:'en'},
    stages:{bundle:{status:'complete',output:{path:'bundle/index.json',sha256:base},artifacts:receipts}},
@@ -61,6 +69,11 @@ test('editorial approval queues animation, survives worker restarts, and unlocks
   await writeFile(join(launcher,'run.sh'),`#!/bin/sh
 set -eu
 test "$1 $3 $4 $5" = 'animate --plain-codex --base ${base}'
+if [ "$#" -eq 7 ]; then
+ test "$6 $7" = '--picture ${image}'
+ printf 'picture started\n' > "$2/picture-start"
+ exit 0
+fi
 printf 'started\n' >> "$2/work-starts"
 while [ ! -f "$2/fail-animation" ]; do sleep 0.05; done
 exit 1
@@ -71,9 +84,24 @@ exit 1
   assert.equal(pending.complete,true);
   assert.equal(pending.milestones.animation.state,'waiting');
   assert.equal((await first.inject({method:'POST',url:url+'/animation'})).statusCode,409);
+  const preview=await first.inject({method:'POST',url:url+'/reader-preview',payload:{}});
+  assert.equal(preview.statusCode,200,preview.body);
+  const {key,book,illustrations}=preview.json();
+  const alternative=illustrations.find((item:{image:string})=>item.image!==book.cover);
+  assert.equal(alternative.label,'Door');
+  assert.equal((await first.inject(url+'/reader-preview-asset?'+new URLSearchParams({key,path:alternative.image}))).statusCode,200);
+  const selection={key,image:alternative.image};
+  const pictureUrl=url+'/reader-preview-illustration';
+  const pictureResult=await first.inject({method:'POST',url:pictureUrl,payload:selection});
+  assert.equal(pictureResult.statusCode,202,pictureResult.body);
+  assert.deepEqual(pictureResult.json(),{state:'queued',moving:true});
+  const pictureStatus=async()=>(await first.inject(pictureUrl+'?'+new URLSearchParams(selection))).json().state;
+  await until(pictureStatus,state=>state==='done');
+  assert.equal(await readFile(join(dir,'picture-start'),'utf8'),'picture started\n');
+  assert.deepEqual(await readJson(requestPath),{state:'queued',base});
   const review=(await first.inject(url+'/review')).json();
   assert.equal(review.phase,'editorial');
-  assert.equal(review.pictures[0].path,image);
+  assert.deepEqual(review.pictures.map((item:{path:string})=>item.path),[firstImage,image]);
   assert.equal(review.review.versions[0].clips[0].narration,undefined);
   const change=(action:string)=>first.inject({method:'POST',url:url+'/review',payload:{take:review.take,binding:review.binding,change:{action}}});
   assert.equal((await change('start-review')).statusCode,200);
@@ -107,9 +135,7 @@ exit 1
   const revisionDir=join(dir,'bundle-revisions',revision);
   await mkdir(revisionDir);
   await writeFile(join(revisionDir,'index.json'),JSON.stringify(activeIndex));
-  await writeFile(join(revisionDir,'production.json'),plan);
-  await writeFile(join(revisionDir,'timeline.json'),timeline);
-  await writeFile(join(revisionDir,image),'still');
+  await Promise.all(Object.entries(files).map(([path,data])=>writeFile(join(revisionDir,path),data)));
   await atomicJson(join(dir,'bundle-revisions',`prior-${base}.json`),manifest);
   const output={path:'bundle/index.json',sha256:revision};
   await atomicJson(join(dir,'manifest.json'),{...manifest,bundleRevision:revision,stages:{

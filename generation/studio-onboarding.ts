@@ -9,10 +9,10 @@ import type {FastifyInstance} from 'fastify';
 import yazl from 'yazl';
 import {z} from 'zod';
 import {HttpError} from './db.js';
-import {language as readerLanguage} from '../shared/book.js';
+import {language as readerLanguage,narrationEdition} from '../shared/book.js';
 import {atomicJson,hash,readJson} from '../shared/io.js';
 import {readPackage,references,validateContents} from '../shared/package.js';
-import {bundleIndex,packageOnboarding,publicationInput} from './onboarding-package.js';
+import {bundleIndex,packageOnboarding,publicationInput,sectionIllustration} from './onboarding-package.js';
 import {registerPublication} from './catalog-preview.js';
 import {onboardingMilestones,runPhase} from './onboarding-progress.js';
 import {availableReviewTakes,humanReviewMilestone,lockReview,registerOnboardingReview,reviewBundleBinding} from './onboarding-review.js';
@@ -24,6 +24,9 @@ const clipId=z.uuid();
 const runId=z.string().max(112).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*-\d+$/);
 const uploadLimit=12*1024*1024;
 const artifact=z.object({path:z.string(),sha256:z.string().regex(/^[a-f0-9]{64}$/)});
+const previewRemarkSelection=z.object({key:artifact.shape.sha256,language:readerLanguage,narrator:slug});
+const previewRemark=z.object({id:clipId,atMs:z.number().int().nonnegative(),note:z.string().trim().min(1).max(1800)});
+const previewRemarks=z.array(previewRemark.extend({passageId:z.string()}));
 const upload=z.object({
  bookId:slug,sourceLanguage:readerLanguage,
  narrations:z.array(z.object({language:readerLanguage,persona:slug,reference:z.string().regex(/^https:\/\/suno\.com\/song\/[a-f\d-]{36}$/i)
@@ -44,8 +47,9 @@ const recordedStage=z.object({status:z.string(),inputSha256:z.string().optional(
  downloadApproval:z.object({clipId,reason:z.string()}).optional()});
 const manifest=z.object({runId,bundleRevision:artifact.shape.sha256.optional(),sourceName:z.string(),config:z.object({bookId:slug,sourceLanguage:language,narrations:z.array(z.object({language,persona:slug})).optional()}),stages:z.record(z.string(),recordedStage)});
 const animationRequest=z.object({base:artifact.shape.sha256,state:z.enum(['queued','failed','done']),editorial:artifact.shape.sha256.optional()});
+const pictureAnimations=z.object({base:artifact.shape.sha256,pictures:z.record(z.string(),animationRequest.shape.state)});
 const animationPlan=z.object({sections:z.array(z.object({
- animation:z.array(z.object({layers:z.array(z.unknown()).nullish(),still:z.boolean().optional()})).nullish(),
+ animation:z.array(z.object({illustrationId:slug.optional(),layers:z.array(z.unknown()).nullish(),still:z.boolean().optional()})).nullish(),
 })).default([])});
 const contentTypes:Record<string,string>={'.json':'application/json; charset=utf-8','.txt':'text/plain; charset=utf-8','.png':'image/png','.wav':'audio/wav'};
 
@@ -113,6 +117,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
  const launcher=join(project,'generation','book-onboarding','run.sh');
  const workers=new Map<string,ChildProcess|null>();
  const animationWorkers=new Set<string>();
+ const pictureWorkers=new Map<string,string>();
  const animationStarts=new Set<string>();
  let closing=false;
  let recovery:ReturnType<typeof setInterval>|undefined;
@@ -134,6 +139,11 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
  async function animationJob(dir:string) {
   const record=animationRequest.safeParse(await optionalJSON(join(dir,'studio-animation.json')));
   return record.success?record.data:undefined;
+ }
+
+ async function pictureJobs(dir:string,base:string):Promise<z.infer<typeof pictureAnimations>> {
+  const record=pictureAnimations.safeParse(await optionalJSON(join(dir,'studio-picture-animation.json')));
+  return record.success&&record.data.base===base?record.data:{base,pictures:{}};
  }
 
  async function onboardingRunning(id:string,dir:string,state:z.infer<typeof manifest>) {
@@ -231,7 +241,21 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    const book=validateContents(files);
    const assets=new Map([...references(book)].filter(path=>path.startsWith('art/')||path.startsWith('audio/'))
     .map(path=>[path,files.get(path)!]));
-   return {book,assets};
+   const illustrations=new Map<string,{source:string;story:(typeof index.stories)[number];section:number;group:string;label:string}>();
+   const backgrounds=new Set(book.scenes.map(scene=>scene.background));
+   for(const [i,story] of index.stories.entries()){
+    for(const source of story.illustrations??[]){
+     const name=/^(\d+)-([a-z0-9-]+)\.png$/.exec(basename(source));
+     if(!name)continue;
+     const section=Number(name[1]),stem=`art/story-${i+1}-section-${section}`,group=stem+'.png';
+     if(!backgrounds.has(group))continue;
+     const image=source===sectionIllustration(story,section)?group:`${stem}-${name[2]}.png`;
+     const label=name[2].replaceAll('-',' ').replace(/^./u,letter=>letter.toUpperCase());
+     illustrations.set(image,{source,story,section,group,label});
+    }
+   }
+   return {book,assets,illustrations,audioHashes:new Map([...assets].filter(([path])=>path.startsWith('audio/'))
+    .map(([path,data])=>[path,hash(data)]))};
   } finally {await rm(temporary,{recursive:true,force:true});}
  }
 
@@ -249,10 +273,11 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   return {...checks,editorialReview,animation,humanReview};
  }
 
- async function start(id:string,dir:string,options:{approval?:string;animation?:string}={}) {
+ async function start(id:string,dir:string,options:{approval?:string;animation?:string;picture?:string}={}) {
   if(closing||workers.has(id))throw new HttpError(409,'This onboarding run is already active');
   workers.set(id,null);
   if(options.animation)animationWorkers.add(id);
+  if(options.picture)pictureWorkers.set(id,options.picture);
   let log;
   try {
    if(await locked(join(dir,'studio.lock'))||await locked(join(dir,'run.lock')))throw new HttpError(409,'This onboarding run is already active');
@@ -262,6 +287,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    if(closing)throw new HttpError(503,'The studio is shutting down');
    const args=['-n','-E','75',join(dir,'studio.lock'),'sh',launcher,options.animation?'animate':'resume',dir,'--plain-codex'];
    if(options.animation)args.push('--base',options.animation);
+   if(options.picture)args.push('--picture',options.picture);
    if(options.approval)args.push('--approve-download',options.approval);
    const child=spawn('flock',args,{cwd:project,env,detached:true,stdio:['ignore',log.fd,log.fd]});
    workers.set(id,child);
@@ -269,20 +295,32 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    child.once('close',(code,signal)=>{
     void (async()=>{
      try{
-      if(options.animation&&!closing&&!signal&&code!==75){
-       const current=await animationJob(dir);
-       if(current?.base===options.animation)await atomicJson(join(dir,'studio-animation.json'),{...current,state:code===0?'done':'failed'});
+      const {animation:base,picture}=options;
+      if(base&&!closing&&!signal&&code!==75){
+       const state=code===0?'done':'failed';
+       if(picture){
+        await lockReview(dir,async()=>{
+         const job=await pictureJobs(dir,base);
+         if(job.pictures[picture]==='queued'){
+          job.pictures[picture]=state;
+          await atomicJson(join(dir,'studio-picture-animation.json'),job);
+         }
+        });
+       }else{
+        const current=await animationJob(dir);
+        if(current?.base===base)await atomicJson(join(dir,'studio-animation.json'),{...current,state});
+       }
       }
      }catch(error){api.log.error(error);}
-     finally{animationWorkers.delete(id);workers.delete(id);}
+     finally{pictureWorkers.delete(id);animationWorkers.delete(id);workers.delete(id);}
     })();
    });
-  } catch(error) {animationWorkers.delete(id);workers.delete(id);throw error;}
+  } catch(error) {pictureWorkers.delete(id);animationWorkers.delete(id);workers.delete(id);throw error;}
   finally {await log?.close();}
  }
 
- async function pickUpAnimation(id:string,dir:string,base:string) {
-  try{await start(id,dir,{animation:base});}
+ async function pickUpAnimation(id:string,dir:string,base:string,picture?:string) {
+  try{await start(id,dir,{animation:base,picture});}
   catch(error){if(!(error instanceof HttpError&&error.statusCode===409))throw error;}
  }
 
@@ -309,11 +347,18 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
     try{
      const {dir,state}=await load(entry.name);
      const binding=reviewBundleBinding(state.stages);
-     if(!binding||!await access(join(dir,`studio-editorial-${binding}.json`)).then(()=>true,()=>false))continue;
-     const queued=await lockReview(dir,async()=>queueAnimation(await completedIndex(entry.name)));
-     if(!queued)continue;
-     const job=await animationJob(dir);
-     if(job?.state==='queued'&&job.base===queued.base&&job.editorial===queued.editorialBinding&&await codexReady())await pickUpAnimation(entry.name,dir,job.base);
+     if(!binding)continue;
+     if(await access(join(dir,`studio-editorial-${binding}.json`)).then(()=>true,()=>false)){
+      const queued=await lockReview(dir,async()=>queueAnimation(await completedIndex(entry.name)));
+      const job=await animationJob(dir);
+      if(queued&&job?.state==='queued'&&job.base===queued.base&&job.editorial===queued.editorialBinding){
+       if(await codexReady())await pickUpAnimation(entry.name,dir,job.base);
+       continue;
+      }
+     }
+     const base=state.stages.bundle.output!.sha256;
+     const picture=Object.entries((await pictureJobs(dir,base)).pictures).find(([,status])=>status==='queued')?.[0];
+     if(picture&&await codexReady())await pickUpAnimation(entry.name,dir,base,picture);
     }catch(error){if(!(error instanceof HttpError&&error.statusCode===409))api.log.error(error);}
    }
   }finally{recovering=false;}
@@ -487,28 +532,118 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   readerPreviews.set(key,preview);
   while(readerPreviews.size>2)readerPreviews.delete(readerPreviews.keys().next().value!);
   try {
-   const {book}=await preview.package;
+   const {book,illustrations}=await preview.package;
    if(reviewBundleBinding((await completedIndex(id)).state.stages)!==revision){
     throw new HttpError(409,'The verified bundle changed. Reload the reader preview.');
    }
-   return reply.header('Cache-Control','no-store').send({book,key});
+   return reply.header('Cache-Control','no-store').send({book,key,
+    illustrations:[...illustrations].map(([image,{group,label}])=>({image,group,label}))});
   } catch(error){
    if(readerPreviews.get(key)===preview)readerPreviews.delete(key);
    throw error;
   }
  });
 
+ async function currentReaderPreview(id:string,key:string){
+  const run=await completedIndex(id);
+  const preview=readerPreviews.get(key);
+  if(!preview||preview.id!==id||preview.revision!==reviewBundleBinding(run.state.stages)){
+   throw new HttpError(409,'Reload the reader preview to load this book.');
+  }
+  return {...run,package:await preview.package};
+ }
+
  api.get('/onboarding/:id/reader-preview-asset',async(req,reply)=>{
   const {id}=idParam.parse(req.params);
   const {key,path}=z.object({key:artifact.shape.sha256,path:z.string().max(768)}).parse(req.query);
-  const {state}=await completedIndex(id);
-  const preview=readerPreviews.get(key);
-  if(!preview||preview.id!==id||preview.revision!==reviewBundleBinding(state.stages)){
-   throw new HttpError(409,'Reload the reader preview to load this book.');
+  const run=await currentReaderPreview(id,key);
+  const data=run.package.assets.get(path);
+  const picture=run.package.illustrations.get(path);
+  if(!data&&picture){
+   const {file}=await run.verifiedFile(picture.source);
+   return reply.header('Cache-Control','no-store').type(contentTypes['.png']).send(createReadStream(file));
   }
-  const data=(await preview.package).assets.get(path);
   if(!data)throw new HttpError(404,'This file is unavailable in the reader package.');
   return reply.header('Cache-Control','no-store').type(contentTypes[extname(path)]).send(data);
+ });
+
+ async function readerRemarkContext(id:string,selection:z.infer<typeof previewRemarkSelection>){
+  const {dir,package:{book,audioHashes}}=await currentReaderPreview(id,selection.key);
+  const base=book.editions[selection.language];
+  if(!base||(selection.narrator!=='default'&&!base.narrations?.some(voice=>voice.id===selection.narrator))){
+   throw new HttpError(404,'The selected narration is unavailable.');
+  }
+  const edition=narrationEdition(base,selection.narrator);
+  // A new illustration or animation keeps the same recording and speech timings.
+  const binding=hash([selection.language,selection.narrator,audioHashes.get(edition.audio),edition.duration,
+   edition.passages.map(({id,words})=>[id,words])]);
+  const path=join(dir,`studio-reader-remarks-${binding}.json`);
+  return {dir,path,edition};
+ }
+
+ api.get('/onboarding/:id/reader-preview-remarks',async(req,reply)=>{
+  const {id}=idParam.parse(req.params);
+  const {path}=await readerRemarkContext(id,previewRemarkSelection.parse(req.query));
+  return reply.header('Cache-Control','no-store').send({remarks:previewRemarks.parse(await optionalJSON(path)??[])});
+ });
+
+ api.post('/onboarding/:id/reader-preview-remarks',async(req,reply)=>{
+  const {id}=idParam.parse(req.params);
+  const {remark,...selection}=previewRemarkSelection.extend({remark:previewRemark}).parse(req.body);
+  const {dir}=await load(id);
+  return lockReview(dir,async()=>{
+   const {path,edition}=await readerRemarkContext(id,selection);
+   if(remark.atMs>edition.duration)throw new HttpError(400,'The playback position is outside this narration.');
+   const remarks=previewRemarks.parse(await optionalJSON(path)??[]);
+   if(!remarks.some(saved=>saved.id===remark.id)){
+    const passage=edition.passages.findLast(item=>item.words[0].start<=remark.atMs)??edition.passages[0];
+    remarks.push({...remark,passageId:passage.id});
+    remarks.sort((a,b)=>a.atMs-b.atMs);
+    await atomicJson(path,remarks);
+   }
+   return reply.header('Cache-Control','no-store').send({remarks});
+  });
+ });
+
+ const readerPictureSelection=z.object({key:artifact.shape.sha256,image:z.string().max(768)});
+ async function readerPicture(id:string,{key,image}:z.infer<typeof readerPictureSelection>){
+  const run=await currentReaderPreview(id,key);
+  const shown=run.package.illustrations.get(image);
+  if(!shown)throw new HttpError(404,'This illustration is unavailable in the reader preview.');
+  const {source:picture,story,section}=shown;
+  const base=run.state.stages.bundle.output!.sha256;
+  const plan=animationPlan.parse(await readJson((await run.verifiedFile(story.metadata)).file));
+  const illustrationId=basename(picture,'.png').replace(/^\d+-/u,'');
+  const moving=plan.sections[section-1]?.animation?.some(shot=>shot.illustrationId===illustrationId&&!shot.still&&
+   (run.index.deferredAnimation||!shot.layers?.length))??false;
+  const job=await pictureJobs(run.dir,base);
+  return {run,job,picture,moving};
+ }
+
+ api.get('/onboarding/:id/reader-preview-illustration',async(req,reply)=>{
+  const {id}=idParam.parse(req.params);
+  const {run,job,picture,moving}=await readerPicture(id,readerPictureSelection.parse(req.query));
+  const completed=run.state.stages.animation?.output?.sha256===job.base;
+  const state=completed?'done':pictureWorkers.get(id)===picture?'running':job.pictures[picture]??'waiting';
+  return reply.header('Cache-Control','no-store').send({state,moving});
+ });
+
+ api.post('/onboarding/:id/reader-preview-illustration',async(req,reply)=>{
+  const {id}=idParam.parse(req.params);
+  const selection=readerPictureSelection.parse(req.body);
+  const {dir}=await load(id);
+  const result=await lockReview(dir,async()=>{
+   const {run,job,picture,moving}=await readerPicture(id,selection);
+   await run.verifiedFile(picture);
+   const previous=job.pictures[picture];
+   if(previous!=='queued'&&previous!=='done'){
+    job.pictures[picture]=moving?'queued':'done';
+    await atomicJson(join(dir,'studio-picture-animation.json'),job);
+   }
+   return {state:job.pictures[picture],moving};
+  });
+  if(result.state==='queued')void recoverAnimation().catch(error=>api.log.error(error));
+  return reply.code(202).header('Cache-Control','no-store').send(result);
  });
 
  api.post('/onboarding/:id/publish',async(req,reply)=>{
