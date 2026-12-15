@@ -300,7 +300,8 @@ function reviewPassages(version, narration) {
 }
 function playbackPoint() {
  if (dom.audio.hidden || dom.audio.dataset.clip !== clipId) return null;
- return Math.round((pendingSeek || dom.audio.currentTime) * 1000);
+ const atMs = Math.round((pendingSeek || dom.audio.currentTime) * 1000);
+ return embedded ? Math.min(atMs, current().clip.durationMs) : atMs;
 }
 function issueArea() {
  if (embedded&&dom['issue-area'].value) return dom['issue-area'].value;

@@ -407,12 +407,13 @@ try {
   const body=route.request().method()==='POST'?route.request().postDataJSON():null;
   const take=takes.find(item=>item.language===(body?.take.language??url.searchParams.get('language')))??takes[0];
   const clip={id:'passage-1',lang:take.language,voice:take.persona,label:'Section 1 · Passage 1',
-   text:take.language==='en'?'Peter went into the garden.':'Pedro entró en el jardín.',narration:'narration',cues:[]};
+   text:take.language==='en'?'Peter went into the garden.':'Pedro entró en el jardín.',narration:'narration',durationMs:1000,cues:[]};
   if(body){
    assert.equal(body.binding,'a'.repeat(64));
    assert.equal(body.change.action,'issue');
    assert.equal(body.change.kind,'Text');
    assert.equal(body.change.note,'Check this sentence.');
+   assert.equal(body.change.atMs,1000);
    savedNote=true;
   }
   return route.fulfill({json:{book:{id:'rabbit',title:'Peter Rabbit',prepared:true,status:'Ready for review'},
@@ -431,6 +432,7 @@ try {
  await studio.getByRole('heading',{name:'Review Studio',exact:true}).waitFor();
  await studio.getByText('Peter went into the garden.',{exact:true}).waitFor();
  assert.equal(await page.locator('#resume-run').isVisible(),false);
+ await studio.locator('#audio').evaluate(audio=>Object.defineProperty(audio,'currentTime',{value:1.045}));
  await studio.getByLabel('Note about').selectOption('Text');
  await studio.getByLabel('What should change?').fill('Check this sentence.');
  await studio.getByRole('button',{name:'Add issue'}).click();
