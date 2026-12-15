@@ -157,7 +157,8 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
  }
 
  async function milestones(dir:string,state:z.infer<typeof manifest>,running:boolean,index?:z.infer<typeof bundleIndex>){
-  const checks=await onboardingMilestones(dir,state.config,state.stages,running);
+  const revision=state.bundleRevision?{directory:bundleRoot(dir,state),artifacts:state.stages.bundle?.artifacts??[]}:undefined;
+  const checks=await onboardingMilestones(dir,state.config,state.stages,running,revision);
   if(!index&&!running&&state.stages.bundle?.status==='complete'&&!state.config.narrations?.length){
    const parsed=bundleIndex.safeParse(await optionalJSON(join(bundleRoot(dir,state),'index.json')));
    if(parsed.success)index=parsed.data;
