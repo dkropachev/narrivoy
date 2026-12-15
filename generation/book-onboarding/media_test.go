@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -44,6 +45,18 @@ func TestChromaCutoutKeepsMarginAndCleansOnlyEdgeSpill(t *testing.T) {
 	}
 	if pixel := cutout.At(6, 6); pixel != purple {
 		t.Fatalf("interior color changed: %v", pixel)
+	}
+	input.SetNRGBA(5, 5, key)
+	encoded.Reset()
+	if err := png.Encode(&encoded, input); err != nil {
+		t.Fatal(err)
+	}
+	cutout, err = chromaCutout(encoded.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pixel := cutout.At(6, 6).(color.NRGBA); pixel.R > pixel.G || pixel.B > pixel.G {
+		t.Fatalf("diagonal spill beside an interior hole was retained: %+v", pixel)
 	}
 }
 
@@ -158,6 +171,46 @@ func TestResumeRejectedIllustrations(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(saved.root, path)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMotionRetryEditsLastRejectedCandidate(t *testing.T) {
+	f, _, editor, media := setupFixture(t, "The cat steps forward.")
+	work := f.state
+	provider := &retryMedia{fixture: f}
+	media.media = provider
+	if err := work.update("story/metadata/approval", stage{Status: "complete"}); err != nil {
+		t.Fatal(err)
+	}
+	ref := artifact{"approved.png", digest(f.png)}
+	if err := os.WriteFile(filepath.Join(work.root, ref.Path), f.png, 0600); err != nil {
+		t.Fatal(err)
+	}
+	reviews := 0
+	f.edit = func(_ context.Context, call editorialCall, out any) (any, error) {
+		if call.role == "image-reviewer" {
+			reviews++
+			if reviews <= 2 {
+				return verdict{false, []string{fmt.Sprintf("Repair the gap %d.", reviews)}}, nil
+			}
+		}
+		return out, nil
+	}
+	ctx := context.Background()
+	const prompt = "Remove the cat and fill the gap."
+	var rejected *motionArtworkRejected
+	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", prompt, ref, false); !errors.As(err, &rejected) {
+		t.Fatalf("expected actionable review rejection, got %v", err)
+	}
+	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", prompt, ref, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(provider.prompts) != 3 || reviews != 3 || !strings.Contains(provider.prompts[2], "Repair the gap 2.") {
+		t.Fatalf("expected resume to edit from the last review: prompts=%v reviews=%d", provider.prompts, reviews)
+	}
+	lastRefs := provider.imageRefs[2]
+	if len(lastRefs) != 2 || !strings.Contains(lastRefs[0], "/candidate-2/") || lastRefs[1] != filepath.Join(work.root, ref.Path) {
+		t.Fatalf("last candidate must be the edit target, followed by the approved still: %v", lastRefs)
 	}
 }
 
