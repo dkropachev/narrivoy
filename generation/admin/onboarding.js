@@ -271,6 +271,8 @@ export function setupOnboarding(session){
  }
  function updateControls(){
   $('start-onboarding').disabled=busy||!ready;
+  const animation=$('start-animation');
+  if(animation)animation.disabled=busy||!ready;
   for(const id of ['export-run','stop-run'])$(id).disabled=busy;
   $('publish-package').disabled=busy;
   $('submit-status').dataset.busy=String(busy);
@@ -550,9 +552,14 @@ export function setupOnboarding(session){
   if(trigger?.dataset.progress!==book.runId)$('run-progress').innerHTML=progressButton(book);
   bindProgress($('run-page-view'),[book]);
   const findingsWereOpen=$('run-milestones').querySelector('.plan-blocker details')?.open;
+  const animationWasFocused=document.activeElement?.id==='start-animation';
   $('run-milestones').innerHTML=pipelineDetails(book,true);
   const findings=$('run-milestones').querySelector('.plan-blocker details');
   if(findings&&findingsWereOpen)findings.open=true;
+  if(animationWasFocused){
+   const target=$('start-animation')??$('run-milestones').querySelector('[data-stage="animation"]');
+   if(target){target.tabIndex=target.tagName==='BUTTON'?0:-1;target.focus({preventScroll:true});}
+  }
  }
  function queueRunRefresh(id,delay){
   if(listVisible('run-page'))polling=setTimeout(()=>void action(()=>updateRun(id)),delay);
@@ -586,7 +593,7 @@ export function setupOnboarding(session){
   const awaitsApproval=stage==='awaiting-approval';
   $('approval-shortcut').hidden=!awaitsApproval;
   $('resume-run').hidden=run.complete||run.running||awaitsApproval;
-  $('recheck-bundle').hidden=!run.complete;
+  $('recheck-bundle').hidden=!run.complete||!!run.revised||['queued','running'].includes(run.milestones?.animation?.state);
   $('stop-run').hidden=!run.running;
   if(focused?.hidden&&['resume-run','recheck-bundle','stop-run','approval-shortcut'].includes(focused.id))$('run-state').focus({preventScroll:true});
   $('export-run').hidden=!run.complete;
@@ -608,14 +615,15 @@ export function setupOnboarding(session){
   $('log-details').hidden=!run.log;
   $('run-log').textContent=run.log??'';
   renderStages(run.stages);renderApprovals(run.stages,run.running);renderBundle(run.bundle,id);updateControls();
-  if(!run.complete)queueRunRefresh(id,run.running?2500:8000);
+  if(['queued','running'].includes(run.milestones?.animation?.state))queueRunRefresh(id,2500);
+  else if(!run.complete)queueRunRefresh(id,run.running?2500:8000);
  }
  async function operate(operation,body={}){
   if(busy||!selected)return;
   const id=selected;
   clearTimeout(polling);++requestNumber;busy=true;updateControls();
   try{
-   notice(operation==='/stop'?'Stopping run…':'Resuming run…');
+   notice(operation==='/animation'?'Queuing animation…':operation==='/stop'?'Stopping run…':'Resuming run…');
    await api(`/onboarding/${id}${operation}`,body);
    if(selected===id){notice('');await updateRun(id);}
   }catch(error){if(selected===id)queueRunRefresh(id,8000);throw error;}
@@ -623,6 +631,9 @@ export function setupOnboarding(session){
  }
  $('resume-run').onclick=()=>action(()=>operate('/resume'));
  $('recheck-bundle').onclick=()=>action(()=>operate('/resume'));
+ $('run-milestones').addEventListener('click',event=>{
+  if(event.target.closest('#start-animation'))void action(()=>operate('/animation'));
+ });
  $('stop-run').onclick=()=>action(()=>operate('/stop'));
  $('export-run').onclick=()=>action(async()=>{
   const id=selected;
@@ -661,7 +672,7 @@ export function setupOnboarding(session){
   if(document.hidden){clearTimeout(polling);clearTimeout(listTimer);return;}
   if(listVisible('runs'))void refreshLists('runs');
   else if(hosted&&listVisible('onboarding'))void refreshLists('onboarding');
-  else if(!busy&&listVisible('run-page')&&!currentBundle)void action(()=>selected?updateRun(selected):loadRuns());
+  else if(!busy&&listVisible('run-page'))void action(()=>selected?updateRun(selected):loadRuns());
  });
 
  return {

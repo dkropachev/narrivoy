@@ -13,6 +13,7 @@ type Configuration = {
  sourceLanguage:string;
  narrations?:{language:string;persona:string}[];
 };
+type BundleRevision = {directory:string;artifacts:readonly {path:string}[]};
 type Milestone = {state:'done'|'running'|'blocked'|'approval'|'waiting'|'queued'|'skipped';detail?:string;findings?:string[]};
 
 const storyMap=z.object({stories:z.array(z.object({id:z.string().regex(/^[a-z0-9-]+$/)})).min(1)});
@@ -58,22 +59,32 @@ export function runPhase(stages:Record<string,Checkpoint>,running:boolean){
  return 'queued';
 }
 
-export async function onboardingMilestones(dir:string,config:Configuration,stages:Record<string,Checkpoint>,running:boolean){
+export async function onboardingMilestones(dir:string,config:Configuration,stages:Record<string,Checkpoint>,
+ running:boolean,revision?:BundleRevision){
+ const directory=revision?.directory??join(dir,'bundle');
+ const verified=revision&&Object.fromEntries(revision.artifacts.map(({path})=>[path,{status:'complete'}]));
  const manifest=stages['source-manifest'];
- const layout=manifest?.status==='complete'?await readRecord(dir,'bundle/source-manifest.json',storyMap):undefined;
+ const layout=manifest?.status==='complete'?await readRecord(directory,'source-manifest.json',storyMap):undefined;
  const stories=layout?.stories??[];
  const planKeys=stories.map(({id})=>`${id}/metadata/approval`);
  const plans=await Promise.all(stories.map(({id},index)=>stages[planKeys[index]]?.status==='complete'
-  ?readRecord(dir,`bundle/stories/${id}/production.json`,production):undefined));
+  ?readRecord(directory,`stories/${id}/production.json`,production):undefined));
  const plansKnown=stories.length>0&&plans.every(Boolean);
  const media={art:[] as string[],effects:[] as string[],music:[] as string[]};
  const voice:string[]=[],mix:string[]=[];
  const takes=config.narrations??[];
  for(const [index,{id}] of stories.entries()){
   for(const [sectionNumber,section] of (plans[index]?.sections??[]).entries()){
-   const prefix=`${id}/media/section-${String(sectionNumber+1).padStart(4,'0')}`;
-   for(const image of section.illustrations??[])media.art.push(`${prefix}/image-${image.id}`);
-   for(const cue of section.cues??[])media[cue.kind==='sound'?'effects':'music'].push(`${prefix}/${cue.kind}-${cue.id}`);
+   const number=String(sectionNumber+1).padStart(4,'0');
+   const prefix=`${id}/media/section-${number}`;
+   const story=`bundle/stories/${id}`;
+   for(const image of section.illustrations??[]){
+    media.art.push(revision?`${story}/illustrations/${number}-${image.id}.png`:`${prefix}/image-${image.id}`);
+   }
+   for(const cue of section.cues??[]){
+    const key=`${cue.kind}-${cue.id}`;
+    media[cue.kind==='sound'?'effects':'music'].push(revision?`${story}/assets/${number}-${key}.wav`:`${prefix}/${key}`);
+   }
   }
   for(const {language,persona} of takes){
    const prefix=`${id}/narration/${language}/${persona}`;
@@ -83,9 +94,10 @@ export async function onboardingMilestones(dir:string,config:Configuration,stage
  }
  const keys=Object.keys(stages);
  const family=(pattern:RegExp)=>keys.filter(key=>pattern.test(key));
- function status(expected:string[],observed:string[],known:boolean,completeDetail:string):Milestone{
-  const details=[...new Set([...expected,...observed])].map(key=>stages[key]).filter(Boolean);
-  const done=expected.filter(key=>stages[key]?.status==='complete').length;
+ function status(expected:string[],observed:string[],known:boolean,completeDetail:string,
+  records:Record<string,Checkpoint>=stages):Milestone{
+  const details=[...new Set([...expected,...observed])].map(key=>records[key]).filter(Boolean);
+  const done=expected.filter(key=>records[key]?.status==='complete').length;
   if(known&&expected.length===0)return {state:'skipped',detail:'The approved production plan requires no work here.'};
   if(known&&done===expected.length)return {state:'done',detail:completeDetail};
   const approval=details.find(stage=>stage.downloadApproval||stage.pendingSunoDownloadIds?.length);
@@ -95,6 +107,9 @@ export async function onboardingMilestones(dir:string,config:Configuration,stage
   if(running&&details.some(stage=>stage.status==='running'))return {state:'running',
    detail:known&&expected.length>1?`${done} of ${expected.length} checkpoints completed.`:undefined};
   return {state:'waiting',detail:done?`${done} checkpoints completed so far.`:undefined};
+ }
+ function mediaStatus(expected:string[],pattern:RegExp,detail:string){
+  return status(expected,revision?[]:family(pattern),plansKnown,detail,verified);
  }
  const extract=status(['extract'],[],true,'Source text extracted.');
  if(extract.state==='waiting'&&runPhase(stages,running)==='queued')extract.state='queued';
@@ -114,10 +129,10 @@ export async function onboardingMilestones(dir:string,config:Configuration,stage
  return {
   extract,sections:status(['source-manifest'],[],true,'Story boundaries and sections recorded.'),
   plan,translation,
-  art:status(media.art,family(/\/media\/section-\d+\/image-/),plansKnown,'All planned illustrations checked.'),
+  art:mediaStatus(media.art,/\/media\/section-\d+\/image-/,'All planned illustrations checked.'),
   voice:status(voice,family(/\/narration\/.+\/(?:assembled|section-\d+-passage-\d+)$/),stories.length>0&&takes.length>0,'All configured narrations assembled.'),
-  effects:status(media.effects,family(/\/media\/section-\d+\/sound-/),plansKnown,'All planned sound effects checked.'),
-  music:status(media.music,family(/\/media\/section-\d+\/music-/),plansKnown,'All planned background music checked.'),
+  effects:mediaStatus(media.effects,/\/media\/section-\d+\/sound-/,'All planned sound effects checked.'),
+  music:mediaStatus(media.music,/\/media\/section-\d+\/music-/,'All planned background music checked.'),
   mix:status(mix,family(/\/narration\/.+\/timed-tracks$/),stories.length>0&&takes.length>0,'Audio timing and mix verified for all takes.'),
   bundle:status(['bundle'],[],true,'Bundle ready for editorial review.'),
  };

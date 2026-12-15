@@ -25,7 +25,8 @@ const usage = `Usage:
   npm run book:onboard -- run MANUSCRIPT --config CONFIG [--plain-codex]
   npm run book:onboard -- prepare MANUSCRIPT --config CONFIG [--plain-codex]
   npm run book:onboard -- status RUN_DIR
-  npm run book:onboard -- resume RUN_DIR [--plain-codex] [--approve-download CLIP_ID ...]`
+  npm run book:onboard -- resume RUN_DIR [--plain-codex] [--approve-download CLIP_ID ...]
+  npm run book:onboard -- animate RUN_DIR --base INDEX_SHA256 [--plain-codex]`
 
 const runtimeDirectory = ".runtime/book-onboarding"
 
@@ -259,7 +260,7 @@ func cli(ctx context.Context, args []string) (err error) {
 	action, path := args[0], args[1]
 	flags := flag.NewFlagSet(action, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	var config string
+	var config, base string
 	var approvals approvalsList
 	var plain bool
 	switch action {
@@ -269,6 +270,9 @@ func cli(ctx context.Context, args []string) (err error) {
 	case "resume":
 		flags.BoolVar(&plain, "plain-codex", false, "use the regular signed-in Codex profile")
 		flags.Var(&approvals, "approve-download", "authorize a pending Suno download credit")
+	case "animate":
+		flags.BoolVar(&plain, "plain-codex", false, "use the regular signed-in Codex profile")
+		flags.StringVar(&base, "base", "", "verified bundle index checksum")
 	case "status":
 	default:
 		return errors.New(usage)
@@ -324,11 +328,14 @@ func cli(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	defer unlock()
-	if action == "resume" {
+	if action == "resume" || action == "animate" {
 		state, err = loadRun(state.root)
 		if err != nil {
 			return err
 		}
+	}
+	if action == "animate" {
+		return animateBundle(ctx, project, state, base, plain)
 	}
 	if state.data.BundleRevision != "" {
 		return fmt.Errorf("this run uses a verified bundle revision; open it in Review Studio")

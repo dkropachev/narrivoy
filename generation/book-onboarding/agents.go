@@ -140,7 +140,7 @@ func schemas() map[string]schema {
 	pose := obj(schema{"x": number, "y": number, "scale": number, "turn": number, "opacity": number})
 	layer := obj(schema{"id": str, "brief": str, "width": number, "height": number, "from": pose, "to": pose, "motion": anchors})
 	animatedFields["animation"] = arr(obj(schema{"id": str, "illustrationId": str, "action": str, "evidence": anchor,
-		"anchors": anchors, "background": str, "layers": arr(layer), "stillAfter": str}))
+		"anchors": anchors, "background": str, "layers": arr(layer), "stillAfter": str, "still": scalar("boolean")}))
 	animatedSection := obj(animatedFields)
 	sound := obj(schema{"seed": integer, "durationMs": integer, "layers": arr(obj(schema{
 		"wave": enumeration("sine", "triangle", "noise"), "startMs": integer, "durationMs": integer, "gain": number,
@@ -152,6 +152,7 @@ func schemas() map[string]schema {
 	return map[string]schema{
 		"reader": reader, "seam": reader, "author": section, "fixer": section, "reviewer": review,
 		"animation-author": animatedSection, "animation-fixer": animatedSection,
+		"motion-director":     obj(schema{"still": scalar("boolean"), "background": str, "layers": arr(layer)}),
 		"production-reviewer": obj(schema{"approved": scalar("boolean"), "findings": arr(str), "bookRules": arr(str)}),
 		"illustrator":         obj(schema{"prompt": str}), "image-reviewer": review,
 		"sound": sound, "music": music,

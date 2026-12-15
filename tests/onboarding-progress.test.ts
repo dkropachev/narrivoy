@@ -40,6 +40,34 @@ test('onboarding verifies all expected work and reports parallel checkpoints ind
  assert.equal(runPhase(state,false),'awaiting-approval');
 });
 
+test('completed revisions use their own production plan and verified assets for progress',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'narrivoy-progress-revision-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const revision={directory:join(root,'bundle-revisions','current'),artifacts:[
+  {path:'bundle/stories/story-001/assets/0001-music-ending.wav'},
+  {path:'bundle/stories/story-001/assets/0001-sound-rustle.wav'},
+  {path:'bundle/stories/story-001/illustrations/0001-cover.png'},
+ ]};
+ for(const directory of [join(root,'bundle'),revision.directory]){
+  const story=join(directory,'stories','story-001');
+  await mkdir(story,{recursive:true});
+  await writeFile(join(directory,'source-manifest.json'),JSON.stringify({stories:[{id:'story-001'}]}));
+  const cues=directory===revision.directory?[{kind:'music',id:'ending'},{kind:'sound',id:'rustle'}]:[];
+  await writeFile(join(story,'production.json'),JSON.stringify({sections:[{illustrations:[{id:'cover'}],cues}]}));
+ }
+ const stages={
+  'source-manifest':{status:'complete'},'story-001/metadata/approval':{status:'complete'},
+  'story-001/media/section-0001/music-ending':{status:'complete'},
+  bundle:{status:'complete'},
+ };
+ const config={sourceLanguage:'en'};
+ assert.equal((await onboardingMilestones(root,config,stages,false)).music.state,'skipped');
+ const active=await onboardingMilestones(root,config,stages,false,revision);
+ for(const area of ['art','effects','music'] as const)assert.equal(active[area].state,'done');
+ revision.artifacts.shift();
+ assert.equal((await onboardingMilestones(root,config,stages,false,revision)).music.state,'waiting');
+});
+
 test('blocked production plans retain actionable findings from current and older runs',async()=>{
  const config={sourceLanguage:'en'};
  const approval='story-001/metadata/approval';

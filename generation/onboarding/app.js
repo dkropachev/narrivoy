@@ -17,8 +17,10 @@ const trackAreas = {mix:'Mix', narration:'Narration', sound:'Sound', music:'Musi
 let workspace, bookId, detail, versionNo, language, clipId, track = 'mix';
 let showAll = false, page = 'review', snapshot, running = false, timer, selectionToken = 0;
 let pendingSeek;
+let playOnLoad = false;
 let sceneFrame;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let motionOverride;
 const scenePictures = new Map();
 
 function node(tag, text, className) {
@@ -267,7 +269,9 @@ function renderScene() {
  const stage = dom['scene-image'];
  const at = (pendingSeek ?? dom.audio.currentTime) * 1000;
  const scene = clip.visuals?.findLast(change => change.startMs <= at);
- const layers = reducedMotion.matches ? undefined : scene?.layers;
+ const animate = motionOverride ?? !reducedMotion.matches;
+ dom['animate-illustrations'].checked = animate;
+ const layers = animate ? scene?.layers : undefined;
  const layered = !!layers?.length;
  const finalStill = scene?.stillAfter && scene.layers?.every(layer => at >= layer.endMs) && scene.stillAfter;
  const path = (layered && scene.background) || finalStill || scene?.image || clip.image;
@@ -295,6 +299,16 @@ function refreshScenePlayback() {
  renderScene();
  if (!dom.audio.paused && !dom.audio.ended) sceneFrame=requestAnimationFrame(refreshScenePlayback);
 }
+function animationCues(version) {
+ return version.clips.filter(clip=>clip.lang===language&&(clip.mix||clip.narration)).flatMap(clip=>
+  (clip.visuals??[]).filter(scene=>scene.layers?.some(layer=>layer.startMs>=0&&layer.startMs<clip.durationMs))
+   .map(scene=>({id:clip.id,at:Math.min(...scene.layers.filter(layer=>layer.startMs>=0).map(layer=>layer.startMs))/1000})));
+}
+function playMotion() {
+ void dom.audio.play().catch(error=>{
+  if(error.name!=='AbortError')announce('Press play on the audio player to watch this animation.');
+ });
+}
 function renderClip(review, version, clip) {
  if (!clip) return;
  const needed = new Set([clip.image,...(clip.visuals??[]).flatMap(scene=>[
@@ -312,7 +326,7 @@ function renderClip(review, version, clip) {
  dom['voice-credit'].textContent = clip.voice ?? '';
  if (!clip[track]) track = clip.mix ? 'mix' : 'narration';
  const sameSection = dom.audio.dataset.clip === clip.id && dom.audio.dataset.binding === (detail.binding ?? '');
- if (!sameSection) pendingSeek = undefined;
+ if (!sameSection) {pendingSeek = undefined;playOnLoad = false;}
  dom.audio.dataset.clip = clip.id;
  dom.audio.dataset.binding = detail.binding ?? '';
  dom.tracks.replaceChildren(...Object.entries(trackNames).filter(([name])=>name!=='music'||embedded).map(([name,label]) => {
@@ -328,6 +342,7 @@ function renderClip(review, version, clip) {
   return item;
  }));
  updateAudio(dom.audio, clip[track]);
+ dom['motion-controls'].hidden=animationCues(version).length===0;
  refreshScenePlayback();
  dom['audio-empty'].hidden = !!clip.narration;
  const editable = !snapshot && !review.accepted && version.number === review.versions.at(-1).number;
@@ -610,6 +625,7 @@ async function mutate(body) {
 dom.audio.addEventListener('loadedmetadata', () => {
  if (pendingSeek !== undefined) dom.audio.currentTime = Math.min(dom.audio.duration, pendingSeek);
  pendingSeek = undefined;
+ if(playOnLoad){playOnLoad=false;playMotion();}
  renderIssueContext();
 });
 dom.audio.addEventListener('timeupdate', renderIssueContext);
@@ -617,6 +633,30 @@ for (const event of ['loadedmetadata','seeking','seeked','play','pause','ended',
  dom.audio.addEventListener(event,refreshScenePlayback);
 }
 reducedMotion.addEventListener('change',refreshScenePlayback);
+dom['animate-illustrations'].onchange=()=>{
+ motionOverride=dom['animate-illustrations'].checked;
+ refreshScenePlayback();
+};
+dom['play-animation'].onclick=()=>{
+ const {version,clip}=current();
+ const cues=animationCues(version);
+ const index=version.clips.indexOf(clip);
+ const next=cues.find(cue=>cue.id===clip.id?cue.at>=dom.audio.currentTime:
+  version.clips.findIndex(item=>item.id===cue.id)>index)??cues[0];
+ if(!next)return;
+ motionOverride=true;
+ clipId=next.id;
+ track='mix';
+ render();
+ if(dom.audio.readyState){
+  dom.audio.currentTime=next.at;
+  playMotion();
+ }else{
+  pendingSeek=next.at;
+  playOnLoad=true;
+  refreshScenePlayback();
+ }
+};
 dom['report-nav'].onclick = () => navigate('report');
 dom['review-nav'].onclick = () => navigate('review');
 dom.print.onclick = () => window.print();
@@ -660,7 +700,10 @@ if (embedded) {
  };
  dom['review-narrator'].onchange = () => void openTake({language:detail.take.language,persona:dom['review-narrator'].value});
  window.addEventListener('message',event=>{
-  if(event.source===window.parent&&event.origin===location.origin&&event.data?.type==='narrivoy-review-pause')dom.audio.pause();
+  if(event.source===window.parent&&event.origin===location.origin&&event.data?.type==='narrivoy-review-pause'){
+   playOnLoad=false;
+   dom.audio.pause();
+  }
  });
  new ResizeObserver(()=>window.parent.postMessage({type:'narrivoy-review-height',height:dom.workspace.scrollHeight},location.origin)).observe(dom.workspace);
  if (!runId) announce('Open a completed run to start its human review.');
