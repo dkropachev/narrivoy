@@ -46,7 +46,7 @@ func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, st
 	key := fmt.Sprintf("%s/media/section-%04d/motion/%s/%s", story, section+1, shot, layer)
 	reviewPrompt := "Inspect the first image as a background plate for a layered shot. The second image is the approved reference still. Check that the marked subject was removed, the missing area was cleanly filled, and the framing and static details align. Reject visible artifacts and material continuity or alignment problems. Give specific corrections."
 	if cutout {
-		reviewPrompt = "Inspect the first image as a moving sprite for a layered shot. The second image is the approved reference still. Check that the intended subject is isolated tightly on solid magenta or transparency, its form and perspective match the brief and reference, and no unwanted scenery or shadows travel with the subject. Give specific corrections."
+		reviewPrompt = "Inspect the first image as a moving sprite after chroma keying and cropping. The second image is the approved reference still. Judge the isolated subject as artwork that will be positioned and moved separately. Check its silhouette, opening pose, art style and perspective against the brief and reference. Reject visible matte contamination, unwanted scenery and material defects in the supplied sprite. Timing, movement and layer placement are verified separately. Give specific corrections for the supplied image."
 	}
 	err := e.worker(ctx, func() error {
 		_, err := checkpoint(ctx, s, key, []any{prompt, reference, reviewPrompt, s.data.Config.ImageModel, s.data.CodexTransport}, func() (stepResult[string], error) {
@@ -62,13 +62,23 @@ func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, st
 				if err != nil {
 					return out, err
 				}
+				var keyingError error
+				if cutout {
+					img, err := chromaCutout(data)
+					keyingError = err
+					if err == nil {
+						var keyed bytes.Buffer
+						if err := png.Encode(&keyed, img); err != nil {
+							return out, err
+						}
+						data = keyed.Bytes()
+					}
+				}
 				review, err := checkpoint(ctx, s, candidate+"/review", []any{brief, reviewPrompt, digest(data)}, func() (stepResult[verdict], error) {
 					fresh++
-					if cutout {
-						if _, err := chromaCutout(data); err != nil {
-							finding := verdict{Findings: []string{err.Error()}}
-							return stepResult[verdict]{Value: finding, Findings: finding.Findings}, nil
-						}
+					if keyingError != nil {
+						finding := verdict{Findings: []string{keyingError.Error()}}
+						return stepResult[verdict]{Value: finding, Findings: finding.Findings}, nil
 					}
 					return reviewImage(ctx, s, e, reviewPrompt, map[string]string{"brief": brief}, data, []artifact{reference}, id)
 				})
@@ -81,15 +91,8 @@ func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, st
 				}
 				out.Value, out.Paths = path, []string{path}
 				return out, atomicFile(filepath.Join(s.root, path), func(w io.Writer) error {
-					if !cutout {
-						_, err := w.Write(data)
-						return err
-					}
-					img, err := chromaCutout(data)
-					if err != nil {
-						return err
-					}
-					return png.Encode(w, img)
+					_, err := w.Write(data)
+					return err
 				})
 			}
 			return out, fmt.Errorf("review rejected motion artwork %s/%s", shot, layer)
