@@ -126,17 +126,17 @@ func TestMotionArtworkReviewsComponentsAndResumesInterruptedSubscriptionImage(t 
 		return out, nil
 	}
 	ctx := context.Background()
-	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", brief, ref, false); err != nil {
+	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", brief, ref, 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "cat", "The isolated cat", ref, true); err != nil {
+	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "cat", "The isolated cat", ref, 96); err != nil {
 		t.Fatal(err)
 	}
 	if len(reviewPrompts) != 2 || !strings.Contains(reviewPrompts[0], "doubled subjects") ||
 		!strings.Contains(reviewPrompts[1], "visible key spill") {
 		t.Fatalf("component review prompts: %v", reviewPrompts)
 	}
-	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", brief, ref, false); err != nil || f.images != 2 {
+	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", brief, ref, 0); err != nil || f.images != 2 {
 		t.Fatalf("resumed approved imagery: %v, image requests %d", err, f.images)
 	}
 }
@@ -239,10 +239,10 @@ func TestMotionRetryEditsLastRejectedCandidate(t *testing.T) {
 	}
 	ctx := context.Background()
 	var rejected *motionArtworkRejected
-	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", prompt, ref, false); !errors.As(err, &rejected) {
+	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", prompt, ref, 0); !errors.As(err, &rejected) {
 		t.Fatalf("expected actionable review rejection, got %v", err)
 	}
-	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", prompt, ref, false); err != nil {
+	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", prompt, ref, 0); err != nil {
 		t.Fatal(err)
 	}
 	if len(provider.prompts) != 3 || reviews != 3 || !strings.Contains(provider.prompts[2], "Repair the gap 2.") {
