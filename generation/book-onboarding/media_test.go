@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,50 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestMotionArtworkReviewsComponentsAndResumesInterruptedSubscriptionImage(t *testing.T) {
+	f, _, editor, media := setupFixture(t, "The cat steps forward.")
+	work := f.state
+	work.data.CodexTransport = "plain-codex"
+	work.data.Config.AnimatedScenes = true
+	if err := work.update("story/metadata/approval", stage{Status: "complete"}); err != nil {
+		t.Fatal(err)
+	}
+	ref := work.data.Source
+	ref.Path = "approved.png"
+	ref.SHA256 = digest(f.png)
+	if err := os.WriteFile(filepath.Join(work.root, ref.Path), f.png, 0600); err != nil {
+		t.Fatal(err)
+	}
+	brief := "A background for the moving cat, with the cat removed."
+	input, err := json.Marshal([]any{work.data.CodexTransport, work.data.Config.ImageModel, brief, []artifact{ref}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal := filepath.Join(work.root, "provider", "story/media/section-0001/motion/cat/background/candidate-1", digest(input), "receipt.json")
+	if err := writeJSON(journal, imageReceipt{}); err != nil {
+		t.Fatal(err)
+	}
+	var reviewPrompts []string
+	f.edit = func(_ context.Context, call editorialCall, out any) (any, error) {
+		reviewPrompts = append(reviewPrompts, call.imageReviewPrompt)
+		return out, nil
+	}
+	ctx := context.Background()
+	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", brief, ref, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "cat", "The isolated cat", ref, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(reviewPrompts) != 2 || !strings.Contains(reviewPrompts[0], "as a background plate") ||
+		!strings.Contains(reviewPrompts[1], "as a moving sprite") {
+		t.Fatalf("component review prompts: %v", reviewPrompts)
+	}
+	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", brief, ref, false); err != nil || f.images != 2 {
+		t.Fatalf("resumed approved imagery: %v, image requests %d", err, f.images)
+	}
+}
 
 type retryMedia struct {
 	*fixture

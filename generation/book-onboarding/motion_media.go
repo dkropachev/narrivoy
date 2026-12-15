@@ -42,8 +42,12 @@ func makeMotionArtwork(ctx context.Context, s *runState, e engine, p providers, 
 func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, story string, section int, shot, layer, prompt string, reference artifact, cutout bool) (string, error) {
 	path := layerPath(story, section, shot, layer)
 	key := fmt.Sprintf("%s/media/section-%04d/motion/%s/%s", story, section+1, shot, layer)
+	reviewPrompt := "Inspect the first image as a background plate for a layered shot. The second image is the approved reference still. Check that the marked subject was removed, the missing area was cleanly filled, and the framing and static details align. Reject visible artifacts and material continuity or alignment problems. Give specific corrections."
+	if cutout {
+		reviewPrompt = "Inspect the first image as a moving sprite for a layered shot. The second image is the approved reference still. Check that the intended subject is isolated tightly on solid magenta or transparency, its form and perspective match the brief and reference, and no unwanted scenery or shadows travel with the subject. Give specific corrections."
+	}
 	err := e.worker(ctx, func() error {
-		_, err := checkpoint(ctx, s, key, []any{prompt, reference, cutout, s.data.Config.ImageModel, s.data.CodexTransport}, func() (stepResult[string], error) {
+		_, err := checkpoint(ctx, s, key, []any{prompt, reference, reviewPrompt, s.data.Config.ImageModel, s.data.CodexTransport}, func() (stepResult[string], error) {
 			var out stepResult[string]
 			fresh := 0
 			for attempt := 1; fresh < mediaCandidatesPerRun; attempt++ {
@@ -56,7 +60,7 @@ func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, st
 				if err != nil {
 					return out, err
 				}
-				review, err := checkpoint(ctx, s, candidate+"/review", []any{brief, digest(data)}, func() (stepResult[verdict], error) {
+				review, err := checkpoint(ctx, s, candidate+"/review", []any{brief, reviewPrompt, digest(data)}, func() (stepResult[verdict], error) {
 					fresh++
 					if cutout {
 						if _, err := chromaCutout(data); err != nil {
@@ -64,7 +68,7 @@ func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, st
 							return stepResult[verdict]{Value: finding, Findings: finding.Findings}, nil
 						}
 					}
-					return reviewIllustration(ctx, s, e, brief, data, []artifact{reference}, id)
+					return reviewImage(ctx, s, e, reviewPrompt, map[string]string{"brief": brief}, data, []artifact{reference}, id)
 				})
 				if err != nil {
 					return out, err

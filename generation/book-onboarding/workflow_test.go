@@ -82,6 +82,7 @@ type editorialCall struct {
 	draftRules                       []string
 	findings                         []string
 	stillPrompt                      string
+	imageReviewPrompt                string
 	imageReferences                  int
 }
 
@@ -198,6 +199,7 @@ func (f *fixture) Run(ctx context.Context, request sdk.Request, _ func(sdk.Event
 		out = map[string]string{"prompt": "Draw the cat in golden light."}
 	case strings.HasPrefix(prompt, "Inspect the first"):
 		call.role = "image-reviewer"
+		call.imageReviewPrompt = prompt
 		if len(request.Content) < 2 || request.Content[1].Image == nil || !bytes.Equal(request.Content[1].Image.Data, f.png) {
 			return sdk.Response{}, fmt.Errorf("illustration reviewer did not receive the actual image")
 		}
