@@ -50,7 +50,7 @@
     <section class="panel" aria-label="Run progress and review">
      <div id="run-detail" hidden>
       <div class="run-head"><div id="run-progress"></div><div class="run-activity"><p id="run-state" role="status" tabindex="-1"></p><p id="run-connection" class="connection-status"></p></div></div><div class="tabs" id="run-tabs" role="group" aria-label="Run views"><button class="tab" type="button" data-run-tab="progress" aria-pressed="true">Progress</button><button class="tab" type="button" data-run-tab="approval" aria-pressed="false">Approval</button><button class="tab" type="button" data-run-tab="bundle" aria-pressed="false">Review bundle</button></div><div class="run-body"><section data-run-pane="progress"><div id="run-milestones" class="run-stage-list"></div>
-      <details id="run-stages"><summary>Checkpoint details</summary><ul id="stage-list"></ul></details>
+      <details id="run-stages"><summary>Checkpoint details</summary><ul id="stage-list"></ul><button class="button" type="button" id="recheck-bundle" hidden>Recheck bundle</button></details>
       <details id="log-details" hidden><summary>Latest run log</summary><pre id="run-log"></pre></details>
       </section>
       <section data-run-pane="approval" hidden><p id="approval-empty" class="muted">No take is awaiting approval.</p><section id="download-approval" hidden><h2>Suno download approval</h2><p>Listen to a take before spending one download credit.</p><div id="pending-clips"></div></section></section>

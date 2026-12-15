@@ -97,8 +97,11 @@ function renderBookStatus(){
 function detailView(book){
  const observed=book.observedAt?new Date(book.observedAt).toLocaleString():'';
  const editions=(book.editions??[]).filter(edition=>/^https?:\/\//i.test(edition.url));
- const action=book.runId?`<a class="button primary" href="#runs/book/${encodeURIComponent(book.id)}">View runs ${icon('arrow')}</a>`:
-  button('Prepare manuscript','new',{id:book.id,kind:'primary',icon:'arrow'});
+ const review=book.runId&&phaseView(book)==='review';
+ const action=book.runId?`<div class="run-actions">
+  ${review?`<a class="button primary" href="#runs/${encodeURIComponent(book.runId)}/review">Review bundle ${icon('arrow')}</a>`:''}
+  <a class="button${review?'':' primary'}" href="#runs/book/${encodeURIComponent(book.id)}">View runs ${icon('arrow')}</a>
+ </div>`:button('Prepare manuscript','new',{id:book.id,kind:'primary',icon:'arrow'});
  return `<a href="#onboarding" class="back-link">Back to book list</a>
  ${header(escape(book.title),escape(book.author),action)}
  <section class="panel record-panel" aria-label="Book status">

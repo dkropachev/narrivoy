@@ -247,11 +247,11 @@ export function setupOnboarding(session){
  }
  function updateControls(){
   $('start-onboarding').disabled=busy||!ready;
-  for(const id of ['resume-run','export-run','stop-run']) $(id).disabled=busy;
+  for(const id of ['export-run','stop-run'])$(id).disabled=busy;
   $('publish-package').disabled=busy;
   $('submit-status').dataset.busy=String(busy);
   for(const button of $('pending-clips').querySelectorAll('button')) button.disabled=busy||!ready;
-  if($('run-detail').hidden===false)$('resume-run').disabled=busy||!ready||$('run-detail').dataset.recorded==='true';
+  for(const id of ['resume-run','recheck-bundle'])$(id).disabled=busy||!ready||$('run-detail').dataset.recorded==='true';
  }
  function encodeFile(file){
   return new Promise((resolve,reject)=>{
@@ -328,7 +328,8 @@ export function setupOnboarding(session){
    $('run-empty').textContent='This run is unavailable.';
    return;
   }
-  if(changed)showRunTab('progress');
+  if(location.hash.split('/')[2]==='review')showRunTab('bundle');
+  else if(changed)showRunTab('progress');
   bindProgress($('run-page-view'),[bookForRun(run)]);
   if(!workerOnline||run?.recorded){
    showRecordedRun(run);
@@ -346,7 +347,7 @@ export function setupOnboarding(session){
  function showRecordedRun(run){
   if(!run)return;
   showRunProgress(bookForRun({...run,recorded:true}));
-  for(const id of ['resume-run','stop-run','export-run','publish-run','download-approval','approval-shortcut','run-stages','log-details'])$(id).hidden=true;
+  for(const id of ['resume-run','recheck-bundle','stop-run','export-run','publish-run','download-approval','approval-shortcut','run-stages','log-details'])$(id).hidden=true;
   $('approval-empty').hidden=false;
   $('approval-empty').textContent='Reconnect the processing worker to review approvals.';
   renderBundle(null,run.id);
@@ -362,7 +363,8 @@ export function setupOnboarding(session){
   ++requestNumber;clearTimeout(polling);selected='';currentBundle='';renderedStages='';renderedPending='';renderedProgress='';
   releaseMedia();
   $('run-detail').hidden=true;
-  $('resume-run').hidden=$('stop-run').hidden=$('approval-shortcut').hidden=true;
+  $('resume-run').hidden=$('recheck-bundle').hidden=$('stop-run').hidden=$('approval-shortcut').hidden=true;
+  $('run-stages').open=false;
   setText('run-title','Run details');setText('run-meta','');
   $('run-empty').hidden=false;
   $('run-progress').replaceChildren();
@@ -547,10 +549,10 @@ export function setupOnboarding(session){
   const focused=document.activeElement;
   const awaitsApproval=stage==='awaiting-approval';
   $('approval-shortcut').hidden=!awaitsApproval;
-  $('resume-run').hidden=run.running||awaitsApproval;
-  $('resume-run').textContent=run.complete?'Verify or repair run':'Resume run';
+  $('resume-run').hidden=run.complete||run.running||awaitsApproval;
+  $('recheck-bundle').hidden=!run.complete;
   $('stop-run').hidden=!run.running;
-  if(focused?.hidden&&['resume-run','stop-run','approval-shortcut'].includes(focused.id))$('run-state').focus({preventScroll:true});
+  if(focused?.hidden&&['resume-run','recheck-bundle','stop-run','approval-shortcut'].includes(focused.id))$('run-state').focus({preventScroll:true});
   $('export-run').hidden=!run.complete;
   $('publish-run').hidden=!run.complete;
   $('run-stages').hidden=!run.stages.length;
@@ -577,6 +579,7 @@ export function setupOnboarding(session){
   finally{busy=false;updateControls();}
  }
  $('resume-run').onclick=()=>action(()=>operate('/resume'));
+ $('recheck-bundle').onclick=()=>action(()=>operate('/resume'));
  $('stop-run').onclick=()=>action(()=>operate('/stop'));
  $('export-run').onclick=()=>action(async()=>{
   const id=selected;
