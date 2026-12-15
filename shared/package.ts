@@ -3,7 +3,13 @@ import {z} from 'zod';
 import {validateBook,assetPath,normalized,narrationEdition,type Book} from './book.js';
 import {hash} from './io.js';
 const maxSize=200*1024*1024;
-export function references(book:Book){return new Set(['book.json','source.json','narration.json',book.cover,...book.scenes.flatMap(s=>[s.background,...s.layers.map(l=>l.asset)]),...Object.values(book.editions).flatMap(e=>[e.audio,...(e.narrations||[]).map(n=>n.audio)])]);}
+export function references(book:Book){
+ const visuals=Object.values(book.visuals??{}).flat().flatMap(shot=>[
+  shot.image,...(shot.background?[shot.background]:[]),...(shot.stillAfter?[shot.stillAfter]:[]),...(shot.layers??[]).map(layer=>layer.image),
+ ]);
+ return new Set(['book.json','source.json','narration.json',book.cover,...book.scenes.flatMap(s=>[s.background,...s.layers.map(l=>l.asset)]),
+  ...Object.values(book.editions).flatMap(e=>[e.audio,...(e.narrations||[]).map(n=>n.audio)]),...visuals]);
+}
 export function validateContents(files:Map<string,Buffer>){
  const checks=z.record(z.string(),z.string().regex(/^[a-f0-9]{64}$/)).parse(JSON.parse(files.get('checksums.json')?.toString()||'null'));
  const expected=new Set([...Object.keys(checks),'checksums.json']);if(expected.size!==files.size)throw new Error('Unlisted package entries');
