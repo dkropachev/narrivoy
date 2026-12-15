@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -10,7 +11,19 @@ import (
 	"image/png"
 	"io"
 	"path/filepath"
+	"strings"
 )
+
+const motionImageEdit = "Edit the first attached image in place. The second image is the approved still."
+
+type motionArtworkRejected struct {
+	shot, layer string
+	findings    []string
+}
+
+func (e *motionArtworkRejected) Error() string {
+	return fmt.Sprintf("review rejected motion artwork %s/%s: %s", e.shot, e.layer, strings.Join(e.findings, "; "))
+}
 
 func makeMotionArtwork(ctx context.Context, s *runState, e engine, p providers, story storyPlan, section int, shots []animatedShot) ([]string, error) {
 	var paths []string
@@ -52,16 +65,36 @@ func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, st
 	err := e.worker(ctx, func() error {
 		_, err := checkpoint(ctx, s, key, []any{prompt, reference, reviewPrompt, s.data.Config.ImageModel, s.data.CodexTransport}, func() (stepResult[string], error) {
 			var out stepResult[string]
+			var previous *artifact
 			fresh := 0
 			for attempt := 1; fresh < mediaCandidatesPerRun; attempt++ {
 				candidate := fmt.Sprintf("%s/candidate-%d", key, attempt)
 				brief := prompt
-				if len(out.Findings) > 0 {
-					brief += fmt.Sprintf("\nCorrect these defects: %v", out.Findings)
+				refs := []artifact{reference}
+				if previous != nil {
+					brief = motionImageEdit + " Preserve the existing composition and details apart from these corrections:\n- " +
+						strings.Join(out.Findings, "\n- ") + "\n\nOriginal artwork brief:\n" + prompt
+					refs = []artifact{*previous, reference}
 				}
-				data, id, err := requestImage(ctx, s, p.media, candidate, brief, []artifact{reference})
+				data, id, err := requestImage(ctx, s, p.media, candidate, brief, refs)
+				if errors.Is(err, errNoImage) {
+					// This was a completed session with no image. Use a different
+					// checkpoint to retry without replaying the same instruction.
+					candidate += "/required-edit"
+					brief += "\nCall the image tool and return its PNG. A written answer cannot be used here."
+					data, id, err = requestImage(ctx, s, p.media, candidate, brief, refs)
+					if errors.Is(err, errNoImage) {
+						out.Findings = []string{errNoImage.Error()}
+						return out, &motionArtworkRejected{shot, layer, out.Findings}
+					}
+				}
 				if err != nil {
 					return out, err
+				}
+				generated := artifact{imageRequestPath(s, candidate, brief, refs), digest(data)}
+				criteria := reviewPrompt
+				if !cutout {
+					criteria += " The written brief identifies the edits. No separate mark or mask is supplied. Review the requested changes and visible continuity. Do not require a mark on the reference."
 				}
 				var keyingError error
 				reviewData := data
@@ -87,19 +120,20 @@ func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, st
 						reviewData = proof.Bytes()
 					}
 				}
-				review, err := checkpoint(ctx, s, candidate+"/review", []any{brief, reviewPrompt, digest(data)}, func() (stepResult[verdict], error) {
+				review, err := checkpoint(ctx, s, candidate+"/review", []any{brief, criteria, digest(data)}, func() (stepResult[verdict], error) {
 					fresh++
 					if keyingError != nil {
 						finding := verdict{Findings: []string{keyingError.Error()}}
 						return stepResult[verdict]{Value: finding, Findings: finding.Findings}, nil
 					}
-					return reviewImage(ctx, s, e, reviewPrompt, map[string]string{"brief": brief}, reviewData, []artifact{reference}, id)
+					return reviewImage(ctx, s, e, criteria, map[string]string{"brief": brief}, reviewData, []artifact{reference}, id)
 				})
 				if err != nil {
 					return out, err
 				}
 				out.Findings = review.Findings
 				if !review.Approved {
+					previous = &generated
 					continue
 				}
 				out.Value, out.Paths = path, []string{path}
@@ -108,7 +142,7 @@ func makeMotionImage(ctx context.Context, s *runState, e engine, p providers, st
 					return err
 				})
 			}
-			return out, fmt.Errorf("review rejected motion artwork %s/%s", shot, layer)
+			return out, &motionArtworkRejected{shot, layer, out.Findings}
 		})
 		return err
 	})
@@ -122,6 +156,7 @@ func chromaCutout(data []byte) (image.Image, error) {
 	}
 	bounds := img.Bounds()
 	out := image.NewNRGBA(bounds)
+	matte := image.NewAlpha(bounds)
 	foreground := image.Rectangle{}
 	clear := 0
 	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
@@ -131,6 +166,7 @@ func chromaCutout(data []byte) (image.Image, error) {
 				clear++
 				continue
 			}
+			matte.SetAlpha(x, y, color.Alpha{A: 255})
 			out.SetNRGBA(x, y, c)
 			foreground = foreground.Union(image.Rect(x, y, x+1, y+1))
 		}
@@ -141,16 +177,23 @@ func chromaCutout(data []byte) (image.Image, error) {
 	// Remove spill only along the keyed silhouette. The same colors can
 	// legitimately occur inside the subject. Keep transparent clearance for
 	// interpolation at the edge of the cropped sprite.
-	trim := foreground.Intersect(bounds.Inset(1))
-	for y := trim.Min.Y; y < trim.Max.Y; y++ {
-		for x := trim.Min.X; x < trim.Max.X; x++ {
+	for y := foreground.Min.Y; y < foreground.Max.Y; y++ {
+		for x := foreground.Min.X; x < foreground.Max.X; x++ {
 			c := out.NRGBAAt(x, y)
 			spill := min(int(c.R), int(c.B)) - int(c.G)
 			if c.A == 0 || spill <= 8 {
 				continue
 			}
-			if out.NRGBAAt(x-1, y).A != 0 && out.NRGBAAt(x+1, y).A != 0 &&
-				out.NRGBAAt(x, y-1).A != 0 && out.NRGBAAt(x, y+1).A != 0 {
+			touchesMatte := false
+			for dy := -1; dy <= 1 && !touchesMatte; dy++ {
+				for dx := -1; dx <= 1; dx++ {
+					if matte.AlphaAt(x+dx, y+dy).A == 0 {
+						touchesMatte = true
+						break
+					}
+				}
+			}
+			if !touchesMatte {
 				continue
 			}
 			c.R -= uint8(spill)

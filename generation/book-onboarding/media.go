@@ -67,10 +67,14 @@ type imageReceipt struct {
 
 const mediaCandidatesPerRun = 2
 
-func requestImage(ctx context.Context, s *runState, service mediaServices, key, prompt string, refs []artifact) ([]byte, string, error) {
+func imageRequestPath(s *runState, key, prompt string, refs []artifact) string {
 	input, _ := json.Marshal([]any{s.data.CodexTransport, s.data.Config.ImageModel, prompt, refs})
-	base := filepath.Join(s.root, "provider", filepath.FromSlash(key), digest(input))
-	file := filepath.Join(base, "image.png")
+	return filepath.Join("provider", filepath.FromSlash(key), digest(input), "image.png")
+}
+
+func requestImage(ctx context.Context, s *runState, service mediaServices, key, prompt string, refs []artifact) ([]byte, string, error) {
+	file := filepath.Join(s.root, imageRequestPath(s, key, prompt, refs))
+	base := filepath.Dir(file)
 	journal := filepath.Join(base, "receipt.json")
 	var receipt imageReceipt
 	if err := readJSON(journal, &receipt); err == nil {

@@ -242,20 +242,38 @@ func animateStory(ctx context.Context, work *runState, e engine, p providers, st
 	err := each(missing, func(i int, job missingShot) error {
 		shot := &shots[job.section][job.shot]
 		if len(shot.Layers) == 0 {
-			plan, err := planMissingMotion(ctx, work, e, story.ID, job.section, *shot, scripts[job.section])
+			plan, err := planMotion(ctx, work, e, story.ID, job.section, *shot, scripts[job.section], nil)
 			if err != nil {
 				return fmt.Errorf("%s: %w", shot.ID, err)
 			}
-			shot.Still, shot.Background, shot.Layers = plan.Still, plan.Background, plan.Layers
-			shot.UseStillAsBackground = plan.UseStillAsBackground
+			applyMotionPlan(shot, plan)
 		}
-		// Verify exact speech coverage before spending any image calls.
-		for _, n := range takes {
-			if _, err := resolveAnimation(n, story.ID, job.section, []animatedShot{*shot}); err != nil {
-				return err
+		repaired, err := savedMotionRepair(work, story.ID, job.section, *shot, scripts[job.section])
+		if err != nil {
+			return err
+		}
+		if repaired != nil {
+			applyMotionPlan(shot, *repaired)
+		}
+		render := func() ([]string, error) {
+			// Verify exact speech coverage before spending any image calls.
+			for _, n := range takes {
+				if _, err := resolveAnimation(n, story.ID, job.section, []animatedShot{*shot}); err != nil {
+					return nil, err
+				}
 			}
+			return makeMotionArtwork(ctx, work, e, p, storyPlan{ID: story.ID}, job.section, []animatedShot{*shot})
 		}
-		paths, err := makeMotionArtwork(ctx, work, e, p, storyPlan{ID: story.ID}, job.section, []animatedShot{*shot})
+		paths, err := render()
+		var rejected *motionArtworkRejected
+		if errors.As(err, &rejected) {
+			plan, planErr := planMotion(ctx, work, e, story.ID, job.section, *shot, scripts[job.section], rejected)
+			if planErr != nil {
+				return errors.Join(err, fmt.Errorf("%s motion repair: %w", shot.ID, planErr))
+			}
+			applyMotionPlan(shot, plan)
+			paths, err = render()
+		}
 		assets[i] = paths
 		if err == nil {
 			fmt.Fprintln(os.Stderr, "Animation shot ready:", shot.ID)
@@ -336,17 +354,54 @@ func resolveAnimation(n verifiedTake, story string, section int, shots []animate
 
 const missingMotionPrompt = `Design one easily visible, story-supported motion inside the approved shot. Preserve the framing, identities and style of the attached still. Use a single subject layer if possible. Leave static parts in the background plate. Use exact subphrases of the approved anchor ranges from the verified scripts for each language. Choose distinct from and to poses that visibly convey the action. Give the subject's tight cutout size in fractions of the frame, and its upper-left position, including as it leaves the frame. If the manuscript explicitly calls for a held reaction or still, set still true, background empty and layers empty. Do not use a still for a physical action.`
 
-func planMissingMotion(ctx context.Context, work *runState, e engine, story string, section int, shot animatedShot, scripts map[string][]string) (motionPlan, error) {
+func applyMotionPlan(shot *animatedShot, plan motionPlan) {
+	shot.Still, shot.Background, shot.Layers = plan.Still, plan.Background, plan.Layers
+	shot.UseStillAsBackground = plan.UseStillAsBackground
+}
+
+func motionPlanKey(story string, section int, shot string) string {
+	return fmt.Sprintf("%s/animation/section-%04d/%s", story, section+1, shot)
+}
+
+func savedMotionRepair(work *runState, story string, section int, shot animatedShot, scripts map[string][]string) (*motionPlan, error) {
+	// The work directory belongs to a single verified bundle revision.
+	work.mu.Lock()
+	repair := work.data.Stages[motionPlanKey(story, section, shot.ID)+"/repair"]
+	work.mu.Unlock()
+	if repair.Status != "complete" || repair.Output == nil || !work.valid(*repair.Output) {
+		return nil, nil
+	}
+	var plan motionPlan
+	if err := readJSON(filepath.Join(work.root, repair.Output.Path), &plan); err != nil {
+		return nil, err
+	}
+	if plan.Still || checkMotionPlan(shot, plan, scripts) != nil {
+		return nil, nil
+	}
+	return &plan, nil
+}
+
+func planMotion(ctx context.Context, work *runState, e engine, story string, section int, shot animatedShot, scripts map[string][]string, rejected *motionArtworkRejected) (motionPlan, error) {
 	reference, err := work.artifact(illustrationPath(story, section, shot.IllustrationID))
 	if err != nil {
 		return motionPlan{}, err
 	}
-	key := fmt.Sprintf("%s/animation/section-%04d/%s", story, section+1, shot.ID)
+	key := motionPlanKey(story, section, shot.ID)
 	input := map[string]any{"shot": shot, "scripts": scripts}
+	direction := missingMotionPrompt + "\n" + reuseMotionBackground
+	if rejected != nil {
+		key += "/repair"
+		input["rejectedLayer"], input["reviewFindings"] = rejected.layer, rejected.findings
+		direction += "\nThe previous artwork could not pass review. Simplify or replace the failed part while keeping the same visible story action and approved illustration. Keep approved layers unchanged where possible. If no subject needs removing from the reference, reuse it directly. Artwork briefs must describe a single static plate or a single opening-pose cutout. Put movement and timing only in the pose and anchor fields. Keep the approved framing. Provide visible motion even if the action needs a simpler representation."
+	}
 	var plan motionPlan
 	err = e.worker(ctx, func() error {
 		var err error
-		plan, err = checkpoint(ctx, work, key, []any{missingMotionPrompt, input, reference}, func() (stepResult[motionPlan], error) {
+		promptBinding := missingMotionPrompt
+		if rejected != nil {
+			promptBinding = direction
+		}
+		plan, err = checkpoint(ctx, work, key, []any{promptBinding, input, reference}, func() (stepResult[motionPlan], error) {
 			var result stepResult[motionPlan]
 			data, err := os.ReadFile(filepath.Join(work.root, reference.Path))
 			if err != nil {
@@ -357,7 +412,6 @@ func planMissingMotion(ctx context.Context, work *runState, e engine, story stri
 				return result, err
 			}
 			err = e.session(ctx, "motion-director", func(agent agentSession) error {
-				direction := missingMotionPrompt + "\n" + reuseMotionBackground
 				prompt := direction
 				var invalid error
 				for range 3 {
@@ -366,6 +420,9 @@ func planMissingMotion(ctx context.Context, work *runState, e engine, story stri
 						return err
 					}
 					invalid = checkMotionPlan(shot, value, scripts)
+					if rejected != nil && value.Still {
+						invalid = fmt.Errorf("the repair must produce visible motion for the planned action")
+					}
 					if invalid == nil {
 						result.Value = value
 						return nil

@@ -94,3 +94,30 @@ func TestMotionBundleRetainsVerifiedAudioAndUsesEachTakeClock(t *testing.T) {
 		}
 	}
 }
+
+func TestSavedMotionRepairReusesValidatedMotion(t *testing.T) {
+	work := &runState{root: t.TempDir(), data: manifest{Stages: map[string]stage{}}}
+	phrase := anchor{Passage: 1, Phrase: "open"}
+	ranges := []languageAnchors{{Language: "en", Start: phrase, End: phrase}}
+	shot := animatedShot{ID: "door", Anchors: ranges}
+	scripts := map[string][]string{"en": {"open"}}
+	key := motionPlanKey("story", 0, shot.ID) + "/repair"
+	layer := movingLayer{
+		ID: "handle", Brief: "The handle turns.", Width: .1, Height: .1, Motion: ranges,
+		From: layerPose{Scale: 1, Opacity: 1}, To: layerPose{Scale: 1, Opacity: 1, Turn: 20},
+	}
+	_, err := checkpoint(context.Background(), work, key, shot, func() (stepResult[motionPlan], error) {
+		return stepResult[motionPlan]{Value: motionPlan{UseStillAsBackground: true, Layers: []movingLayer{layer}}}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := savedMotionRepair(work, "story", 0, shot, scripts)
+	if err != nil || plan == nil || !plan.UseStillAsBackground || plan.Layers[0].ID != "handle" {
+		t.Fatalf("did not reuse the repaired motion: %+v, %v", plan, err)
+	}
+	plan, err = savedMotionRepair(work, "story", 0, shot, map[string][]string{"en": {"close"}})
+	if err != nil || plan != nil {
+		t.Fatalf("reused a repair with invalid narration anchors: %+v, %v", plan, err)
+	}
+}
