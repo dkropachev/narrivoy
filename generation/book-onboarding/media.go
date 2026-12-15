@@ -87,7 +87,13 @@ func requestImage(ctx context.Context, s *runState, service mediaServices, key, 
 			}
 			return data, receipt.ID, writeJSON(journal, imageReceipt{receipt.ID, digest(data)})
 		}
-		return nil, receipt.ID, fmt.Errorf("OpenAI image submission is uncertain; reconcile request %s in %s before retrying", receipt.ID, base)
+		// Codex subscription calls run in a local session owned by the
+		// workstation worker. An interrupted session with no completed tool
+		// item can be restarted under the run lock. Keep ambiguous metered
+		// API requests and identified results available for reconciliation.
+		if s.data.CodexTransport != "plain-codex" || receipt.ID != "" {
+			return nil, receipt.ID, fmt.Errorf("OpenAI image submission is uncertain; reconcile request %s in %s before retrying", receipt.ID, base)
+		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, "", err
 	}
@@ -275,6 +281,14 @@ func makeIllustration(ctx context.Context, s *runState, e engine, p providers, s
 }
 
 func reviewIllustration(ctx context.Context, s *runState, e engine, input any, data []byte, refs []artifact, id string) (stepResult[verdict], error) {
+	prompt := "Inspect the first attached image against the scene brief and continuity. Compare to any later attachments, which are the approved references. Reject visible contradictions, missing key scene details, or image artifacts with specific findings."
+	if s.data.Config.AnimatedScenes {
+		prompt = "Inspect the first attached image as a single finished static illustration. Check that stillPrompt chose a coherent moment supported by the approved production brief and that the image depicts it with the required details and continuity. Compare to any later attachments, which are the approved references. Reject contact sheets, mismatched characters, incorrect props, missing details required in this moment, and visible artifacts. Give specific corrections. Alternate poses, motion and editable layers belong to the animation brief and do not appear in a static reference."
+	}
+	return reviewImage(ctx, s, e, prompt, input, data, refs, id)
+}
+
+func reviewImage(ctx context.Context, s *runState, e engine, prompt string, input any, data []byte, refs []artifact, id string) (stepResult[verdict], error) {
 	var out stepResult[verdict]
 	if id != "" {
 		out.ProviderIDs = []string{id}
@@ -297,10 +311,6 @@ func reviewIllustration(ctx context.Context, s *runState, e engine, input any, d
 	}
 	err = e.session(ctx, "image-reviewer", func(a agentSession) error {
 		var err error
-		prompt := "Inspect the first attached image against the scene brief and continuity. Compare to any later attachments, which are the approved references. Reject visible contradictions, missing key scene details, or image artifacts with specific findings."
-		if s.data.Config.AnimatedScenes {
-			prompt = "Inspect the first attached image as a single finished static illustration. Check that stillPrompt chose a coherent moment supported by the approved production brief and that the image depicts it with the required details and continuity. Compare to any later attachments, which are the approved references. Reject contact sheets, mismatched characters, incorrect props, missing details required in this moment, and visible artifacts. Give specific corrections. Alternate poses, motion and editable layers belong to the animation brief and do not appear in a static reference."
-		}
 		out.Value, err = ask[verdict](ctx, a, prompt, input, blocks...)
 		out.Findings = out.Value.Findings
 		if err != nil {
