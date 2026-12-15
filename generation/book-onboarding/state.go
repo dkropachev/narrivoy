@@ -52,6 +52,7 @@ type bookRule struct {
 
 type manifest struct {
 	CodexTransport string           `json:"codexTransport,omitempty"`
+	BundleRevision string           `json:"bundleRevision,omitempty"`
 	RunID          string           `json:"runId"`
 	Version        int              `json:"version"`
 	Config         configuration    `json:"config"`

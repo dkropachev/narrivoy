@@ -302,6 +302,7 @@ async function narrate(file: string) {
  const directory = dirname(file);
  const base = referenceCoverRequest(input.reference, input.script, input.title,
   Math.max(40, Math.min(180, Math.ceil(input.script.length / 8) + 8)));
+ if (input.deliveryNotes?.trim()) base.style += `. Performance direction (spoken words are only in lyrics): ${input.deliveryNotes}`.slice(0, 900);
  const journal = join(directory, 'journal.json');
  const earlier = await optional(journal) as {providerIds?: string[]; findings?: string[]; pending?: string[]} | undefined;
  const ids = new Set(earlier?.providerIds);
@@ -368,12 +369,12 @@ async function narrate(file: string) {
 }
 
 async function render(file: string) {
- const input = await readJson(file) as {cues: RenderCue[]; output: string; durationMs: number};
+ const input = await readJson(file) as {cues: RenderCue[]; output: string; durationMs: number; narration?: string};
  process.env.TMPDIR = dirname(file);
  const directory = await mkdtemp(join(dirname(input.output), '.mix-'));
  try {
   const staged = join(directory, 'track.wav');
-  await renderAmbience(input.cues, input.durationMs, staged, signal);
+  await renderAmbience(input.cues, input.durationMs, staged, signal, input.narration);
   await rename(staged, input.output);
  } finally {
   await rm(directory, {recursive: true, force: true});

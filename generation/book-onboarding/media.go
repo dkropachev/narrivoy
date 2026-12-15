@@ -21,14 +21,15 @@ import (
 )
 
 type renderCue struct {
-	ID        string  `json:"id"`
-	Asset     string  `json:"assetPath"`
-	Kind      string  `json:"kind"`
-	StartMs   int     `json:"startMs"`
-	EndMs     int     `json:"endMs"`
-	GainDB    float64 `json:"gainDb"`
-	FadeInMs  int     `json:"fadeInMs"`
-	FadeOutMs int     `json:"fadeOutMs"`
+	ID             string  `json:"id"`
+	Asset          string  `json:"assetPath"`
+	Kind           string  `json:"kind"`
+	StartMs        int     `json:"startMs"`
+	EndMs          int     `json:"endMs"`
+	GainDB         float64 `json:"gainDb"`
+	FadeInMs       int     `json:"fadeInMs"`
+	FadeOutMs      int     `json:"fadeOutMs"`
+	SpeechRelative bool    `json:"speechRelative,omitempty"`
 }
 
 type bridge struct {
@@ -40,11 +41,11 @@ func (b bridge) call(ctx context.Context, action, request string) error {
 	return err
 }
 
-func (b bridge) mix(ctx context.Context, request, output string, duration int, cues []renderCue) error {
+func (b bridge) mix(ctx context.Context, request, output string, duration int, cues []renderCue, narration string) error {
 	if cues == nil {
 		cues = []renderCue{}
 	}
-	if err := writeJSON(request, map[string]any{"cues": cues, "output": output, "durationMs": duration}); err != nil {
+	if err := writeJSON(request, map[string]any{"cues": cues, "output": output, "durationMs": duration, "narration": narration}); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(output), 0700); err != nil {
@@ -55,7 +56,7 @@ func (b bridge) mix(ctx context.Context, request, output string, duration int, c
 
 type providers struct {
 	media   mediaServices
-	mix     func(context.Context, string, string, int, []renderCue) error
+	mix     func(context.Context, string, string, int, []renderCue, string) error
 	narrate func(context.Context, string, string) error
 }
 
@@ -334,7 +335,7 @@ func renderDesign(ctx context.Context, s *runState, e engine, key, path string, 
 	out, err := checkpoint(ctx, s, key+"/score", input, func() (stepResult[musicScore], error) {
 		var out stepResult[musicScore]
 		err := e.session(ctx, effect.Kind, func(a agentSession) error {
-			const prompt = "Compose a brief quiet instrumental underscore score for the requested mood, using MIDI pitches 28–100 and piano, strings, pad or bell. The duration is 100–30000 ms with up to 256 notes, each at least 10 ms. Every note must fit inside the score and gain must be in (0,1]. Use complementary voices, varied spacing, and phrasing suited to the story. If looped, choose progressions and phrase endings that feel natural repeating."
+			const prompt = "Compose a brief quiet instrumental underscore score for the requested mood, using MIDI pitches 28–100 and piano, strings, pad or bell. The duration is 100–30000 ms with up to 256 notes, each at least 10 ms. Every note must fit inside the score and gain must be in (0,1]. Follow cue.scoreBrief mood, instrumentation and tempo when supplied. Use the specified recurring motif pitches and rhythm in this cue so separately rendered scenes remain related. Use complementary voices, varied spacing, and phrasing suited to the story. If looped, choose progressions and phrase endings that feel natural repeating."
 			var err error
 			out.Value, err = ask[musicScore](ctx, a, prompt+" Address all supplied reviewFindings from the previous render.", input)
 			if err == nil {
@@ -359,7 +360,7 @@ func reviewCue(ctx context.Context, p providers, model string, effect cue, path 
 		window := min(duration, 2400)
 		end := duration + window
 		if err := p.mix(ctx, filepath.Join(work, "loop.json"), probe, end,
-			[]renderCue{{effect.ID, path, "loop", 0, end, 0, 20, 35}}); err != nil {
+			[]renderCue{{ID: effect.ID, Asset: path, Kind: "loop", EndMs: end, FadeInMs: 20, FadeOutMs: 35}}, ""); err != nil {
 			return out, err
 		}
 		samples = append(samples, audioSample{probe, "Repeated render with an actual loop join near the middle", duration - window, 2 * window})
@@ -524,13 +525,7 @@ func createNarration(ctx context.Context, s *runState, e engine, p providers, so
 		for i, script := range passages {
 			id := fmt.Sprintf("section-%04d-passage-%03d", n+1, i+1)
 			path := key + "/" + id
-			var notes string
-			for _, persona := range section.Delivery {
-				if persona.Language == pair.Language && persona.Persona == pair.Persona {
-					notes = persona.Notes
-					break
-				}
-			}
+			notes := passageDirection(section, pair, i+1)
 			input := map[string]any{"title": fmt.Sprintf("%s · %s · %s · %s", story.Title, pair.Language, pair.Persona, id),
 				"language": pair.Language, "persona": pair.Persona, "reference": pair.Reference, "passage": id, "script": script,
 				"submissionScope": s.data.RunID + "/" + story.ID,

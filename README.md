@@ -143,7 +143,10 @@ Once the bundle is verified, open **Review Studio** from Book status or the
 run. Switch between languages and narrators, read each passage while listening
 to its narration, and add notes tied to the passage and playback point. The
 **Human review** stage shows which languages and narrators have been accepted.
-Separate sound effects, music, and the mix are available when present.
+Passage cue rows show where music and effects enter and end. A passage offers
+solo tracks and the mix when it contains those cues. Illustrations and moving
+layers follow the selected take during playback and seeking. Review Studio
+displays still compositions when the browser requests reduced motion.
 
 Use **Bundle files** to inspect the production assets or download a ZIP.
 After accepting all narrations, open **Stage reader package**, enter the author
@@ -161,8 +164,11 @@ in the studio environment to use a specific interpreter or local model.
 `book:onboard` accepts UTF-8 text or Markdown, EPUB in spine order, and
 searchable PDF. It detects story boundaries, retains source provenance, and
 uses independent Codex sessions to draft and review story metadata. Approved
-metadata drives illustrations, synthesized sound effects, instrumental scores,
-and Suno v6 Cover narration. Faster Whisper verifies every downloaded passage
+metadata defines scene ranges, performance directions, selected score briefs,
+deliberate silence and visual continuity. Exact phrase anchors in each approved
+translation drive cues inside scenes without changing recording passages.
+Metadata also guides illustration layers, synthesized sound effects,
+instrumental scores, and Suno v6 Cover narration. Faster Whisper verifies every downloaded passage
 against its approved script before the command assembles the complete narration
 and times the separate sound and music tracks.
 

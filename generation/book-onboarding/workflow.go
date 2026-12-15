@@ -34,11 +34,20 @@ type passageTiming struct {
 	Timings     []speechTiming `json:"timings"`
 }
 
+type sceneTiming struct {
+	ID           string `json:"id"`
+	StartMs      int    `json:"startMs"`
+	EndMs        int    `json:"endMs"`
+	Illustration string `json:"illustration"`
+	Silence      bool   `json:"silence"`
+}
+
 type timeline struct {
 	DurationMs      int             `json:"durationMs"`
 	Passages        []passageTiming `json:"passages"`
 	Sound           []renderCue     `json:"sound"`
 	Music           []renderCue     `json:"music"`
+	Scenes          []sceneTiming   `json:"scenes,omitempty"`
 	Animation       []shotTiming    `json:"animation,omitempty"`
 	NarrationSHA256 string          `json:"narrationSha256,omitempty"`
 }
@@ -59,6 +68,7 @@ type storyBundle struct {
 	Metadata      string       `json:"metadata"`
 	Illustrations []string     `json:"illustrations"`
 	CueAssets     []string     `json:"cueAssets"`
+	MotionAssets  []string     `json:"motionAssets,omitempty"`
 	Narrations    []pairBundle `json:"narrations"`
 }
 
@@ -106,6 +116,36 @@ func buildTimeline(config configuration, source []sectionSource, metadata approv
 			return result, err
 		}
 	}
+	for n, section := range metadata.Sections {
+		for _, scene := range section.ProductionScenes {
+			for _, a := range scene.Ranges {
+				if a.Language != narration.Pair.Language {
+					continue
+				}
+				start, err := timedAnchor(texts[n], offsets[n], narration.Passages[n], a.Start, false)
+				if err != nil {
+					return result, err
+				}
+				end, err := timedAnchor(texts[n], offsets[n], narration.Passages[n], a.End, true)
+				if err != nil {
+					return result, err
+				}
+				if start >= end || (len(result.Scenes) > 0 && start < result.Scenes[len(result.Scenes)-1].EndMs) {
+					return result, fmt.Errorf("scene %s has overlapping or invalid verified timings", scene.ID)
+				}
+				result.Scenes = append(result.Scenes, sceneTiming{fmt.Sprintf("%04d-%s", n+1, scene.ID), start, end,
+					bundlePath(illustrationPath(metadata.Story.ID, n, scene.IllustrationID)), scene.Silence})
+			}
+		}
+	}
+	expected := 0
+	for _, section := range metadata.Sections {
+		for _, effect := range section.Cues {
+			if effect.Kind == "music" {
+				expected++
+			}
+		}
+	}
 	for _, asset := range assets {
 		effect, n := asset.Cue, asset.Section
 		for _, anchors := range effect.Anchors {
@@ -130,12 +170,27 @@ func buildTimeline(config configuration, source []sectionSource, metadata approv
 				ID: fmt.Sprintf("%04d-%s-%s", n+1, effect.Kind, effect.ID), Asset: bundlePath(asset.File), Kind: effect.Mode,
 				StartMs: start, EndMs: end, GainDB: effect.GainDB, FadeInMs: min(150, (end-start)/4), FadeOutMs: min(240, (end-start)/4),
 			}
+			point.SpeechRelative = len(metadata.Sections[n].ProductionScenes) > 0
+			if effect.FadeInMs != nil {
+				point.FadeInMs = min(*effect.FadeInMs, (end-start)/2)
+			}
+			if effect.FadeOutMs != nil {
+				point.FadeOutMs = min(*effect.FadeOutMs, (end-start)/2)
+			}
+			for _, scene := range result.Scenes {
+				if scene.Silence && start < scene.EndMs && end > scene.StartMs {
+					return result, fmt.Errorf("cue %s overlaps deliberate silence in scene %s", effect.ID, scene.ID)
+				}
+			}
 			if effect.Kind == "sound" {
 				result.Sound = append(result.Sound, point)
 			} else {
 				result.Music = append(result.Music, point)
 			}
 		}
+	}
+	if len(result.Music) != expected {
+		return result, fmt.Errorf("planned music is missing from the verified timeline")
 	}
 	return result, nil
 }
@@ -161,10 +216,10 @@ func renderTracks(ctx context.Context, s *runState, e engine, p providers, sourc
 		if err != nil {
 			return err
 		}
-		if len(times.Animation) > 0 {
+		if len(times.Animation) > 0 || len(times.Scenes) > 0 {
 			times.NarrationSHA256 = bindings[len(assets)].SHA256
 		}
-		input := map[string]any{"timeline": times, "media": bindings, "reviewModel": s.data.Config.AudioReviewModel, "transport": s.data.CodexTransport}
+		input := map[string]any{"timeline": times, "media": bindings, "renderVersion": 2, "reviewModel": s.data.Config.AudioReviewModel, "transport": s.data.CodexTransport}
 		bundle, err = checkpoint(ctx, s, id, input, func() (stepResult[pairBundle], error) {
 			var out stepResult[pairBundle]
 			makeTrack := func(name string, cues []renderCue) (string, error) {
@@ -174,7 +229,7 @@ func renderTracks(ctx context.Context, s *runState, e engine, p providers, sourc
 				for i := range render {
 					render[i].Asset = filepath.Join(s.root, "bundle", render[i].Asset)
 				}
-				if err := p.mix(ctx, request, filepath.Join(s.root, result), times.DurationMs, render); err != nil {
+				if err := p.mix(ctx, request, filepath.Join(s.root, result), times.DurationMs, render, filepath.Join(s.root, narration.Path)); err != nil {
 					return result, err
 				}
 				return result, checkAudioDuration(ctx, filepath.Join(s.root, result), times.DurationMs)
@@ -202,12 +257,24 @@ func renderTracks(ctx context.Context, s *runState, e engine, p providers, sourc
 				}
 				for _, sample := range selected {
 					start := max(0, sample.StartMs-200)
-					excerpts = append(excerpts, audioSample{filepath.Join(s.root, file), label + " at cue " + sample.ID, start, min(9000, min(times.DurationMs, sample.EndMs+200)-start)})
+					duration := min(9000, min(times.DurationMs, sample.EndMs+500)-start)
+					excerpts = append(excerpts, audioSample{filepath.Join(s.root, file), label + " at cue " + sample.ID, start, duration})
+					mixed := filepath.Join(s.root, "provider", filepath.FromSlash(id), sample.ID+"-review.wav")
+					args := []string{"-nostdin", "-v", "error", "-y"}
+					for _, track := range []string{narration.Path, sound, music} {
+						args = append(args, "-ss", seconds(start), "-i", filepath.Join(s.root, track))
+					}
+					args = append(args, "-filter_complex", "amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95:level=false:latency=true",
+						"-t", seconds(duration), "-c:a", "pcm_s16le", mixed)
+					if _, err := command(ctx, "ffmpeg", args...); err != nil {
+						return out, err
+					}
+					excerpts = append(excerpts, audioSample{mixed, "Narration mix at cue " + sample.ID, 0, duration})
 				}
 			}
 			if len(excerpts) > 0 {
 				review, requestID, err := p.media.Listen(ctx, s.data.Config.AudioReviewModel,
-					"Check these excerpts from the timed sound and instrumental stems for unwanted speech, audible cuts or seams, or obvious mixing defects. Some lead-in and tail silence is intentional.", excerpts)
+					"Check the solo excerpts for unwanted speech, seams and cuts. Compare the mixed excerpts: the marked cue should be audible and the nearby narration should remain clear. Some lead-in and tail silence is intentional.", excerpts)
 				out.Findings = review.Findings
 				if requestID != "" {
 					out.ProviderIDs = []string{requestID}
@@ -233,7 +300,7 @@ func renderTracks(ctx context.Context, s *runState, e engine, p providers, sourc
 }
 
 func approveStory(ctx context.Context, s *runState, e engine, doc sourceDocument, story storyPlan, source []sectionSource, sourcePath, metadataPath string) (approvedMetadata, error) {
-	return checkpoint(ctx, s, story.ID+"/metadata/approval", []any{s.data.Config, s.data.Refs, story, source}, func() (stepResult[approvedMetadata], error) {
+	return checkpoint(ctx, s, story.ID+"/metadata/approval", []any{s.data.Config, s.data.Refs, story, source, "scene-plan-v1"}, func() (stepResult[approvedMetadata], error) {
 		var out stepResult[approvedMetadata]
 		var err error
 		out.Value, err = produceMetadata(ctx, s, e, story, source)
@@ -284,10 +351,16 @@ func processStoryMedia(ctx context.Context, s *runState, e engine, p providers, 
 			illustrations = append(illustrations, illustrationJob{n, image})
 		}
 		for _, effect := range section.Cues {
+			for _, scene := range section.ProductionScenes {
+				if effect.Kind == "music" && effect.SceneID == scene.ID && scene.Score != nil {
+					effect.Score = scene.Score
+				}
+			}
 			assets = append(assets, cueAsset{Cue: effect, Section: n})
 		}
 	}
 	imagePaths := make([]string, len(illustrations))
+	layerPaths := make([][]string, len(draft.Sections))
 	pairOutputs := make([]pairBundle, len(s.data.Config.Narrations))
 	cuesDone := make(chan struct{})
 	var cueErr error
@@ -302,9 +375,16 @@ func processStoryMedia(ctx context.Context, s *runState, e engine, p providers, 
 			return cueErr
 		},
 		func() error {
-			return each(illustrations, func(i int, job illustrationJob) error {
+			if err := each(illustrations, func(i int, job illustrationJob) error {
 				var err error
 				imagePaths[i], err = makeIllustration(ctx, s, e, p, story, job.Section, draft.Sections[job.Section], job.Brief)
+				return err
+			}); err != nil {
+				return err
+			}
+			return each(draft.Sections, func(n int, section sectionMetadata) error {
+				var err error
+				layerPaths[n], err = makeMotionArtwork(ctx, s, e, p, story, n, section.Animation)
 				return err
 			})
 		},
@@ -329,6 +409,9 @@ func processStoryMedia(ctx context.Context, s *runState, e engine, p providers, 
 	bundle.Narrations = pairOutputs
 	for _, path := range imagePaths {
 		bundle.Illustrations = append(bundle.Illustrations, bundlePath(path))
+	}
+	for _, paths := range layerPaths {
+		bundle.MotionAssets = append(bundle.MotionAssets, paths...)
 	}
 	for _, asset := range assets {
 		bundle.CueAssets = append(bundle.CueAssets, bundlePath(asset.File))

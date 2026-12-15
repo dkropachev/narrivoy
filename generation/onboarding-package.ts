@@ -15,7 +15,18 @@ const positive=z.number().int().positive();
 const nonnegative=z.number().int().nonnegative();
 const timing=z.object({start:nonnegative,end:positive,startMs:nonnegative,endMs:nonnegative})
  .refine(point=>point.end>point.start&&point.endMs>=point.startMs);
-export const timeline=z.object({durationMs:positive,sound:z.array(z.unknown()),music:z.array(z.unknown()),
+const renderCue=z.object({id:z.string(),startMs:nonnegative,endMs:positive,gainDb:z.number(),speechRelative:z.boolean().optional()})
+ .refine(cue=>cue.endMs>cue.startMs);
+const pose=z.object({x:z.number().min(-1).max(1),y:z.number().min(-1).max(1),
+ scale:z.number().positive().max(3),turn:z.number().min(-90).max(90),opacity:z.number().min(0).max(1)});
+const layer=z.object({image:z.string(),width:z.number().positive().max(1),height:z.number().positive().max(1),
+ startMs:nonnegative,endMs:positive,from:pose,to:pose}).refine(layer=>layer.endMs>layer.startMs);
+export const timeline=z.object({durationMs:positive,sound:z.array(renderCue),music:z.array(renderCue),
+ narrationSha256:z.string().regex(/^[a-f0-9]{64}$/u).optional(),
+ scenes:z.array(z.object({id:z.string(),startMs:nonnegative,endMs:positive,illustration:z.string(),silence:z.boolean()})).optional(),
+ animation:z.array(z.object({id:z.string(),section:positive,passage:positive,startMs:nonnegative,endMs:positive,
+  illustration:z.string(),clipId:z.uuid(),background:z.string().optional(),stillAfter:z.string().optional(),layers:z.array(layer).optional(),
+ })).optional(),
  passages:z.array(z.object({section:positive,passage:positive,startMs:nonnegative,endMs:positive,
   clipId:z.uuid(),script:z.string().min(1),timings:z.array(timing).min(1),
  })).min(1),
@@ -25,7 +36,7 @@ const production=z.object({sourceSections:z.array(z.object({
 })).min(1)});
 export const bundleIndex=z.object({source:z.string(),sourceManifest:z.string(),audioReview:z.string(),
  incompleteStories:z.array(z.string()),stories:z.array(z.object({id:z.string(),title:z.string(),source:z.string(),metadata:z.string(),
-  illustrations:z.array(z.string()).nullable(),cueAssets:z.array(z.string()).nullable(),narrations:z.array(z.object({
+  illustrations:z.array(z.string()).nullable(),motionAssets:z.array(z.string()).optional(),cueAssets:z.array(z.string()).nullable(),narrations:z.array(z.object({
    language:z.string(),persona:z.string(),narration:z.string(),sound:z.string(),music:z.string(),timeline:z.string(),
   })).nullable(),
  }))});

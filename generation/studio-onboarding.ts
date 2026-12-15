@@ -2,7 +2,7 @@ import {execFile,spawn,type ChildProcess} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import {access,link,mkdir,mkdtemp,open,readFile,readdir,realpath,rm,stat,writeFile} from 'node:fs/promises';
-import {basename,dirname,extname,join,resolve} from 'node:path';
+import {basename,dirname,extname,join,resolve,relative} from 'node:path';
 import {promisify} from 'node:util';
 import type {FastifyInstance} from 'fastify';
 import yazl from 'yazl';
@@ -41,7 +41,7 @@ const recordedStage=z.object({status:z.string(),findings:z.array(z.string()).opt
  pendingSunoDownloadIds:z.array(clipId).optional(),providerIds:z.array(z.string()).optional(),
  artifacts:z.array(artifact).optional(),output:artifact.optional(),
  downloadApproval:z.object({clipId,reason:z.string()}).optional()});
-const manifest=z.object({runId,sourceName:z.string(),config:z.object({bookId:slug,sourceLanguage:language,narrations:z.array(z.object({language,persona:slug})).optional()}),stages:z.record(z.string(),recordedStage)});
+const manifest=z.object({runId,bundleRevision:artifact.shape.sha256.optional(),sourceName:z.string(),config:z.object({bookId:slug,sourceLanguage:language,narrations:z.array(z.object({language,persona:slug})).optional()}),stages:z.record(z.string(),recordedStage)});
 const contentTypes:Record<string,string>={'.json':'application/json; charset=utf-8','.txt':'text/plain; charset=utf-8','.png':'image/png','.wav':'audio/wav'};
 
 async function optionalJSON(path:string) {
@@ -58,13 +58,16 @@ async function locked(file:string) {
 
 function bundleFiles(index:z.infer<typeof bundleIndex>) {
  return new Set(['index.json',index.source,index.sourceManifest,...index.stories.flatMap(story=>[
-  story.source,story.metadata,...(story.illustrations??[]),...(story.cueAssets??[]),
+  story.source,story.metadata,...(story.illustrations??[]),...(story.cueAssets??[]),...(story.motionAssets??[]),
   ...(story.narrations??[]).flatMap(take=>[take.narration,take.sound,take.music,take.timeline]),
  ])]);
 }
 
-async function bundleFile(dir:string,path:string) {
- const bundle=join(dir,'bundle');
+function bundleRoot(dir:string,state:z.infer<typeof manifest>){
+ return state.bundleRevision?join(dir,'bundle-revisions',state.bundleRevision):join(dir,'bundle');
+}
+
+async function bundleFile(dir:string,bundle:string,path:string) {
  if (!contentTypes[extname(path)]||path.split('/').some(part=>!part||part==='.'||part==='..')||path.includes('\\')) {
   throw new HttpError(404,'This file is unavailable in the onboarding bundle');
  }
@@ -72,7 +75,7 @@ async function bundleFile(dir:string,path:string) {
  const actual=await realpath(file).catch((error:NodeJS.ErrnoException)=>{
   if(error.code==='ENOENT')return undefined;throw error;
  });
- if(!actual||actual!==join(await realpath(dir),'bundle',path) || !(await stat(file)).isFile()) {
+ if(!actual||actual!==join(await realpath(dir),relative(dir,bundle),path) || !(await stat(file)).isFile()) {
   throw new HttpError(404,'This file is unavailable in the onboarding bundle');
  }
  return file;
@@ -122,12 +125,14 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
  async function completedIndex(id:string) {
   const {dir,state}=await load(id);
   if(await isRunning(id,dir)||state.stages.bundle?.status!=='complete')throw new HttpError(409,'Wait for all stories to finish');
-  const file=await readFile(join(dir,'bundle','index.json'));
-  if(state.stages.bundle.output?.sha256!==hash(file))throw new HttpError(409,'The bundle index changed. Resume onboarding to restore the verified files.');
+  const file=await readFile(join(bundleRoot(dir,state),'index.json'));
+  const indexHash=hash(file);
+  if(state.stages.bundle.output?.sha256!==indexHash||(state.bundleRevision&&state.bundleRevision!==indexHash))throw new HttpError(409,'The bundle index changed. Resume onboarding to restore the verified files.');
   const index=bundleIndex.parse(JSON.parse(file.toString('utf8')));
   if(index.incompleteStories.length||!index.stories.length)throw new HttpError(409,'The onboarding bundle has no complete set of stories');
   const recorded=new Map<string,Set<string>>();
-  for(const stage of Object.values(state.stages))if(stage.status==='complete'){
+  const recordedStages=state.bundleRevision?[state.stages.bundle]:Object.values(state.stages);
+  for(const stage of recordedStages)if(stage.status==='complete'){
    for(const {path,sha256} of [...(stage.artifacts??[]),...(stage.output?[stage.output]:[])]) {
     if(!recorded.has(path))recorded.set(path,new Set());
     recorded.get(path)!.add(sha256);
@@ -136,7 +141,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   const files=bundleFiles(index);
   async function verifiedFile(path:string){
    if(!files.has(path))throw new HttpError(404,'This file is unavailable in the onboarding bundle');
-   const file=await bundleFile(dir,path);
+   const file=await bundleFile(dir,bundleRoot(dir,state),path);
    const sha256=await fileHash(file);
    if(!recorded.get(`bundle/${path}`)?.has(sha256))throw new HttpError(409,`The bundle file ${path} changed after verification. Resume onboarding to restore it.`);
    return {path,file,sha256};
@@ -154,7 +159,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
  async function milestones(dir:string,state:z.infer<typeof manifest>,running:boolean,index?:z.infer<typeof bundleIndex>){
   const checks=await onboardingMilestones(dir,state.config,state.stages,running);
   if(!index&&!running&&state.stages.bundle?.status==='complete'&&!state.config.narrations?.length){
-   const parsed=bundleIndex.safeParse(await optionalJSON(join(dir,'bundle','index.json')));
+   const parsed=bundleIndex.safeParse(await optionalJSON(join(bundleRoot(dir,state),'index.json')));
    if(parsed.success)index=parsed.data;
   }
   const takes=state.config.narrations?.length?state.config.narrations:index?availableReviewTakes(index):[];
@@ -249,7 +254,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   const {id}=idParam.parse(req.params);
   const {dir,state}=await load(id);
   const running=await isRunning(id,dir);
-  const index=bundleIndex.safeParse(await optionalJSON(join(dir,'bundle','index.json')));
+  const index=bundleIndex.safeParse(await optionalJSON(join(bundleRoot(dir,state),'index.json')));
   const stages=Object.entries(state.stages).map(([name,stage])=>({name,...stage,status:!running&&stage.status==='running'?'interrupted':stage.status}));
   const complete=!running&&state.stages.bundle?.status==='complete'&&index.success&&index.data.incompleteStories.length===0;
   const publication=await optionalJSON(join(dir,'studio-publication.json'));
@@ -265,6 +270,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   const {id}=idParam.parse(req.params);
   const {clip}=z.object({clip:clipId.optional()}).parse(req.body??{});
   const {dir,state}=await load(id);
+  if(state.bundleRevision)throw new HttpError(409,'This run uses a verified bundle revision. Open Review Studio to review it.');
   if(clip&&!Object.values(state.stages).some(stage=>stage.pendingSunoDownloadIds?.includes(clip)||stage.downloadApproval?.clipId===clip)) {
    throw new HttpError(409,'This Suno clip is not waiting for approval');
   }
@@ -283,11 +289,22 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
  });
 
  api.get('/onboarding/:id/asset',async(req,reply)=>{
-  const {dir}=await load(idParam.parse(req.params).id);
-  const {path}=z.object({path:z.string().max(768)}).parse(req.query);
-  const index=bundleIndex.safeParse(await optionalJSON(join(dir,'bundle','index.json')));
+  const {id}=idParam.parse(req.params);
+  const {path,binding}=z.object({path:z.string().max(768),binding:artifact.shape.sha256.optional()}).parse(req.query);
+  if(binding){
+   const run=await completedIndex(id);
+   if(reviewBundleBinding(run.state.stages)!==binding)throw new HttpError(409,'The verified bundle changed. Reload Review Studio.');
+   return reply.type(contentTypes[extname(path)]).send(createReadStream((await run.verifiedFile(path)).file));
+  }
+  const {dir,state}=await load(id);
+  const root=bundleRoot(dir,state);
+  if(state.bundleRevision){
+   const run=await completedIndex(id);
+   return reply.type(contentTypes[extname(path)]).send(createReadStream((await run.verifiedFile(path)).file));
+  }
+  const index=bundleIndex.safeParse(await optionalJSON(join(root,'index.json')));
   if(!index.success||!bundleFiles(index.data).has(path))throw new HttpError(404,'This file is unavailable in the onboarding bundle');
-  return reply.type(contentTypes[extname(path)]??'application/octet-stream').send(createReadStream(await bundleFile(dir,path)));
+  return reply.type(contentTypes[extname(path)]??'application/octet-stream').send(createReadStream(await bundleFile(dir,root,path)));
  });
 
  api.get('/onboarding/:id/bundle',async(req,reply)=>{
