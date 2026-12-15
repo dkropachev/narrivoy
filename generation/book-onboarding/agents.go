@@ -117,20 +117,30 @@ func schemas() map[string]schema {
 	anchors := arr(obj(schema{"language": str, "start": anchor, "end": anchor}))
 	cue := obj(schema{"id": str, "kind": enumeration("sound", "music"), "brief": str, "evidence": anchor,
 		"mode": enumeration("loop", "one-shot"), "durationMs": integer, "gainDb": number,
-		"anchors": anchors})
+		"anchors": anchors, "sceneId": str,
+		"fadeInMs": schema{"type": []string{"integer", "null"}}, "fadeOutMs": schema{"type": []string{"integer", "null"}}})
+	score := obj(schema{"mood": str, "instrumentation": arr(str), "tempoBpm": integer, "motif": str})
+	scene := obj(schema{"id": str, "ranges": anchors,
+		"voice": obj(schema{"tone": str, "pace": str, "pauses": str, "dialogue": str}),
+		"score": schema{"anyOf": []schema{score, scalar("null")}}, "silence": scalar("boolean"),
+		"illustrationId": str, "composition": str, "continuity": str})
 	sectionFields := schema{
-		"continuity": str, "scenes": arr(str),
-		"illustrations": arr(obj(schema{"id": str, "brief": str, "useReferences": scalar("boolean")})),
-		"cues":          arr(cue),
-		"editions":      arr(obj(schema{"language": str, "passages": arr(str)})),
-		"delivery":      arr(obj(schema{"language": str, "persona": str, "notes": str})),
+		"continuity": str, "scenes": arr(str), "productionScenes": arr(scene),
+		"performanceCues": arr(obj(schema{"id": str, "notes": str, "anchors": anchors})),
+		"illustrations":   arr(obj(schema{"id": str, "brief": str, "useReferences": scalar("boolean")})),
+		"cues":            arr(cue),
+		"editions":        arr(obj(schema{"language": str, "passages": arr(str)})),
+		"delivery":        arr(obj(schema{"language": str, "persona": str, "notes": str})),
 	}
 	section := obj(sectionFields)
 	animatedFields := make(schema, len(sectionFields)+1)
 	for key, field := range sectionFields {
 		animatedFields[key] = field
 	}
-	animatedFields["animation"] = arr(obj(schema{"id": str, "illustrationId": str, "action": str, "evidence": anchor, "anchors": anchors}))
+	pose := obj(schema{"x": number, "y": number, "scale": number, "turn": number, "opacity": number})
+	layer := obj(schema{"id": str, "brief": str, "width": number, "height": number, "from": pose, "to": pose, "motion": anchors})
+	animatedFields["animation"] = arr(obj(schema{"id": str, "illustrationId": str, "action": str, "evidence": anchor,
+		"anchors": anchors, "background": str, "layers": arr(layer), "stillAfter": str}))
 	animatedSection := obj(animatedFields)
 	sound := obj(schema{"seed": integer, "durationMs": integer, "layers": arr(obj(schema{
 		"wave": enumeration("sine", "triangle", "noise"), "startMs": integer, "durationMs": integer, "gain": number,

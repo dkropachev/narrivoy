@@ -101,15 +101,40 @@ async function reviewClips(run:Completed,take:z.infer<typeof takeSelection>){
   const media=story.narrations?.find(item=>takeKey(item)===takeKey(take));
   if(!media)throw new HttpError(409,'This narration is missing from a story in the bundle.');
   const times=timeline.parse(JSON.parse(await readFile((await run.verifiedFile(media.timeline)).file,'utf8')));
+  const pictures=new Set([...(story.illustrations??[]),...(story.motionAssets??[])]);
+  const scenes=(times.scenes??[]).map(scene=>({...scene,layers:undefined,background:undefined,stillAfter:undefined,section:undefined}));
+  const shots=times.animation??[];
+  for(const scene of [...scenes,...shots]){
+   if(scene.endMs<=scene.startMs||scene.endMs>times.durationMs||!pictures.has(scene.illustration)||
+      (scene.background&&!pictures.has(scene.background))||(scene.stillAfter&&!pictures.has(scene.stillAfter))||scene.layers?.some(layer=>
+       !scene.background||!pictures.has(layer.image)||layer.startMs<scene.startMs||layer.endMs>scene.endMs)){
+    throw new HttpError(409,'The bundle has an invalid verified visual cue.');
+   }
+  }
   for(const passage of times.passages){
    if(passage.startMs>=passage.endMs||passage.endMs>times.durationMs)throw new HttpError(409,'This passage has invalid verified timings.');
    const id=hash([story.id,passage.section,passage.passage,passage.clipId]);
    const label=`${run.index.stories.length>1?`Story ${storyNumber+1} · `:''}Section ${passage.section} · Passage ${passage.passage}`;
    const image=story.illustrations?.find(path=>basename(path).startsWith(String(passage.section).padStart(4,'0')+'-'));
    const durationMs=passage.endMs-passage.startMs;
-   const sound=times.sound.length>0,music=times.music.length>0;
+   const cuesFor=(kind:'sound'|'music')=>times[kind]
+    .filter(cue=>cue.startMs<passage.endMs&&cue.endMs>passage.startMs)
+    .map(cue=>({...cue,kind,startMs:Math.max(cue.startMs-passage.startMs,0),
+     endMs:Math.min(cue.endMs,passage.endMs)-passage.startMs}));
+   const soundCues=cuesFor('sound'),musicCues=cuesFor('music');
+   const sound=soundCues.length>0,music=musicCues.length>0;
+   const cues=[...soundCues,...musicCues].sort((a,b)=>a.startMs-b.startMs);
+   const visuals=[...scenes,...shots.filter(shot=>shot.section===passage.section)]
+    .filter(scene=>scene.startMs<passage.endMs)
+    .sort((a,b)=>a.startMs-b.startMs);
+   // A shot holds its last state until the next spoken visual change.
+   const first=visuals.findLastIndex(scene=>scene.startMs<=passage.startMs);
+   const visible=visuals.slice(Math.max(0,first)).map(scene=>({
+    startMs:scene.startMs-passage.startMs,image:scene.illustration,background:scene.background,stillAfter:scene.stillAfter,
+    layers:scene.layers?.map(layer=>({...layer,startMs:layer.startMs-passage.startMs,endMs:layer.endMs-passage.startMs})),
+   }));
    clips.push({startMs:passage.startMs,media,
-    clip:{id,label,lang:take.language,voice:take.persona,text:passage.script,durationMs,cues:[],
+    clip:{id,label,lang:take.language,voice:take.persona,text:passage.script,durationMs,cues,visuals:visible,
      narration:'narration',...(sound?{sound:'sound'}:{}),...(music?{music:'music'}:{}),
      ...(sound||music?{mix:'mix'}:{}),...(image?{image}:{}),}});
   }

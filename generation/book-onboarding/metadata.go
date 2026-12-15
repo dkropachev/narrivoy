@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -34,6 +35,10 @@ type cue struct {
 	DurationMs int               `json:"durationMs"`
 	GainDB     float64           `json:"gainDb"`
 	Anchors    []languageAnchors `json:"anchors"`
+	SceneID    string            `json:"sceneId"`
+	FadeInMs   *int              `json:"fadeInMs"`
+	FadeOutMs  *int              `json:"fadeOutMs"`
+	Score      *scoreBrief       `json:"scoreBrief,omitempty"`
 }
 
 type illustration struct {
@@ -54,13 +59,15 @@ type delivery struct {
 }
 
 type sectionMetadata struct {
-	Continuity    string         `json:"continuity"`
-	Scenes        []string       `json:"scenes"`
-	Illustrations []illustration `json:"illustrations"`
-	Animation     []animatedShot `json:"animation,omitempty"`
-	Cues          []cue          `json:"cues"`
-	Editions      []edition      `json:"editions"`
-	Delivery      []delivery     `json:"delivery"`
+	Continuity       string            `json:"continuity"`
+	Scenes           []string          `json:"scenes"`
+	ProductionScenes []productionScene `json:"productionScenes"`
+	PerformanceCues  []performanceCue  `json:"performanceCues"`
+	Illustrations    []illustration    `json:"illustrations"`
+	Animation        []animatedShot    `json:"animation,omitempty"`
+	Cues             []cue             `json:"cues"`
+	Editions         []edition         `json:"editions"`
+	Delivery         []delivery        `json:"delivery"`
 }
 
 type verdict struct {
@@ -185,8 +192,8 @@ func validateSection(config configuration, source sectionSource, metadata sectio
 			return fmt.Errorf("scene continuity contains an empty entry")
 		}
 	}
-	if len(metadata.Illustrations) == 0 || len(metadata.Illustrations) > 3 || len(metadata.Cues) > 16 {
-		return fmt.Errorf("provide one to three illustration briefs and at most sixteen cues")
+	if len(metadata.Illustrations) == 0 || len(metadata.Illustrations) > 6 || len(metadata.Cues) > 16 {
+		return fmt.Errorf("provide one to six illustration briefs and at most sixteen cues")
 	}
 	seen := map[string]bool{}
 	for _, im := range metadata.Illustrations {
@@ -235,12 +242,21 @@ func validateSection(config configuration, source sectionSource, metadata sectio
 	} else if len(metadata.Animation) != 0 {
 		return fmt.Errorf("animation is disabled for this run")
 	}
+	illustrations := seen
 	seen = map[string]bool{}
 	for _, effect := range metadata.Cues {
 		if !slug.MatchString(effect.ID) || seen[effect.ID] || strings.TrimSpace(effect.Brief) == "" || effect.GainDB < -60 || effect.GainDB > 0 {
 			return fmt.Errorf("cues require distinct slug IDs, a brief and gain from -60 to 0 dB")
 		}
 		seen[effect.ID] = true
+		if (effect.Kind != "music" && effect.Kind != "sound") || (effect.Mode != "loop" && effect.Mode != "one-shot") {
+			return fmt.Errorf("cue %s has an invalid kind or mode", effect.ID)
+		}
+		for _, fade := range []*int{effect.FadeInMs, effect.FadeOutMs} {
+			if fade != nil && (*fade < 0 || *fade > 30_000) {
+				return fmt.Errorf("cue %s has an invalid fade", effect.ID)
+			}
+		}
 		if _, err := locateAnchor(source.Passages, effect.Evidence); err != nil {
 			return fmt.Errorf("cue %s evidence: %w", effect.ID, err)
 		}
@@ -277,12 +293,12 @@ func validateSection(config configuration, source sectionSource, metadata sectio
 			return fmt.Errorf("cue %s is missing timed anchors for a narration language", effect.ID)
 		}
 	}
-	return nil
+	return validateProductionPlan(metadata, allScripts, illustrations)
 }
 
 const authorPrompt = `Prepare production metadata for this bounded section. The cumulative continuity field must carry forward important character appearances, settings, recurring objects and established story facts from the incoming continuity in at most 4200 UTF-8 bytes. Describe the scenes. Prepare one to three concrete, consistent illustration briefs. Set useReferences when the supplied approved visual references apply. Use distinct lowercase slug IDs within each list. For an environmental sound or instrumental music cue, cite exact evidence in the source. Include only events actually heard or textures and music the story supports. Use silence when appropriate. A short event is a one-shot (durationMs 50–30000, empty end anchor with passage 0, phrase "", occurrence 0). A bed is a loop (durationMs 0, end anchor). Give exact start/end spoken wording in each configured narration language. All passage numbers are 1-based within this section. Occurrence 0 means unique, or specify the 1-based occurrence if repeated. Start at phrase onset and end at phrase finish. A loop may span multiple passages within this section. Gain is in dB from -60 to 0, intended under voice. Use exact source passages for the source-language anchors. Supply a faithful spoken translation for each requested translation language and exactly one translated passage per source passage in the same order, preserving all details and dialogue without adding commentary. Spell out spoken numbers in translations. Do not return an edition for the original language. Provide delivery notes for each configured language and persona. Never alter the source-language script.`
 
-const reviewPrompt = `Review the production metadata against every source passage, prior continuity when provided, and the supplied bookRules. Check every spoken translation for omissions, additions, meaning changes and delivery problems. Check scenes, cumulative continuity, illustrations and cues for contradictions, missing details needed to produce this story or maintain continuity, fabricated or premature events, and poor cue placement. Scene summaries and continuity records can condense details that the scripts already preserve and that production does not depend on. The first section has no incoming continuity. Other sections will be reviewed separately. On a revision, verify that the previous findings were addressed and check for new defects. Report all specific changes required for this section in this review. Approve if there are no findings. Separately, suggest up to three new bookRules that agents can apply to future work across the book. An approved section can still add bookRules. If this section needs a change, always report a finding even if you also suggest a rule. Write each rule as one actionable sentence of at most 160 characters. Use an imperative with an observable result, for example "Add flavor descriptors only where the manuscript states a flavor." Return an empty bookRules array if none are needed.`
+const reviewPrompt = `Review the production metadata against every source passage, prior continuity when provided, and the supplied bookRules. Check every spoken translation for omissions, additions, meaning changes and delivery problems. Check structured scene ranges, exact phrase cues, planned entrances and fades, deliberate silence, recurring score motifs, performance directions, cumulative continuity, illustrations and cues for contradictions, missing details needed to produce this story or maintain continuity, fabricated or premature events, and poor cue placement. Scene summaries and continuity records can condense details that the scripts already preserve and that production does not depend on. The first section has no incoming continuity. Other sections will be reviewed separately. On a revision, verify that the previous findings were addressed and check for new defects. Report all specific changes required for this section in this review. Approve if there are no findings. Separately, suggest up to three new bookRules that agents can apply to future work across the book. An approved section can still add bookRules. If this section needs a change, always report a finding even if you also suggest a rule. Write each rule as one actionable sentence of at most 160 characters. Use an imperative with an observable result, for example "Add flavor descriptors only where the manuscript states a flavor." Return an empty bookRules array if none are needed.`
 
 func metadataCheckpoint[T any](ctx context.Context, s *runState, e engine, name, role string, input map[string]any, work func(context.Context, agentSession) (stepResult[T], error)) (T, error) {
 	return checkpoint(ctx, s, name, input, func() (stepResult[T], error) {
@@ -355,12 +371,13 @@ func produceMetadata(ctx context.Context, s *runState, e engine, story storyPlan
 			role = "animation-" + role
 		}
 		continuity := ""
+		var motifs []string
 		draft := make([]sectionMetadata, len(source))
 		for i := range source {
 			input := map[string]any{"story": story.Title, "sectionNumber": i + 1, "sectionCount": len(source),
 				"source": source[i], "sourceLanguage": config.SourceLanguage, "translationLanguages": translations(config),
-				"narrations": config.Narrations, "previousContinuity": continuity, "availableReferences": s.data.Refs}
-			prompt := authorPrompt + "\nApply the supplied bookRules to this section."
+				"narrations": config.Narrations, "previousContinuity": continuity, "previousMotifs": motifs, "availableReferences": s.data.Refs, "scenePlanning": 1}
+			prompt := authorPrompt + "\n" + productionPrompt + "\nApply the supplied bookRules to this section."
 			if config.AnimatedScenes {
 				prompt += "\n" + animationPrompt
 			}
@@ -381,7 +398,10 @@ func produceMetadata(ctx context.Context, s *runState, e engine, story storyPlan
 						return out, err
 					}
 					if err = validateSection(config, source[i], out.Value); err == nil {
-						return out, nil
+						if len(out.Value.ProductionScenes) != 0 {
+							return out, nil
+						}
+						err = fmt.Errorf("provide at least one structured production scene")
 					}
 					prompt += "\nCorrect this structural problem in the prior response: " + err.Error()
 				}
@@ -391,6 +411,11 @@ func produceMetadata(ctx context.Context, s *runState, e engine, story storyPlan
 				return approvedMetadata{}, err
 			}
 			continuity = out.Continuity
+			for _, scene := range out.ProductionScenes {
+				if scene.Score != nil && !slices.Contains(motifs, scene.Score.Motif) {
+					motifs = append(motifs, scene.Score.Motif)
+				}
+			}
 			draft[i] = out
 		}
 		current = draft

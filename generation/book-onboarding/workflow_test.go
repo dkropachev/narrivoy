@@ -152,10 +152,10 @@ func (f *fixture) Run(ctx context.Context, request sdk.Request, _ func(sdk.Event
 		spanish := anchor{1, "La campana", 0}
 		cues := []cue{}
 		if withCue {
-			cues = append(cues, cue{"bell", "sound", "A short bell rings.", english, "one-shot", 200, -17,
-				[]languageAnchors{{"en", english, anchor{}}, {"es", spanish, anchor{}}}},
-				cue{"strings", "music", "Quiet reflective support for the cat's pause.", anchor{1, "cat paused", 0}, "loop", 0, -21,
-					[]languageAnchors{{"en", english, anchor{1, "paused", 0}}, {"es", spanish, anchor{1, "pausa", 0}}}})
+			cues = append(cues, cue{ID: "bell", Kind: "sound", Brief: "A short bell rings.", Evidence: english, Mode: "one-shot", DurationMs: 200, GainDB: -17,
+				Anchors: []languageAnchors{{"en", english, anchor{}}, {"es", spanish, anchor{}}}},
+				cue{ID: "strings", Kind: "music", Brief: "Quiet reflective support for the cat's pause.", Evidence: anchor{1, "cat paused", 0}, Mode: "loop", GainDB: -21, SceneID: "cat",
+					Anchors: []languageAnchors{{"en", english, anchor{1, "paused", 0}}, {"es", spanish, anchor{1, "pausa", 0}}}})
 		}
 		continuity := "revision-0"
 		if in.Prior != nil {
@@ -163,7 +163,14 @@ func (f *fixture) Run(ctx context.Context, request sdk.Request, _ func(sdk.Event
 			continuity = in.Prior.Continuity + "-fix"
 			call.revision = strings.Count(continuity, "-fix")
 		}
-		out = sectionMetadata{Continuity: continuity, Scenes: []string{"The cat listens."},
+		scene := productionScene{ID: "cat", IllustrationID: "cat", Voice: performance{"soft", "even", "brief", "light"},
+			Composition: "Cat in golden light.", Continuity: "Keep the cat's coat consistent.",
+			Ranges: []languageAnchors{{"en", anchor{1, in.Source.Passages[0], 1}, anchor{1, in.Source.Passages[0], 1}},
+				{"es", anchor{1, translation[0], 1}, anchor{1, translation[0], 1}}}}
+		if withCue {
+			scene.Score = &scoreBrief{"reflective", []string{"strings"}, 64, "C4 E4 G4"}
+		}
+		out = sectionMetadata{Continuity: continuity, Scenes: []string{"The cat listens."}, ProductionScenes: []productionScene{scene}, PerformanceCues: []performanceCue{},
 			Illustrations: []illustration{{"cat", "A quiet cat in golden light.", false}}, Cues: cues,
 			Editions: []edition{{"es", translation}},
 			Delivery: []delivery{{"en", "voice-a", "Soft, with a pause."}, {"es", "voice-b", "Suave, con una pausa."}}}

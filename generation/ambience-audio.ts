@@ -14,6 +14,7 @@ export type RenderCue = {
  gainDb: number;
  fadeInMs: number;
  fadeOutMs: number;
+ speechRelative?: boolean;
 };
 
 const exec = promisify(execFile);
@@ -40,10 +41,10 @@ function validate(cues: RenderCue[], durationMs: number) {
  }
 }
 
-async function loadAsset(path: string, maxFrames: number, signal?: AbortSignal) {
+async function loadAsset(path: string, maxFrames: number, signal?: AbortSignal, startMs = 0) {
  if (!(await stat(path)).isFile()) throw new Error('Expected a local audio file.');
  const {stdout} = await exec('ffmpeg', [
-  '-nostdin', '-v', 'error', '-xerror', '-protocol_whitelist', 'file', '-i', path,
+  '-nostdin', '-v', 'error', '-xerror', '-protocol_whitelist', 'file', '-ss', (startMs/1000).toFixed(3), '-i', path,
   '-map', '0:a:0', '-af', `aresample=${sampleRate},atrim=end_sample=${maxFrames}`,
   '-ac', String(channels), '-f', 'f32le', 'pipe:1',
  ], {encoding: 'buffer', maxBuffer: maxFrames * frameBytes + 64 * 1024, signal});
@@ -89,28 +90,61 @@ async function decodeAsset(path: string, length: number, signal?: AbortSignal) {
  }
 }
 
+function cueSample(cue: PreparedCue, elapsed: number, channel: number) {
+ const sourceFrame = elapsed % cue.cycle;
+ // Overlap each repeat with the tail of the preceding copy.
+ const overlap = elapsed >= cue.cycle && sourceFrame < cue.seam;
+ const head = overlap ? (1 - Math.cos(Math.PI * sourceFrame / cue.seam)) / 2 : 1;
+ const fadeIn = cue.fadeIn ? Math.min(1, elapsed / cue.fadeIn) : 1;
+ const fadeOut = cue.fadeOut ? Math.min(1, (cue.length - 1 - elapsed) / cue.fadeOut) : 1;
+ const byte = sourceFrame * frameBytes + channel * Float32Array.BYTES_PER_ELEMENT;
+ const sample = cue.samples.readFloatLE(byte);
+ const tail = overlap ? cue.samples.readFloatLE(byte + cue.cycle * frameBytes) : 0;
+ return fadeIn * fadeOut * (head * sample + (1 - head) * tail);
+}
+
+const levelWindow = frames(20);
+function activeLevel(length: number, sample: (frame: number, channel: number) => number) {
+ const levels = [];
+ for (let start = 0; start < length; start += levelWindow) {
+  const end = Math.min(length, start + levelWindow);
+  let energy = 0;
+  for (let frame = start; frame < end; frame++) {
+   for (let channel = 0; channel < channels; channel++) energy += sample(frame, channel) ** 2;
+  }
+  levels.push(Math.sqrt(energy / ((end - start) * channels)));
+ }
+ const peak = levels.reduce((max, level) => Math.max(max, level), 0);
+ const active = levels.filter(level => level > Math.max(0.0001, peak * 0.1)).sort((a, b) => a - b);
+ return active[Math.floor(active.length * 0.75)] ?? 0;
+}
+
+async function checkCueLevel(cue: PreparedCue, plan: RenderCue, narration: string, signal?: AbortSignal) {
+ const source = activeLevel(cue.length, (frame, channel) => cueSample(cue, frame, channel));
+ if (!Number.isFinite(source) || source < 0.0001) throw new Error(`Cue ${plan.id} renders as silence.`);
+ if (plan.speechRelative) {
+  const start = Math.max(0, plan.startMs - 350);
+  const length = Math.min(5000, plan.endMs - start + 450);
+  const speech = await loadAsset(narration, frames(length), signal, start);
+  const voice = activeLevel(speech.length / frameBytes, (frame, channel) =>
+   speech.readFloatLE((frame * channels + channel) * Float32Array.BYTES_PER_ELEMENT));
+  // Limit boosts on very quiet source material and preserve headroom on transients.
+  cue.gain *= Math.min(8, (voice || 0.05) / source);
+ }
+ if (source * cue.gain < 0.0001) throw new Error(`Cue ${plan.id} is inaudible at its rendered level.`);
+}
+
 function addCue(block: Float64Array, cue: PreparedCue, blockStart: number, blockEnd: number) {
  const start = Math.max(blockStart, cue.start);
  const end = Math.min(blockEnd, cue.end);
  for (let frame = start; frame < end; frame++) {
-  const elapsed = frame - cue.start;
-  const sourceFrame = elapsed % cue.cycle;
-  // Overlap each repeat with the tail of the preceding copy.
-  const overlap = elapsed >= cue.cycle && sourceFrame < cue.seam;
-  const head = overlap ? (1 - Math.cos(Math.PI * sourceFrame / cue.seam)) / 2 : 1;
-  const fadeIn = cue.fadeIn ? Math.min(1, elapsed / cue.fadeIn) : 1;
-  const fadeOut = cue.fadeOut ? Math.min(1, (cue.length - 1 - elapsed) / cue.fadeOut) : 1;
-  const gain = cue.gain * fadeIn * fadeOut;
   for (let channel = 0; channel < channels; channel++) {
-   const byte = sourceFrame * frameBytes + channel * Float32Array.BYTES_PER_ELEMENT;
-   const sample = cue.samples.readFloatLE(byte);
-   const tail = overlap ? cue.samples.readFloatLE(byte + cue.cycle * frameBytes) : 0;
-   block[(frame - blockStart) * channels + channel] += gain * (head * sample + (1 - head) * tail);
+   block[(frame - blockStart) * channels + channel] += cue.gain * cueSample(cue, frame - cue.start, channel);
   }
  }
 }
 
-export async function renderAmbience(cues: RenderCue[], durationMs: number, outputPath: string, signal?: AbortSignal): Promise<void> {
+export async function renderAmbience(cues: RenderCue[], durationMs: number, outputPath: string, signal?: AbortSignal, narration?: string): Promise<void> {
  validate(cues, durationMs);
  const totalFrames = frames(durationMs);
  signal?.throwIfAborted();
@@ -142,7 +176,9 @@ export async function renderAmbience(cues: RenderCue[], durationMs: number, outp
       loaded.set(path, asset);
      }
      asset.uses++;
-     active.push(prepareCue(cue, path, asset.samples));
+     const prepared = prepareCue(cue, path, asset.samples);
+    if (narration) await checkCueLevel(prepared, cue, narration, signal);
+    active.push(prepared);
     }
     const block = new Float64Array((end - start) * channels);
     for (const cue of active) addCue(block, cue, start, end);

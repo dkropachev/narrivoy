@@ -1,4 +1,4 @@
-import {chromium} from '@playwright/test';
+import {chromium,expect} from '@playwright/test';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -407,7 +407,11 @@ try {
   const body=route.request().method()==='POST'?route.request().postDataJSON():null;
   const take=takes.find(item=>item.language===(body?.take.language??url.searchParams.get('language')))??takes[0];
   const clip={id:'passage-1',lang:take.language,voice:take.persona,label:'Section 1 · Passage 1',
-   text:take.language==='en'?'Peter went into the garden.':'Pedro entró en el jardín.',narration:'narration',durationMs:1000,cues:[]};
+   text:take.language==='en'?'Peter went into the garden.':'Pedro entró en el jardín.',narration:'narration',durationMs:1000,
+   mix:'mix',sound:'sound',image:'opening.png',cues:[{id:'door-knock',startMs:200,endMs:290,gainDb:-9,speechRelative:true}],
+   visuals:[{startMs:take.language==='en'?300:500,image:'door-still.png',background:'door-plate.png',stillAfter:'door-open.png',
+    layers:[{image:'door.png',width:.2,height:.5,startMs:600,endMs:900,
+     from:{x:.3,y:.2,scale:1,turn:0,opacity:1},to:{x:.3,y:.2,scale:1,turn:85,opacity:1}}]}]};
   if(body){
    assert.equal(body.binding,'a'.repeat(64));
    assert.equal(body.change.action,'issue');
@@ -422,7 +426,14 @@ try {
      note:'Check this sentence.',atMs:0,status:'open'}]:[],
     versions:[{number:1,created:'2026-12-01T00:00:00Z',complete:true,clips:[clip]}]}}});
  });
- await page.route('**/admin/api/onboarding/rabbit-1/review-audio?**',route=>route.fulfill({contentType:'audio/mpeg',body:Buffer.alloc(20)}));
+ const wav=Buffer.alloc(44+24000*2);
+ wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);
+ wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);
+ wav.writeUInt32LE(24000,24);wav.writeUInt32LE(48000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);
+ wav.write('data',36);wav.writeUInt32LE(wav.length-44,40);
+ await page.route('**/admin/api/onboarding/rabbit-1/review-audio?**',route=>route.fulfill({contentType:'audio/wav',body:wav}));
+ await page.route('**/admin/api/onboarding/rabbit-1/asset?**',route=>route.fulfill({contentType:'image/svg+xml',
+  body:'<svg xmlns="http://www.w3.org/2000/svg" width="90" height="60"><rect width="90" height="60" fill="teal"/></svg>'}));
  await page.getByRole('button',{name:/^All titles/}).click();
  await page.getByRole('link',{name:'Peter Rabbit',exact:true}).press('Enter');
  const bookStatus=page.locator('#book-status-view');
@@ -445,13 +456,43 @@ try {
  }
  await page.setViewportSize({width:1440,height:900});
  assert.equal(await page.locator('#resume-run').isVisible(),false);
- await studio.locator('#audio').evaluate(audio=>Object.defineProperty(audio,'currentTime',{value:1.045}));
+ const player=studio.locator('audio#audio');
+ const scene=studio.locator('#scene-image');
+ const seek=async(at:number)=>{
+  await expect.poll(()=>player.evaluate((audio:HTMLAudioElement)=>audio.readyState)).toBeGreaterThan(0);
+  await player.evaluate((audio:HTMLAudioElement,value)=>{audio.currentTime=value;},at);
+ };
+ await expect(studio.getByRole('button',{name:'Music',exact:true})).toBeDisabled();
+ await studio.getByText('Audio cues · 1',{exact:true}).click();
+ await studio.getByText('door knock',{exact:true}).waitFor();
+ await seek(.75);
+ await expect(scene.locator('img')).toHaveCount(2);
+ const halfway=await scene.locator('img').nth(1).evaluate(sprite=>(sprite as HTMLElement).style.transform);
+ assert.match(halfway,/rotateY\(42\.5deg\)/u);
+ await studio.getByRole('button',{name:'Sound effects',exact:true}).click();
+ await expect.poll(()=>player.evaluate((audio:HTMLAudioElement)=>audio.currentTime)).toBe(.75);
+ await expect(scene.locator('img')).toHaveCount(2);
+ assert.equal(await scene.locator('img').nth(1).evaluate(sprite=>(sprite as HTMLElement).style.transform),halfway);
+ await seek(.15);
+ await expect(scene.locator('img')).toHaveCount(1);
+ await seek(.4);
+ await expect(scene.locator('img')).toHaveCount(2);
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await expect(scene.locator('img')).toHaveCount(1);
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ await expect(scene.locator('img')).toHaveCount(2);
+ await player.evaluate(audio=>Object.defineProperty(audio,'currentTime',{value:1.045,configurable:true}));
  await studio.getByLabel('Note about').selectOption('Text');
  await studio.getByLabel('What should change?').fill('Check this sentence.');
  await studio.getByRole('button',{name:'Add issue'}).click();
  await studio.getByText('Check this sentence.',{exact:true}).waitFor();
  await studio.getByLabel('Review language').selectOption('es');
  await studio.getByText('Pedro entró en el jardín.',{exact:true}).waitFor();
+ await player.evaluate(audio=>{delete (audio as Partial<HTMLAudioElement>).currentTime;});
+ await seek(.4);
+ await expect(scene.locator('img')).toHaveCount(1);
+ await seek(.55);
+ await expect(scene.locator('img')).toHaveCount(2);
  assert.equal(await studio.getByText('Check this sentence.',{exact:true}).count(),0);
  await studio.getByLabel('Review language').selectOption('en');
  await studio.getByText('Check this sentence.',{exact:true}).waitFor();

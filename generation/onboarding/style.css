@@ -76,6 +76,9 @@ input::placeholder,textarea::placeholder {color:#5c6e65; opacity:1}
 .preview-pane,.feedback-pane {border:1px solid var(--line); border-radius:13px; background:var(--sheet); overflow:hidden}
 .image-wrap {position:relative; background:#274545}
 .image-wrap img {display:block; width:100%; height:auto; aspect-ratio:2.55; object-fit:cover; object-position:center 52%}
+#scene-image[data-layered] {position:relative;overflow:hidden}
+#scene-image[data-layered] img {aspect-ratio:auto}
+#scene-image[data-layered] img+img {position:absolute;object-fit:fill;transform-origin:left center;pointer-events:none}
 .image-wrap span {position:absolute; left:.92rem; bottom:.68rem; background:#173f43; padding:.27rem .65rem; color:#fffdf8; border-radius:4px; font-size:.81rem}
 .preview-body,.feedback-pane {padding:1rem}
 .clip-controls {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.38fr); gap:.7rem}

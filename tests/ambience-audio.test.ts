@@ -87,3 +87,28 @@ test('rejects invalid source audio without writing output', {skip: !ffmpegAvaila
  await writeFile(input, 'Not audio');
  await assert.rejects(renderAmbience([cue(input)], 500, output), /Cannot decode ambience asset/);
 });
+
+test('matches active cue level to nearby speech and rejects silent score', {skip: !ffmpegAvailable}, async t => {
+ const directory = await mkdtemp(join(tmpdir(), 'ambience-test-'));
+ t.after(() => rm(directory, {recursive: true, force: true}));
+ const voice = join(directory, 'voice.wav');
+ const effect = join(directory, 'effect.wav');
+ const silent = join(directory, 'silent-score.wav');
+ await Promise.all([
+  asset(voice, 2000, frame => frame < 48000 ? 0.25 : 0.1),
+  asset(effect, 250, frame => frame < 40 * 48 ? 0.5 : 0),
+  asset(silent, 250, () => 0),
+ ]);
+ const output = join(directory, 'relative.wav');
+ const transient = {speechRelative:true, gainDb:-9, fadeInMs:0, fadeOutMs:0};
+ await renderAmbience([
+  cue(effect, transient),
+  cue(effect, {...transient,id:'soft-speech',startMs:1400,endMs:1650}),
+ ], 2000, output, undefined, voice);
+ const result = read(output);
+ assert.ok(Math.abs(result.at(55) - 0.25 * 10 ** (-9 / 20)) < 0.001);
+ assert.ok(Math.abs(result.at(1405) - 0.1 * 10 ** (-9 / 20)) < 0.001);
+ assert.equal(result.at(500), 0);
+ await assert.rejects(renderAmbience([cue(silent,{...transient,id:'score',gainDb:-16})],2000,
+  join(directory,'bad.wav'),undefined,voice),/Cue score renders as silence/);
+});

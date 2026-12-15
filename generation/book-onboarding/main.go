@@ -330,6 +330,9 @@ func cli(ctx context.Context, args []string) (err error) {
 			return err
 		}
 	}
+	if state.data.BundleRevision != "" {
+		return fmt.Errorf("this run uses a verified bundle revision; open it in Review Studio")
+	}
 	fmt.Fprintln(os.Stderr, "Run directory:", state.root)
 	if err := verifyApprovedClips(state, approvals); err != nil {
 		return err
