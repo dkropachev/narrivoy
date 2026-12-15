@@ -22,14 +22,30 @@ export const bookClassificationSchema = z.object({
   audiences: z.array(z.enum(['kids', 'teens', 'adults'])).optional(),
   type: z.enum(['short-story', 'novel', 'nonfiction']).optional(),
 });
+const visualPose = z.object({x:z.number().min(-1).max(1),y:z.number().min(-1).max(1),
+  scale:z.number().positive().max(3),turn:z.number().min(-90).max(90),opacity:z.number().min(0).max(1)});
+export const visualLayer = z.object({image:assetPath,width:z.number().positive().max(1),height:z.number().positive().max(1),
+  startMs:z.number().int().nonnegative(),endMs:z.number().int().positive(),from:visualPose,to:visualPose})
+  .refine(layer=>layer.endMs>layer.startMs);
+const cameraPose = z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1),scale:z.number().min(1).max(2)});
+export const visualCamera = z.object({from:cameraPose,to:cameraPose});
+export const visualAtmosphere = z.object({
+  kind:z.enum(['leaves','motes','steam','embers','snow','birds']),
+  x:z.number().min(0).max(1),y:z.number().min(0).max(1),
+});
+const visual = z.object({id,startMs:z.number().int().nonnegative(),endMs:z.number().int().positive(),image:assetPath,
+  background:assetPath.optional(),stillAfter:assetPath.optional(),layers:z.array(visualLayer).optional(),
+  camera:visualCamera.optional(),atmosphere:visualAtmosphere.optional()});
 export const bookSchema = z.object({ formatVersion: z.union([z.literal(1),z.literal(2)]), id, version: z.number().int().positive(),
   author: z.string().min(1), classification: bookClassificationSchema.optional(), sourceLanguage: language, cover: assetPath,
   scenes: z.array(z.object({id, title:z.string().min(1), background:assetPath,
     layers:z.array(z.object({id, asset:assetPath, x:z.number().min(0).max(1), y:z.number().min(0).max(1), width:z.number().positive().max(2)}))})).min(1),
   beats: z.array(z.object({ id, sceneId:id, action:cueSchema.shape.action, layerId:id,
     words: z.object({es:id,en:id,ru:id}) })),
-  editions: z.object({es:editionSchema,en:editionSchema,ru:editionSchema}).partial() });
+  editions: z.object({es:editionSchema,en:editionSchema,ru:editionSchema}).partial(),
+  visuals:z.record(assetPath,z.array(visual).min(1)).optional() });
 export type Book = z.infer<typeof bookSchema>;
+export type Visual = z.infer<typeof visual>;
 export type Edition = z.infer<typeof editionSchema>;
 export type Word = z.infer<typeof wordSchema>;
 export function narrationEdition(edition:Edition,narrationId='default'):Edition {
@@ -47,6 +63,14 @@ export function validateBook(input:unknown):Book {
   const scenes=new Map(b.scenes.map(s=>[s.id,s]));
   for(const scene of b.scenes) unique(scene.layers.map(l=>l.id),'layer');
   const legacy=b.formatVersion===1;
+  const durations=new Map(Object.values(b.editions).flatMap(e=>[e,...(e.narrations??[])].map(n=>[n.audio,n.duration] as const)));
+  for(const [audio,shots] of Object.entries(b.visuals??{})){
+    const duration=durations.get(audio);
+    if(duration===undefined||shots.some((shot,i)=>shot.startMs>=shot.endMs||shot.endMs>duration||
+      (i>0&&shots[i-1].startMs>shot.startMs)||shot.layers?.some(layer=>layer.startMs<shot.startMs||layer.endMs>shot.endMs))){
+      throw new Error('Invalid reader visual timing');
+    }
+  }
   if(legacy&&(b.sourceLanguage!=='es'||b.scenes.length!==6||languages.some(lang=>!b.editions[lang])))throw new Error('Incomplete format 1 book');
   if(!b.editions[b.sourceLanguage])throw new Error('Missing source edition');
   for(const lang of languages){

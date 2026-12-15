@@ -3,7 +3,7 @@ import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {basename,dirname,join} from 'node:path';
 import {promisify} from 'node:util';
 import {z} from 'zod';
-import {language,normalized,type Book,type Edition,type Word} from '../shared/book.js';
+import {language,normalized,visualAtmosphere,visualCamera,visualLayer,type Book,type Edition,type Visual,type Word} from '../shared/book.js';
 import {hash} from '../shared/io.js';
 import {pack} from './pack.js';
 import {wav} from './narration.js';
@@ -17,15 +17,13 @@ const timing=z.object({start:nonnegative,end:positive,startMs:nonnegative,endMs:
  .refine(point=>point.end>point.start&&point.endMs>=point.startMs);
 const renderCue=z.object({id:z.string(),startMs:nonnegative,endMs:positive,gainDb:z.number(),speechRelative:z.boolean().optional()})
  .refine(cue=>cue.endMs>cue.startMs);
-const pose=z.object({x:z.number().min(-1).max(1),y:z.number().min(-1).max(1),
- scale:z.number().positive().max(3),turn:z.number().min(-90).max(90),opacity:z.number().min(0).max(1)});
-const layer=z.object({image:z.string(),width:z.number().positive().max(1),height:z.number().positive().max(1),
- startMs:nonnegative,endMs:positive,from:pose,to:pose}).refine(layer=>layer.endMs>layer.startMs);
 export const timeline=z.object({durationMs:positive,sound:z.array(renderCue),music:z.array(renderCue),
  narrationSha256:z.string().regex(/^[a-f0-9]{64}$/u).optional(),
- scenes:z.array(z.object({id:z.string(),startMs:nonnegative,endMs:positive,illustration:z.string(),silence:z.boolean()})).optional(),
+ scenes:z.array(z.object({id:z.string(),startMs:nonnegative,endMs:positive,illustration:z.string(),silence:z.boolean(),
+  camera:visualCamera.optional(),atmosphere:visualAtmosphere.optional()})).optional(),
  animation:z.array(z.object({id:z.string(),section:positive,passage:positive,startMs:nonnegative,endMs:positive,
-  illustration:z.string(),clipId:z.uuid(),background:z.string().optional(),stillAfter:z.string().optional(),layers:z.array(layer).optional(),
+  illustration:z.string(),clipId:z.uuid(),background:z.string().optional(),stillAfter:z.string().optional(),
+  layers:z.array(visualLayer).optional(),camera:visualCamera.optional(),atmosphere:visualAtmosphere.optional(),
  })).optional(),
  passages:z.array(z.object({section:positive,passage:positive,startMs:nonnegative,endMs:positive,
   clipId:z.uuid(),script:z.string().min(1),timings:z.array(timing).min(1),
@@ -135,19 +133,36 @@ export async function packageOnboarding(index:Index,assets:Asset[],config:{bookI
  const combinations=collections[0].takes.map(take=>({lang:language.parse(take.language),persona:take.persona}));
  if(!combinations.some(take=>take.lang===sourceLanguage))throw new Error('Add a verified narration in the manuscript language to publish');
  const scenes:Book['scenes']=[];
+ const illustrations=new Map<string,string>();
  for(const [storyIndex,{story,passages}] of collections.entries()){
+  for(const image of story.illustrations??[]){
+   const match=/^(\d+)-([a-z0-9-]+)\.png$/u.exec(basename(image));
+   if(!match)continue;
+   const section=Number(match[1]),stem=`art/story-${storyIndex+1}-section-${section}`;
+   illustrations.set(image,image===sectionIllustration(story,section)?stem+'.png':`${stem}-${match[2]}.png`);
+  }
   const artwork=new Map<number,string>();
   for(const passage of passages){
    const {section,id}=passage;
    if(!artwork.has(section)){
     const image=sectionIllustration(story,section);
     if(!image)throw new Error(`Missing illustration for ${story.title}, section ${section}`);
-    const target=`art/story-${storyIndex+1}-section-${section}.png`;
+    const target=illustrations.get(image)??`art/story-${storyIndex+1}-section-${section}.png`;
     await write(target,await bytes(image));
     artwork.set(section,target);
    }
    scenes.push({id,title:passage.title||story.title,background:artwork.get(section)!,layers:[]});
   }
+ }
+ const visualAssets=new Map<string,string>();
+ async function visualAsset(path:string){
+  let target=visualAssets.get(path);
+  if(!target){
+   target=illustrations.get(path)??`art/motion-${visualAssets.size+1}.png`;
+   await write(target,await bytes(path));
+   visualAssets.set(path,target);
+  }
+  return target;
  }
  const book:Book={formatVersion:2,id:config.bookId,version:input.version,author:input.author,sourceLanguage,
   cover:scenes[0].background,scenes,beats:[],editions:{}};
@@ -159,12 +174,32 @@ export async function packageOnboarding(index:Index,assets:Asset[],config:{bookI
   const audio=`audio/${lang}-${edition?id:'default'}.wav`;
   const passages:Edition['passages']=[];
   const chunks:Buffer[]=[];
+  const visuals:Visual[]=[];
   const clips:string[]=[];
   let offset=0,title=input.title||'';
   for(const {story,passages:original,takes} of collections){
    const take=takes.find(take=>take.language===lang&&take.persona===persona);
    if(!take)throw new Error(`Missing ${lang} / ${persona} for ${story.title}`);
    const times=timeline.parse(await json(take.timeline));
+   for(const shot of [...(times.scenes??[]),...(times.animation??[])].sort((a,b)=>a.startMs-b.startMs)){
+    const endMs=Math.min(shot.endMs,times.durationMs);
+    if(endMs<=shot.startMs)throw new Error('A reader visual falls outside its narration');
+    const visual:Visual={id:shot.id,startMs:offset+shot.startMs,endMs:offset+endMs,image:await visualAsset(shot.illustration)};
+    if(shot.camera)visual.camera=shot.camera;
+    if(shot.atmosphere)visual.atmosphere=shot.atmosphere;
+    if('clipId' in shot){
+     if(shot.background)visual.background=await visualAsset(shot.background);
+     if(shot.stillAfter)visual.stillAfter=await visualAsset(shot.stillAfter);
+     if(shot.layers?.length){
+      visual.layers=[];
+      for(const layer of shot.layers)visual.layers.push({...layer,image:await visualAsset(layer.image),
+       startMs:offset+layer.startMs,endMs:offset+layer.endMs});
+     }
+    }
+    // A motion shot supersedes the establishing composition at the same cue.
+    if(visuals.at(-1)?.startMs===visual.startMs)visuals.pop();
+    visuals.push(visual);
+   }
    const first=times.passages[0];
    const storyHeading=heading(story,original[0].text,first.script);
    title ||= storyHeading;
@@ -198,6 +233,7 @@ export async function packageOnboarding(index:Index,assets:Asset[],config:{bookI
   }
   const mixed=wav(Buffer.concat(chunks),rate,1);
   await write(audio,mixed);
+  if(visuals.length)(book.visuals??={})[audio]=visuals;
   const speech={audio,duration:offset,alignment:'whisper',transcriptVerified:true} as const;
   const proof={transcript:passages.map(p=>p.text).join(' '),audioSha256:hash(mixed),clips};
   if(edition){

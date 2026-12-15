@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
 import {mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -30,7 +32,12 @@ test('editorial approval queues animation, survives worker restarts, and unlocks
   section:1,passage:1,startMs:0,endMs:1000,clipId:'11111111-2222-4333-8444-555555555555',script,
   timings:[{start:0,end:3,startMs:0,endMs:250},{start:4,end:8,startMs:250,endMs:550},
    {start:9,end:14,startMs:550,endMs:1000}],
- }]});
+ }],scenes:[{id:'intro',startMs:0,endMs:200,illustration:firstImage,silence:false,
+  atmosphere:{kind:'leaves',x:.5,y:.5}}],
+ animation:[{id:'door-opens',section:1,passage:1,startMs:200,endMs:1000,illustration:image,
+  clipId:'11111111-2222-4333-8444-555555555555',background:firstImage,stillAfter:image,
+  layers:[{image,width:.5,height:.5,startMs:200,endMs:900,
+   from:{x:0,y:0,scale:1,turn:0,opacity:1},to:{x:.1,y:0,scale:1,turn:75,opacity:1}}]}]});
  const requestPath=join(dir,'studio-animation.json');
  const url='/onboarding/'+id;
  const apps:ReturnType<typeof Fastify>[]=[];
@@ -84,11 +91,28 @@ exit 1
   assert.equal(pending.complete,true);
   assert.equal(pending.milestones.animation.state,'waiting');
   assert.equal((await first.inject({method:'POST',url:url+'/animation'})).statusCode,409);
-  const preview=await first.inject({method:'POST',url:url+'/reader-preview',payload:{}});
+  const backup=spawn('flock',['-n',join(dir,'run.lock'),'sh','-c','printf ready; cat >/dev/null']);
+  const released=once(backup,'close');
+  const preview=await (async()=>{
+   try{
+    await Promise.race([once(backup.stdout,'data'),released]);
+    assert.equal(backup.exitCode,null);
+    return await first.inject({method:'POST',url:url+'/reader-preview',payload:{}});
+   }finally{
+    backup.stdin.end();
+    await released;
+   }
+  })();
   assert.equal(preview.statusCode,200,preview.body);
   const {key,book,illustrations}=preview.json();
   const alternative=illustrations.find((item:{image:string})=>item.image!==book.cover);
   assert.equal(alternative.label,'Door');
+  const shots=book.visuals[book.editions.en.audio];
+  assert.deepEqual(shots.map(({id,startMs}:{id:string,startMs:number})=>[id,startMs]),[['intro',0],['door-opens',200]]);
+  assert.deepEqual(shots[0].atmosphere,{kind:'leaves',x:.5,y:.5});
+  assert.equal(shots[1].image,alternative.image);
+  assert.equal(shots[1].layers[0].image,alternative.image);
+  assert.equal(shots[1].stillAfter,alternative.image);
   assert.equal((await first.inject(url+'/reader-preview-asset?'+new URLSearchParams({key,path:alternative.image}))).statusCode,200);
   const selection={key,image:alternative.image};
   const pictureUrl=url+'/reader-preview-illustration';

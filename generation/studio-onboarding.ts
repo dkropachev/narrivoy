@@ -3,7 +3,6 @@ import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import {access,link,mkdir,mkdtemp,open,readFile,readdir,realpath,rm,stat,writeFile} from 'node:fs/promises';
 import {basename,dirname,extname,join,resolve,relative} from 'node:path';
-import {tmpdir} from 'node:os';
 import {promisify} from 'node:util';
 import type {FastifyInstance} from 'fastify';
 import yazl from 'yazl';
@@ -175,9 +174,12 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
     `${moving} shots with motion · ${pending} shots awaiting animation.${active==='failed'?' Resume to continue from saved artwork.':''}`};
  }
 
- async function completedIndex(id:string) {
+ async function completedIndex(id:string,readVerifiedRevision=false) {
   const {dir,state}=await load(id);
-  if(await onboardingRunning(id,dir,state)||state.stages.bundle?.status!=='complete')throw new HttpError(409,'Wait for all stories to finish');
+  // Readers can serve immutable revisions during generation or backup.
+  if(state.stages.bundle?.status!=='complete'||(!(readVerifiedRevision&&state.bundleRevision)&&await onboardingRunning(id,dir,state))){
+   throw new HttpError(409,'Wait for all stories to finish');
+  }
   const file=await readFile(join(bundleRoot(dir,state),'index.json'));
   const indexHash=hash(file);
   if(state.stages.bundle.output?.sha256!==indexHash||(state.bundleRevision&&state.bundleRevision!==indexHash))throw new HttpError(409,'The bundle index changed. Resume onboarding to restore the verified files.');
@@ -202,8 +204,8 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   return {dir,state,index,verifiedFile,files};
  }
 
- async function completeBundle(id:string) {
-  const run=await completedIndex(id);
+ async function completeBundle(id:string,readVerifiedRevision=false) {
+  const run=await completedIndex(id,readVerifiedRevision);
   const paths=[];
   for(const path of run.files)paths.push(await run.verifiedFile(path));
   return {...run,paths,bundleHash:hash(paths.map(({path,sha256})=>[path,sha256]))};
@@ -230,15 +232,29 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   return {editorialBinding,editorialReview,animation,humanReview,phase} as const;
  }
 
- async function buildReaderPreview(id:string,details:z.infer<typeof publicationInput>){
-  const {state,index,paths}=await completeBundle(id);
-  const temporary=await mkdtemp(join(tmpdir(),'narrivoy-reader-'));
-  const archive=join(temporary,'preview.bookpack');
+ async function readerPreviewFiles(run:Awaited<ReturnType<typeof completeBundle>>,details:z.infer<typeof publicationInput>,key:string){
+  const prepared=join(run.dir,'reader-preview-packages',key+'.bookpack');
   try {
-   try{await packageOnboarding(index,paths,state.config,details,temporary,archive);}
-   catch(error){throw new HttpError(422,`Could not build the reader package: ${(error as Error).message.slice(0,400)}`);}
+   const files=await readPackage(prepared);
+   return {files,book:validateContents(files)};
+  }catch(error){
+   if((error as NodeJS.ErrnoException).code!=='ENOENT')api.log.warn({err:error},'Could not read prepared reader preview');
+  }
+  const temporary=await mkdtemp(join(run.dir,'.reader-preview-'));
+  const archive=join(temporary,'preview.bookpack');
+  try{
+   await packageOnboarding(run.index,run.paths,run.state.config,details,temporary,archive);
    const files=await readPackage(archive);
-   const book=validateContents(files);
+   return {files,book:validateContents(files)};
+  }catch(error){
+   throw new HttpError(422,`Could not build the reader package: ${(error as Error).message.slice(0,400)}`);
+  }finally{await rm(temporary,{recursive:true,force:true});}
+ }
+
+ async function buildReaderPreview(id:string,details:z.infer<typeof publicationInput>,key:string){
+   const run=await completeBundle(id,true);
+   const {index}=run;
+   const {files,book}=await readerPreviewFiles(run,details,key);
    const assets=new Map([...references(book)].filter(path=>path.startsWith('art/')||path.startsWith('audio/'))
     .map(path=>[path,files.get(path)!]));
    const illustrations=new Map<string,{source:string;story:(typeof index.stories)[number];section:number;group:string;label:string}>();
@@ -256,7 +272,6 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    }
    return {book,assets,illustrations,audioHashes:new Map([...assets].filter(([path])=>path.startsWith('audio/'))
     .map(([path,data])=>[path,hash(data)]))};
-  } finally {await rm(temporary,{recursive:true,force:true});}
  }
 
  // Keep the last two validated packages warm. Coalesce simultaneous opens of the same book.
@@ -521,19 +536,19 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
 
  api.post('/onboarding/:id/reader-preview',async(req,reply)=>{
   const {id}=idParam.parse(req.params);
-  const {state,index}=await completedIndex(id);
+  const {state,index}=await completedIndex(id,true);
   const input=publicationInput.omit({version:true}).partial().parse(req.body);
   const details={author:input.author??'Unknown author',version:1,title:input.title||
    (index.stories.length>1?basename(state.sourceName,extname(state.sourceName)).slice(0,160):undefined)};
   const revision=reviewBundleBinding(state.stages);
   const key=hash([id,revision,details]);
-  const preview=readerPreviews.get(key)??{id,revision,package:buildReaderPreview(id,details)};
+  const preview=readerPreviews.get(key)??{id,revision,package:buildReaderPreview(id,details,key)};
   readerPreviews.delete(key);
   readerPreviews.set(key,preview);
   while(readerPreviews.size>2)readerPreviews.delete(readerPreviews.keys().next().value!);
   try {
    const {book,illustrations}=await preview.package;
-   if(reviewBundleBinding((await completedIndex(id)).state.stages)!==revision){
+   if(reviewBundleBinding((await completedIndex(id,true)).state.stages)!==revision){
     throw new HttpError(409,'The verified bundle changed. Reload the reader preview.');
    }
    return reply.header('Cache-Control','no-store').send({book,key,
@@ -545,7 +560,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
  });
 
  async function currentReaderPreview(id:string,key:string){
-  const run=await completedIndex(id);
+  const run=await completedIndex(id,true);
   const preview=readerPreviews.get(key);
   if(!preview||preview.id!==id||preview.revision!==reviewBundleBinding(run.state.stages)){
    throw new HttpError(409,'Reload the reader preview to load this book.');
