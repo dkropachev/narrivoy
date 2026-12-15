@@ -431,6 +431,19 @@ try {
  const studio=page.frameLocator('#run-review-frame');
  await studio.getByRole('heading',{name:'Review Studio',exact:true}).waitFor();
  await studio.getByText('Peter went into the garden.',{exact:true}).waitFor();
+ for(const width of [1440,2200,390]){
+  await page.setViewportSize({width,height:900});
+  const frame=page.locator('#run-review-frame');
+  assert.equal(await frame.evaluate(element=>element.getBoundingClientRect().width===element.closest('.panel')!.clientWidth),true,
+   `Review Studio should fill the run panel at ${width}px`);
+  assert.equal(await studio.locator('.workspace').evaluate(workspace=>workspace.clientWidth===document.documentElement.clientWidth),true,
+   `Review workspace should fill the frame at ${width}px`);
+  assert.equal(await studio.locator('.review-grid').evaluate(grid=>grid.scrollWidth===grid.clientWidth),true,
+   `Review controls should fit at ${width}px`);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth===document.documentElement.clientWidth),true,
+   `The admin page should fit at ${width}px`);
+ }
+ await page.setViewportSize({width:1440,height:900});
  assert.equal(await page.locator('#resume-run').isVisible(),false);
  await studio.locator('#audio').evaluate(audio=>Object.defineProperty(audio,'currentTime',{value:1.045}));
  await studio.getByLabel('Note about').selectOption('Text');

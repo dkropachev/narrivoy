@@ -36,7 +36,7 @@ h3 {font-size:.95rem}
 .snapshot {padding:.55rem 1.2rem; background:var(--amber); color:#49371b; text-align:center; font-size:.84rem}
 .workspace {display:grid; grid-template-columns:minmax(208px,255px) minmax(0,1fr); max-width:1540px; margin:auto; min-height:calc(100vh - 62px)}
 body.embedded {min-width:0; background:var(--sheet)}
-.embedded .workspace {display:block; min-height:0}
+.embedded .workspace {display:block; max-width:none; min-height:0}
 .embedded .masthead,.embedded .library,.embedded .version-control,.embedded #history,
 .embedded #edition-label,.embedded label:has(#edition) {display:none}
 .embedded .studio {padding:1rem clamp(.8rem,2vw,1.7rem) 1.5rem}
