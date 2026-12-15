@@ -502,8 +502,8 @@ try {
  assert.equal(await studio.getByText('Check this sentence.',{exact:true}).count(),0);
  await studio.getByLabel('Review language').selectOption('en');
  await studio.getByText('Check this sentence.',{exact:true}).waitFor();
- await seek(.1);
  await page.emulateMedia({reducedMotion:'reduce'});
+ await seek(.1);
  await expect(studio.getByLabel('Animate illustrations')).not.toBeChecked();
  await studio.getByRole('button',{name:'Play animation'}).click();
  await expect(studio.getByLabel('Animate illustrations')).toBeChecked();

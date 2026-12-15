@@ -269,7 +269,9 @@ function renderScene() {
  const stage = dom['scene-image'];
  const at = (pendingSeek ?? dom.audio.currentTime) * 1000;
  const scene = clip.visuals?.findLast(change => change.startMs <= at);
- const layers = (motionOverride ?? !reducedMotion.matches) ? scene?.layers : undefined;
+ const animate = motionOverride ?? !reducedMotion.matches;
+ dom['animate-illustrations'].checked = animate;
+ const layers = animate ? scene?.layers : undefined;
  const layered = !!layers?.length;
  const finalStill = scene?.stillAfter && scene.layers?.every(layer => at >= layer.endMs) && scene.stillAfter;
  const path = (layered && scene.background) || finalStill || scene?.image || clip.image;
@@ -301,10 +303,6 @@ function animationCues(version) {
  return version.clips.filter(clip=>clip.lang===language&&(clip.mix||clip.narration)).flatMap(clip=>
   (clip.visuals??[]).filter(scene=>scene.layers?.some(layer=>layer.startMs>=0&&layer.startMs<clip.durationMs))
    .map(scene=>({id:clip.id,at:Math.min(...scene.layers.filter(layer=>layer.startMs>=0).map(layer=>layer.startMs))/1000})));
-}
-function syncMotionPreference() {
- dom['animate-illustrations'].checked=motionOverride??!reducedMotion.matches;
- refreshScenePlayback();
 }
 function playMotion() {
  void dom.audio.play().catch(error=>{
@@ -345,7 +343,6 @@ function renderClip(review, version, clip) {
  }));
  updateAudio(dom.audio, clip[track]);
  dom['motion-controls'].hidden=animationCues(version).length===0;
- dom['animate-illustrations'].checked=motionOverride??!reducedMotion.matches;
  refreshScenePlayback();
  dom['audio-empty'].hidden = !!clip.narration;
  const editable = !snapshot && !review.accepted && version.number === review.versions.at(-1).number;
@@ -635,10 +632,10 @@ dom.audio.addEventListener('timeupdate', renderIssueContext);
 for (const event of ['loadedmetadata','seeking','seeked','play','pause','ended','timeupdate']) {
  dom.audio.addEventListener(event,refreshScenePlayback);
 }
-reducedMotion.addEventListener('change',syncMotionPreference);
+reducedMotion.addEventListener('change',refreshScenePlayback);
 dom['animate-illustrations'].onchange=()=>{
  motionOverride=dom['animate-illustrations'].checked;
- syncMotionPreference();
+ refreshScenePlayback();
 };
 dom['play-animation'].onclick=()=>{
  const {version,clip}=current();
@@ -703,7 +700,10 @@ if (embedded) {
  };
  dom['review-narrator'].onchange = () => void openTake({language:detail.take.language,persona:dom['review-narrator'].value});
  window.addEventListener('message',event=>{
-  if(event.source===window.parent&&event.origin===location.origin&&event.data?.type==='narrivoy-review-pause')dom.audio.pause();
+  if(event.source===window.parent&&event.origin===location.origin&&event.data?.type==='narrivoy-review-pause'){
+   playOnLoad=false;
+   dom.audio.pause();
+  }
  });
  new ResizeObserver(()=>window.parent.postMessage({type:'narrivoy-review-height',height:dom.workspace.scrollHeight},location.origin)).observe(dom.workspace);
  if (!runId) announce('Open a completed run to start its human review.');
