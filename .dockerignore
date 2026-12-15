@@ -17,3 +17,8 @@ server/src/tests.rs
 !generation/admin/*.webmanifest
 !generation/admin/*.woff2
 !generation/admin/Hanken-OFL.txt
+!generation/onboarding/
+!generation/onboarding/index.html
+!generation/onboarding/app.js
+!generation/onboarding/style.css
+!generation/onboarding/icon.png
