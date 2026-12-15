@@ -413,12 +413,14 @@ try {
   const url=new URL(route.request().url());
   const body=route.request().method()==='POST'?route.request().postDataJSON():null;
   const take=takes.find(item=>item.language===(body?.take.language??url.searchParams.get('language')))??takes[0];
-  const clip={id:'passage-1',lang:take.language,voice:take.persona,label:'Section 1 · Passage 1',
+  const clip={id:'passage-2',lang:take.language,voice:take.persona,label:'Section 1 · Passage 2',
    text:take.language==='en'?'Peter went into the garden.':'Pedro entró en el jardín.',narration:'narration',durationMs:1000,
    mix:'mix',sound:'sound',image:'opening.png',cues:[{id:'door-knock',startMs:200,endMs:290,gainDb:-9,speechRelative:true}],
    visuals:[{startMs:take.language==='en'?300:500,image:'door-still.png',background:'door-plate.png',stillAfter:'door-open.png',
     layers:[{image:'door.png',width:.2,height:.5,startMs:600,endMs:900,
      from:{x:.3,y:.2,scale:1,turn:0,opacity:1},to:{x:.3,y:.2,scale:1,turn:85,opacity:1}}]}]};
+  const opening={...clip,id:'passage-1',label:'Section 1 · Passage 1',
+   text:'Opening passage.',cues:[],visuals:[]};
   if(body){
    assert.equal(body.binding,'a'.repeat(64));
    assert.equal(body.change.action,'issue');
@@ -431,7 +433,7 @@ try {
    take,takes,binding:'a'.repeat(64),review:{narration:savedNote&&take.language==='en'?{lang:'en',voice:'cedar'}:undefined,
     issues:savedNote&&take.language==='en'?[{id:'issue',version:1,clipId:clip.id,lang:'en',section:clip.label,kind:'Text',
      note:'Check this sentence.',atMs:0,status:'open'}]:[],
-    versions:[{number:1,created:'2026-12-01T00:00:00Z',complete:true,clips:[clip]}]}}});
+    versions:[{number:1,created:'2026-12-01T00:00:00Z',complete:true,clips:[opening,clip]}]}}});
  });
  const wav=Buffer.alloc(44+24000*2);
  wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);
@@ -449,6 +451,15 @@ try {
  const studio=page.frameLocator('#run-review-frame');
  await studio.getByRole('heading',{name:'Review Studio',exact:true}).waitFor();
  await studio.getByText('Peter went into the garden.',{exact:true}).waitFor();
+ const player=studio.locator('audio#audio');
+ const scene=studio.locator('#scene-image');
+ const image=studio.locator('#image-wrap');
+ await image.scrollIntoViewIfNeeded();
+ await expect(studio.locator('#section')).toHaveValue('passage-2');
+ await expect(studio.getByRole('button',{name:'Play animation'})).toHaveCount(0);
+ await expect(studio.getByRole('checkbox',{name:'Animate illustrations'})).toHaveCount(0);
+ await expect.poll(()=>scene.locator('img').nth(1).evaluate(sprite=>sprite.style.transform)).toBe('scale(1) rotateY(85deg)');
+ assert.equal(await player.evaluate((audio:HTMLAudioElement)=>audio.paused&&audio.currentTime===0),true);
  for(const width of [1440,2200,390]){
   await page.setViewportSize({width,height:900});
   const frame=page.locator('#run-review-frame');
@@ -458,8 +469,8 @@ try {
    `Review workspace should fill the frame at ${width}px`);
   assert.equal(await studio.locator('.review-grid').evaluate(grid=>grid.scrollWidth===grid.clientWidth),true,
    `Review controls should fit at ${width}px`);
-  const illustration=await studio.locator('#image-wrap').boundingBox();
-  const playback=await studio.locator('#play-animation').boundingBox();
+  const illustration=await image.boundingBox();
+  const playback=await player.boundingBox();
   assert.ok(illustration&&playback&&illustration.y+illustration.height<=playback.y,
    `The illustration should sit above the playback controls at ${width}px`);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth===document.documentElement.clientWidth),true,
@@ -467,8 +478,6 @@ try {
  }
  await page.setViewportSize({width:1440,height:900});
  assert.equal(await page.locator('#resume-run').isVisible(),false);
- const player=studio.locator('audio#audio');
- const scene=studio.locator('#scene-image');
  const seek=async(at:number)=>{
   await expect.poll(()=>player.evaluate((audio:HTMLAudioElement)=>audio.readyState)).toBeGreaterThan(0);
   await player.evaluate((audio:HTMLAudioElement,value)=>{audio.currentTime=value;},at);
@@ -507,15 +516,13 @@ try {
  assert.equal(await studio.getByText('Check this sentence.',{exact:true}).count(),0);
  await studio.getByLabel('Review language').selectOption('en');
  await studio.getByText('Check this sentence.',{exact:true}).waitFor();
- await page.emulateMedia({reducedMotion:'reduce'});
- await seek(.1);
- await expect(studio.getByLabel('Animate illustrations')).not.toBeChecked();
- await studio.getByRole('button',{name:'Play animation'}).click();
- await expect(studio.getByLabel('Animate illustrations')).toBeChecked();
- await expect.poll(()=>player.evaluate((audio:HTMLAudioElement)=>audio.currentTime)).toBeGreaterThanOrEqual(.6);
+ await seek(.6);
+ await player.evaluate((audio:HTMLAudioElement)=>audio.play());
  await expect(scene.locator('img')).toHaveCount(2);
  await expect.poll(()=>scene.locator('img').nth(1).evaluate(sprite=>sprite.style.transform)).toBe('scale(1) rotateY(85deg)');
- await page.emulateMedia({reducedMotion:'no-preference'});
+ await studio.locator('#section').selectOption('passage-1');
+ await expect(studio.getByText('Opening passage.',{exact:true})).toBeVisible();
+ await expect(scene.locator('img')).toHaveCount(1);
  await page.getByRole('button',{name:'Progress',exact:true}).click();
  const stageList=page.locator('#run-milestones');
  const animationStage=stageList.locator('[data-stage="animation"]');
