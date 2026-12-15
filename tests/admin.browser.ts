@@ -487,12 +487,13 @@ try {
  await studio.getByText('door knock',{exact:true}).waitFor();
  await seek(.75);
  await expect(scene.locator('img')).toHaveCount(2);
- const halfway=await scene.locator('img').nth(1).evaluate(sprite=>(sprite as HTMLElement).style.transform);
- assert.match(halfway,/rotateY\(42\.5deg\)/u);
+ const spriteTransform=()=>scene.locator('img').nth(1).evaluate(sprite=>sprite.style.transform);
+ const halfway='scale(1) rotateY(42.5deg)';
+ await expect.poll(spriteTransform).toBe(halfway);
  await studio.getByRole('button',{name:'Sound effects',exact:true}).click();
  await expect.poll(()=>player.evaluate((audio:HTMLAudioElement)=>audio.currentTime)).toBe(.75);
  await expect(scene.locator('img')).toHaveCount(2);
- assert.equal(await scene.locator('img').nth(1).evaluate(sprite=>(sprite as HTMLElement).style.transform),halfway);
+ await expect.poll(spriteTransform).toBe(halfway);
  await seek(.15);
  await expect(scene.locator('img')).toHaveCount(1);
  await seek(.4);
@@ -519,7 +520,7 @@ try {
  await seek(.6);
  await player.evaluate((audio:HTMLAudioElement)=>audio.play());
  await expect(scene.locator('img')).toHaveCount(2);
- await expect.poll(()=>scene.locator('img').nth(1).evaluate(sprite=>sprite.style.transform)).toBe('scale(1) rotateY(85deg)');
+ await expect.poll(spriteTransform).toBe('scale(1) rotateY(85deg)');
  await studio.locator('#section').selectOption('passage-1');
  await expect(studio.getByText('Opening passage.',{exact:true})).toBeVisible();
  await expect(scene.locator('img')).toHaveCount(1);
