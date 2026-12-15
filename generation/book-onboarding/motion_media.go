@@ -125,5 +125,26 @@ func chromaCutout(data []byte) (image.Image, error) {
 	if foreground.Empty() || clear < bounds.Dx()*bounds.Dy()/20 {
 		return nil, fmt.Errorf("sprite needs a visible subject surrounded by removable magenta or transparency")
 	}
-	return out.SubImage(foreground), nil
+	// Remove spill only along the keyed silhouette. The same colors can
+	// legitimately occur inside the subject. Keep transparent clearance for
+	// interpolation at the edge of the cropped sprite.
+	trim := foreground.Intersect(bounds.Inset(1))
+	for y := trim.Min.Y; y < trim.Max.Y; y++ {
+		for x := trim.Min.X; x < trim.Max.X; x++ {
+			c := out.NRGBAAt(x, y)
+			spill := min(int(c.R), int(c.B)) - int(c.G)
+			if c.A == 0 || spill <= 8 {
+				continue
+			}
+			if out.NRGBAAt(x-1, y).A != 0 && out.NRGBAAt(x+1, y).A != 0 &&
+				out.NRGBAAt(x, y-1).A != 0 && out.NRGBAAt(x, y+1).A != 0 {
+				continue
+			}
+			c.R -= uint8(spill)
+			c.B -= uint8(spill)
+			c.A = uint8(int(c.A) * (255 - min(192, 2*spill)) / 255)
+			out.SetNRGBA(x, y, c)
+		}
+	}
+	return out.SubImage(foreground.Inset(-3).Intersect(bounds)), nil
 }

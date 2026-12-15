@@ -206,7 +206,7 @@ func (f *fixture) Run(ctx context.Context, request sdk.Request, _ func(sdk.Event
 		imageBytes := request.Content[1].Image.Data
 		if strings.Contains(prompt, "after chroma keying") {
 			shape, err := png.DecodeConfig(bytes.NewReader(imageBytes))
-			if err != nil || shape.Width != 1 || shape.Height != 1 {
+			if err != nil || shape.Width != 3 || shape.Height != 3 {
 				return sdk.Response{}, fmt.Errorf("sprite reviewer needs the cropped fixture: %v", err)
 			}
 		} else if !bytes.Equal(imageBytes, f.png) {
