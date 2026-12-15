@@ -118,6 +118,8 @@ tr.catalog-row{cursor:pointer}
 .run-actions{display:flex;flex-wrap:wrap;gap:8px}
 .run-meta:empty{display:none}
 .run-body{padding:20px}
+.run-body:has(#run-review-frame:not([hidden])){padding:0}
+#run-review-frame{display:block;width:100%;min-height:520px;border:0;border-radius:0 0 11px 11px}
 .run-body h3+p,.run-body h2+p{margin-top:7px}
 .run-body .note{margin-bottom:19px}
 .timeline{list-style:none;margin:17px 0;padding:0}

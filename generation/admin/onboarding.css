@@ -41,6 +41,5 @@
 .bundle-media pre{white-space:pre-wrap;max-height:22rem;overflow:auto}
 @media(max-width:54rem){.onboarding-grid{grid-template-columns:1fr}.onboard-create{border-inline-end:0;padding-inline-end:0;border-bottom:1px solid var(--sand);padding-bottom:1.5rem}}
 @media(max-width:27rem){.form-pair,.submission-filters{grid-template-columns:1fr}.submission-filters{gap:0}}
-#run-review-frame{display:block;width:100%;min-height:520px;border:0}
 .review-substages,.review-substages ul{padding-inline-start:1.15rem;margin:.35rem 0}
 .review-substages li{font-size:.86rem}
