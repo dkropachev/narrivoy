@@ -95,8 +95,8 @@ func TestMotionArtworkReviewsComponentsAndResumesInterruptedSubscriptionImage(t 
 	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "cat", "The isolated cat", ref, true); err != nil {
 		t.Fatal(err)
 	}
-	if len(reviewPrompts) != 2 || !strings.Contains(reviewPrompts[0], "as a background plate") ||
-		!strings.Contains(reviewPrompts[1], "as a moving sprite") {
+	if len(reviewPrompts) != 2 || !strings.Contains(reviewPrompts[0], "doubled subjects") ||
+		!strings.Contains(reviewPrompts[1], "visible key spill") {
 		t.Fatalf("component review prompts: %v", reviewPrompts)
 	}
 	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", brief, ref, false); err != nil || f.images != 2 {
@@ -186,9 +186,13 @@ func TestMotionRetryEditsLastRejectedCandidate(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work.root, ref.Path), f.png, 0600); err != nil {
 		t.Fatal(err)
 	}
+	const prompt = "Remove the cat and fill the gap."
 	reviews := 0
 	f.edit = func(_ context.Context, call editorialCall, out any) (any, error) {
 		if call.role == "image-reviewer" {
+			if call.imageBrief != prompt {
+				return nil, fmt.Errorf("motion review needs the original asset brief, got %q", call.imageBrief)
+			}
 			reviews++
 			if reviews <= 2 {
 				return verdict{false, []string{fmt.Sprintf("Repair the gap %d.", reviews)}}, nil
@@ -197,7 +201,6 @@ func TestMotionRetryEditsLastRejectedCandidate(t *testing.T) {
 		return out, nil
 	}
 	ctx := context.Background()
-	const prompt = "Remove the cat and fill the gap."
 	var rejected *motionArtworkRejected
 	if _, err := makeMotionImage(ctx, work, editor, media, "story", 0, "cat", "background", prompt, ref, false); !errors.As(err, &rejected) {
 		t.Fatalf("expected actionable review rejection, got %v", err)
