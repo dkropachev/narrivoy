@@ -205,9 +205,12 @@ func (f *fixture) Run(ctx context.Context, request sdk.Request, _ func(sdk.Event
 		}
 		imageBytes := request.Content[1].Image.Data
 		if strings.Contains(prompt, "after chroma keying") {
-			shape, err := png.DecodeConfig(bytes.NewReader(imageBytes))
-			if err != nil || shape.Width != 3 || shape.Height != 3 {
+			sprite, err := png.Decode(bytes.NewReader(imageBytes))
+			if err != nil || sprite.Bounds().Dx() != 3 || sprite.Bounds().Dy() != 3 {
 				return sdk.Response{}, fmt.Errorf("sprite reviewer needs the cropped fixture: %v", err)
+			}
+			if matte := color.RGBAModel.Convert(sprite.At(0, 0)); matte != (color.RGBA{R: 248, G: 239, B: 218, A: 255}) {
+				return sdk.Response{}, fmt.Errorf("sprite must be reviewed over opaque paper, got %v", matte)
 			}
 		} else if !bytes.Equal(imageBytes, f.png) {
 			return sdk.Response{}, fmt.Errorf("illustration reviewer did not receive the actual image")
