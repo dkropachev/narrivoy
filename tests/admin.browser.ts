@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createStudioApp} from '../generation/studio.js';
+import {wav as wave} from '../generation/narration.js';
 
 const app=createStudioApp();
 const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE});
@@ -526,6 +527,61 @@ try {
  assert.equal(await page.getByText('Stage reader package',{exact:true}).isVisible(),false);
  await page.reload();
  await studio.getByText('Check this sentence.',{exact:true}).waitFor();
+
+ animationState='waiting';
+ const readerPassages=[
+  {id:'opening',sceneId:'garden',title:'The garden',words:[{id:'w1',text:'Peter.',start:0,end:650}]},
+  {id:'next',sceneId:'door',title:'The door',words:[{id:'w2',text:'Knock!',start:700,end:2600}]},
+ ];
+ await page.route('**/admin/api/onboarding/rabbit-1/reader-preview',route=>{
+  assert.equal(route.request().method(),'POST');
+  assert.equal(route.request().headers()['x-narrivoy-admin'],'1');
+  assert.deepEqual(route.request().postDataJSON(),{title:'Peter Rabbit',author:'Beatrix Potter'});
+  return route.fulfill({json:{key:'test',book:{author:'Beatrix Potter',sourceLanguage:'en',scenes:[
+   {id:'garden',background:'art/garden.png'},{id:'door',background:'art/door.png'},
+  ],editions:{en:{title:'Peter Rabbit',audio:'audio/en-default.wav',narrator:'cedar',duration:3000,passages:readerPassages,
+   narrations:[{id:'voice-1',title:'robin',audio:'audio/en-voice-1.wav',duration:3000,words:[
+    {id:'w1',start:100,end:800},{id:'w2',start:900,end:2800},
+   ]}]},es:{title:'Pedro Conejo',audio:'audio/es-default.wav',narrator:'darya',duration:3000,
+   passages:[{...readerPassages[0],words:[{id:'w1',text:'Pedro.',start:0,end:2500}]}]},
+  }}}});
+ });
+ const readerAudio:string[]=[];
+ const recording=wave(Buffer.alloc(3*24000*2),24000,1);
+ await page.route('**/admin/api/onboarding/rabbit-1/reader-preview-asset?**',route=>{
+  const asset=new URL(route.request().url()).searchParams.get('path')!;
+  if(asset.endsWith('.wav')){
+   readerAudio.push(asset);
+   return route.fulfill({contentType:'audio/wav',body:recording});
+  }
+  const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=','base64');
+  return route.fulfill({contentType:'image/png',body:image});
+ });
+ await page.goto(`${address}/admin/#book-status/rabbit`);
+ const openPreview=page.getByRole('link',{name:'Open reader preview'});
+ await expect(openPreview).toHaveClass(/primary/);
+ await openPreview.click();
+ await expect(page.getByRole('heading',{name:'Peter Rabbit'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Start animation'})).toHaveCount(0);
+ await expect(page.getByRole('link',{name:'Review Studio'})).toBeVisible();
+ await page.getByRole('button',{name:'Play',exact:true}).click();
+ await expect(page.locator('#caption')).toHaveText(/2 \/ 2.*The door/);
+ await expect(page.locator('.spoken')).toHaveText('Knock!');
+ await page.getByRole('button',{name:'Pause',exact:true}).click();
+ await page.getByLabel('Narrator',{exact:true}).selectOption('voice-1');
+ await expect.poll(()=>readerAudio.at(-1)).toEqual('audio/en-voice-1.wav');
+ await expect(page.getByRole('button',{name:'Play',exact:true})).toBeEnabled();
+ await page.getByRole('slider',{name:'Playback position'}).press('Home');
+ await expect(page.locator('#caption')).toHaveText(/1 \/ 2.*The garden/);
+ await page.getByLabel('Language',{exact:true}).selectOption('es');
+ await expect(page.getByRole('heading',{name:'Pedro Conejo'})).toBeVisible();
+ await expect.poll(()=>readerAudio.at(-1)).toEqual('audio/es-default.wav');
+ await expect(page.locator('#passages')).toHaveText('Pedro.');
+ assert.deepEqual(readerAudio,['audio/en-default.wav','audio/en-voice-1.wav','audio/es-default.wav']);
+ await page.setViewportSize({width:390,height:844});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ await page.getByRole('link',{name:'Back to book status'}).click();
+ await expect(openPreview).toBeVisible();
 
  await page.getByRole('button',{name:'Sign out'}).click();
  await page.getByText('Signed out.',{exact:true}).waitFor();

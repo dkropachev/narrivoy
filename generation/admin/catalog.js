@@ -2,6 +2,10 @@ import {icon,escape,button,select,header} from './ui.js';
 import {stages,phaseView,badge,isProcessing,progressCell,pipelineDetails,bindProgress,closeStagePopover} from './progress.js';
 
 export const languages={en:'English',es:'Spanish',ru:'Russian'};
+export function readerPreviewLink(book){
+ const query=new URLSearchParams({run:book.runId,book:book.id??'',title:book.title,author:book.author??''});
+ return '/admin/reader-preview.html?'+query;
+}
 const audienceOptions=['Boys / men','Girls / women','All readers','Unspecified'].map(value=>[value,value]);
 const stageOptions=Object.entries(stages);
 const emptyFilters=()=>({search:'',age:'',reader:'',stage:''});
@@ -97,9 +101,10 @@ function renderBookStatus(){
 function detailView(book){
  const observed=book.observedAt?new Date(book.observedAt).toLocaleString():'';
  const editions=(book.editions??[]).filter(edition=>/^https?:\/\//i.test(edition.url));
- const review=book.runId&&book.stage==='review';
+ const review=book.runId&&(book.stage==='review'||book.milestones?.bundle?.state==='done');
  const action=book.runId?`<div class="run-actions">
-  ${review?`<a class="button primary" href="#runs/${encodeURIComponent(book.runId)}/review">Open Review Studio ${icon('arrow')}</a>`:''}
+  ${review?`<a class="button primary" href="${escape(readerPreviewLink(book))}">Open reader preview ${icon('arrow')}</a>
+  <a class="button" href="#runs/${encodeURIComponent(book.runId)}/review">Open Review Studio ${icon('arrow')}</a>`:''}
   <a class="button${review?'':' primary'}" href="#runs/book/${encodeURIComponent(book.id)}">View runs ${icon('arrow')}</a>
  </div>`:button('Prepare manuscript','new',{id:book.id,kind:'primary',icon:'arrow'});
  return `<a href="#onboarding" class="back-link">Back to book list</a>

@@ -94,11 +94,17 @@ test('studio sends a manuscript to the local workflow and publishes a package th
    startMs:i*100,endMs:(i+1)*100,
   }));
   const audio=wav(Buffer.alloc(48000),24000,1);
+  const stem=(value:number)=>{
+   const samples=Buffer.alloc(48000);
+   for(let offset=0;offset<samples.length;offset+=2)samples.writeInt16LE(value,offset);
+   return wav(samples,24000,1);
+  };
   const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=','base64');
   const previewFiles:Record<string,string|Buffer>={'source.txt':script,'source-manifest.json':'{}','story.txt':script,
    'production.json':JSON.stringify({sourceSections:[{source:{location:'Campana'},passages:[script]}]}),
-   [artwork]:image,'narration.wav':audio,'sound.wav':audio,'music.wav':audio,
-   'timeline.json':JSON.stringify({durationMs:1000,sound:[],music:[],
+   [artwork]:image,'narration.wav':audio,'sound.wav':stem(1000),'music.wav':stem(300),
+   'timeline.json':JSON.stringify({durationMs:1000,sound:[{id:'bell',startMs:0,endMs:1000,gainDb:0}],
+    music:[{id:'score',startMs:0,endMs:1000,gainDb:0}],
     passages:[{section:1,passage:1,startMs:0,endMs:1000,clipId:clip,script,timings}],
    }),
   };
@@ -124,6 +130,19 @@ test('studio sends a manuscript to the local workflow and publishes a package th
   await writeFile(join(bundle,'source.txt'),manuscript);
   const details={author:'Test author',version:1};
   assert.equal((await request('POST',`/${id}/publish`,details)).statusCode,409);
+  const previewUrl=`/${id}/reader-preview`;
+  assert.equal((await app.inject({method:'POST',url:'/admin/api/onboarding'+previewUrl,payload:{}})).statusCode,401);
+  const previewResponse=await request('POST',previewUrl,{author:details.author});
+  assert.equal(previewResponse.statusCode,200,previewResponse.body);
+  const {book:previewBook,key}=previewResponse.json();
+  const previewAsset=(path:string)=>request('GET',previewUrl+'-asset?'+new URLSearchParams({key,path}));
+  const audioPath=previewBook.editions.es.audio;
+  const mix=await previewAsset(audioPath);
+  assert.equal(mix.statusCode,200);
+  assert.equal(mix.rawPayload.readInt16LE(44+2*10000),1300);
+  assert.deepEqual((await previewAsset(previewBook.cover)).rawPayload,image);
+  assert.equal((await previewAsset('source.json')).statusCode,404);
+  assert.equal((await app.inject('/admin/api/onboarding'+previewUrl+'-asset?'+new URLSearchParams({key,path:previewBook.cover}))).statusCode,401);
   const reviewUrl=`/${id}/review`;
   const studio=(await request('GET',reviewUrl)).json();
   const passage=studio.review.versions[0].clips[0];
@@ -161,7 +180,10 @@ test('studio sends a manuscript to the local workflow and publishes a package th
   assert.equal(hash(await readFile(archivePath)),publication.sha256);
   const inspected=JSON.parse((await exec('cargo',['run','--locked','--quiet','--','inspect-package',archivePath])).stdout);
   assert.equal(inspected.sha256,publication.sha256);
-  const installed=validateContents(await readPackage(archivePath));
+  const publishedFiles=await readPackage(archivePath);
+  const installed=validateContents(publishedFiles);
+  assert.deepEqual(previewBook,installed);
+  assert.deepEqual(mix.rawPayload,publishedFiles.get(audioPath));
   assert.equal(installed.formatVersion,2);
   assert.equal(installed.editions.es?.passages[0].words[1].text,'Sonó');
   assert.equal(installed.editions.es?.passages[0].words[1].start,100);
