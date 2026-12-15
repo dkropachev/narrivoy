@@ -648,6 +648,7 @@ dom['play-animation'].onclick=()=>{
  clipId=next.id;
  track='mix';
  render();
+ dom['image-wrap'].scrollIntoView({block:'nearest'});
  if(dom.audio.readyState){
   dom.audio.currentTime=next.at;
   playMotion();
@@ -690,8 +691,6 @@ dom['import-form'].onsubmit = async event => {
 };
 if (embedded) {
  document.body.classList.add('embedded');
- const illustration = dom['image-wrap'];
- illustration.parentElement.append(illustration);
  dom['issue-area-control'].hidden=false;
  dom['issue-area'].onchange=renderIssueContext;
  dom['review-language'].onchange = () => {
