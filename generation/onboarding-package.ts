@@ -15,7 +15,7 @@ const positive=z.number().int().positive();
 const nonnegative=z.number().int().nonnegative();
 const timing=z.object({start:nonnegative,end:positive,startMs:nonnegative,endMs:nonnegative})
  .refine(point=>point.end>point.start&&point.endMs>=point.startMs);
-const timeline=z.object({durationMs:positive,sound:z.array(z.unknown()),music:z.array(z.unknown()),
+export const timeline=z.object({durationMs:positive,sound:z.array(z.unknown()),music:z.array(z.unknown()),
  passages:z.array(z.object({section:positive,passage:positive,startMs:nonnegative,endMs:positive,
   clipId:z.uuid(),script:z.string().min(1),timings:z.array(timing).min(1),
  })).min(1),

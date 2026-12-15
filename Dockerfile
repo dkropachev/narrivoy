@@ -3,6 +3,7 @@ WORKDIR /app
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY server/schema.sql server/schema.sql
 COPY generation/admin/ generation/admin/
+COPY generation/onboarding/ generation/onboarding/
 COPY server/src/ server/src/
 RUN cargo build --locked --release \
     && mv target/release/narrivoy-api /app/narrivoy-api \

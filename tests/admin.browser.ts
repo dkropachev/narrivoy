@@ -134,7 +134,7 @@ try {
  assert.equal(await page.locator('#recheck-bundle').isVisible(),false);
  await page.getByText('Checkpoint details',{exact:true}).click();
  await page.getByRole('button',{name:'Recheck bundle'}).waitFor();
- await page.getByRole('button',{name:'Review bundle',exact:true}).click();
+ await page.getByRole('button',{name:'Bundle files',exact:true}).click();
  await page.getByRole('button',{name:'View extracted manuscript'}).click();
  await page.getByText(manuscript).waitFor();
  const download=page.waitForEvent('download');
@@ -326,6 +326,10 @@ try {
   extract:{state:'done'},sections:{state:'done'},plan:{state:'done'},translation:{state:'done'},
   art:{state:'done'},voice:{state:voiceComplete?'done':'running'},effects:{state:'done'},music:{state:'running'},
   mix:{state:'waiting'},bundle:{state:'waiting'},
+  ...(reviewComplete?{humanReview:{state:'waiting',languages:[
+   {language:'en',state:'waiting',narrations:[{persona:'cedar',state:'waiting'}]},
+   {language:'es',state:'waiting',narrations:[{persona:'darya',state:'waiting'}]},
+  ]}}:{}),
  });
  await page.unroute('**/admin/api/onboarding');
  await page.route('**/admin/api/onboarding',route=>workerOnline?route.fulfill({json:{runs:[
@@ -396,16 +400,56 @@ try {
  await page.locator('#onboarding-view .live-stage').getByText('Processing',{exact:true}).waitFor();
 
  runLoading=false;detailOnline=true;reviewComplete=true;
+ let savedNote=false;
+ const takes=[{language:'en',persona:'cedar'},{language:'es',persona:'darya'}];
+ await page.route(/\/admin\/api\/onboarding\/rabbit-1\/review(?:\?.*)?$/u,route=>{
+  const url=new URL(route.request().url());
+  const body=route.request().method()==='POST'?route.request().postDataJSON():null;
+  const take=takes.find(item=>item.language===(body?.take.language??url.searchParams.get('language')))??takes[0];
+  const clip={id:'passage-1',lang:take.language,voice:take.persona,label:'Section 1 · Passage 1',
+   text:take.language==='en'?'Peter went into the garden.':'Pedro entró en el jardín.',narration:'narration',cues:[]};
+  if(body){
+   assert.equal(body.binding,'a'.repeat(64));
+   assert.equal(body.change.action,'issue');
+   assert.equal(body.change.kind,'Text');
+   assert.equal(body.change.note,'Check this sentence.');
+   savedNote=true;
+  }
+  return route.fulfill({json:{book:{id:'rabbit',title:'Peter Rabbit',prepared:true,status:'Ready for review'},
+   take,takes,binding:'a'.repeat(64),review:{narration:savedNote&&take.language==='en'?{lang:'en',voice:'cedar'}:undefined,
+    issues:savedNote&&take.language==='en'?[{id:'issue',version:1,clipId:clip.id,lang:'en',section:clip.label,kind:'Text',
+     note:'Check this sentence.',atMs:0,status:'open'}]:[],
+    versions:[{number:1,created:'2026-12-01T00:00:00Z',complete:true,clips:[clip]}]}}});
+ });
+ await page.route('**/admin/api/onboarding/rabbit-1/review-audio?**',route=>route.fulfill({contentType:'audio/mpeg',body:Buffer.alloc(20)}));
  await page.getByRole('button',{name:/^All titles/}).click();
  await page.getByRole('link',{name:'Peter Rabbit',exact:true}).press('Enter');
  const bookStatus=page.locator('#book-status-view');
- await bookStatus.getByRole('link',{name:'Review bundle'}).click();
+ await bookStatus.getByRole('link',{name:'Open Review Studio'}).click();
  await page.waitForURL('**/admin/#runs/rabbit-1/review');
- await page.getByRole('heading',{name:'Review the bundle',exact:true}).waitFor();
- await page.getByRole('button',{name:'Download bundle'}).waitFor();
+ const studio=page.frameLocator('#run-review-frame');
+ await studio.getByRole('heading',{name:'Review Studio',exact:true}).waitFor();
+ await studio.getByText('Peter went into the garden.',{exact:true}).waitFor();
  assert.equal(await page.locator('#resume-run').isVisible(),false);
+ await studio.getByLabel('Note about').selectOption('Text');
+ await studio.getByLabel('What should change?').fill('Check this sentence.');
+ await studio.getByRole('button',{name:'Add issue'}).click();
+ await studio.getByText('Check this sentence.',{exact:true}).waitFor();
+ await studio.getByLabel('Review language').selectOption('es');
+ await studio.getByText('Pedro entró en el jardín.',{exact:true}).waitFor();
+ assert.equal(await studio.getByText('Check this sentence.',{exact:true}).count(),0);
+ await studio.getByLabel('Review language').selectOption('en');
+ await studio.getByText('Check this sentence.',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Progress',exact:true}).click();
+ const stageList=page.locator('#run-milestones');
+ await stageList.getByText('Human review',{exact:true}).waitFor();
+ await stageList.locator('.review-substages').getByText('English',{exact:true}).waitFor();
+ await stageList.locator('.review-substages').getByText('Spanish',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Bundle files',exact:true}).click();
+ await page.getByRole('button',{name:'Download bundle'}).waitFor();
+ assert.equal(await page.getByText('Stage reader package',{exact:true}).isVisible(),false);
  await page.reload();
- await page.getByRole('heading',{name:'Review the bundle',exact:true}).waitFor();
+ await studio.getByText('Check this sentence.',{exact:true}).waitFor();
 
  await page.getByRole('button',{name:'Sign out'}).click();
  await page.getByText('Signed out.',{exact:true}).waitFor();

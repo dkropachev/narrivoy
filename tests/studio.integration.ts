@@ -123,6 +123,28 @@ test('studio sends a manuscript to the local workflow and publishes a package th
   assert.equal((await request('GET',`/${id}/bundle`)).statusCode,409);
   await writeFile(join(bundle,'source.txt'),manuscript);
   const details={author:'Test author',version:1};
+  assert.equal((await request('POST',`/${id}/publish`,details)).statusCode,409);
+  const reviewUrl=`/${id}/review`;
+  const studio=(await request('GET',reviewUrl)).json();
+  const passage=studio.review.versions[0].clips[0];
+  assert.equal(passage.text,script);
+  assert.equal(studio.take.language,'es');
+  assert.equal((await request('GET',`/${id}/review-audio?`+new URLSearchParams({
+   ...studio.take,binding:studio.binding,clipId:passage.id,track:'narration',
+  }))).headers['content-type'],'audio/mpeg');
+  const reviewChange=(change:object,binding=studio.binding)=>request('POST',reviewUrl,{take:studio.take,binding,change});
+  assert.equal((await reviewChange({action:'start-review'},'f'.repeat(64))).statusCode,409);
+  assert.equal((await reviewChange({action:'start-review'})).statusCode,200);
+  const noted=await reviewChange({action:'issue',clipId:passage.id,kind:'Narration',note:'Check this delivery.',atMs:275});
+  assert.equal(noted.statusCode,200,noted.body);
+  const note=noted.json().review.issues[0];
+  assert.equal(note.atMs,275);
+  assert.equal((await request('GET',reviewUrl)).json().review.issues[0].note,'Check this delivery.');
+  assert.equal((await request('GET',`/${id}`)).json().milestones.humanReview.state,'blocked');
+  assert.equal((await reviewChange({action:'accept'})).statusCode,409);
+  assert.equal((await reviewChange({action:'dismiss',issueId:note.id})).statusCode,200);
+  assert.equal((await reviewChange({action:'accept'})).statusCode,200);
+  assert.equal((await request('GET',`/${id}`)).json().milestones.humanReview.state,'done');
   const published=await request('POST',`/${id}/publish`,details);
   assert.equal(published.statusCode,201,published.body);
   const publication=published.json();

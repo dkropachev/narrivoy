@@ -49,13 +49,15 @@
    <p id="onboarding-status" class="view-status" role="status"></p>
     <section class="panel" aria-label="Run progress and review">
      <div id="run-detail" hidden>
-      <div class="run-head"><div id="run-progress"></div><div class="run-activity"><p id="run-state" role="status" tabindex="-1"></p><p id="run-connection" class="connection-status"></p></div></div><div class="tabs" id="run-tabs" role="group" aria-label="Run views"><button class="tab" type="button" data-run-tab="progress" aria-pressed="true">Progress</button><button class="tab" type="button" data-run-tab="approval" aria-pressed="false">Approval</button><button class="tab" type="button" data-run-tab="bundle" aria-pressed="false">Review bundle</button></div><div class="run-body"><section data-run-pane="progress"><div id="run-milestones" class="run-stage-list"></div>
+      <div class="run-head"><div id="run-progress"></div><div class="run-activity"><p id="run-state" role="status" tabindex="-1"></p><p id="run-connection" class="connection-status"></p></div></div><div class="tabs" id="run-tabs" role="group" aria-label="Run views"><button class="tab" type="button" data-run-tab="progress" aria-pressed="true">Progress</button><button class="tab" type="button" data-run-tab="approval" aria-pressed="false">Approval</button><button class="tab" type="button" id="run-review-tab" data-run-tab="review" aria-pressed="false" hidden>Review Studio</button><button class="tab" type="button" data-run-tab="bundle" aria-pressed="false">Bundle files</button></div><div class="run-body"><section data-run-pane="progress"><div id="run-milestones" class="run-stage-list"></div>
       <details id="run-stages"><summary>Checkpoint details</summary><ul id="stage-list"></ul><button class="button" type="button" id="recheck-bundle" hidden>Recheck bundle</button></details>
       <details id="log-details" hidden><summary>Latest run log</summary><pre id="run-log"></pre></details>
       </section>
       <section data-run-pane="approval" hidden><p id="approval-empty" class="muted">No take is awaiting approval.</p><section id="download-approval" hidden><h2>Suno download approval</h2><p>Listen to a take before spending one download credit.</p><div id="pending-clips"></div></section></section>
+      <section data-run-pane="review" hidden><p id="review-unavailable" class="muted">Review Studio opens when the bundle has been verified.</p><iframe id="run-review-frame" title="Review Studio" hidden></iframe></section>
       <section data-run-pane="bundle" hidden><p id="bundle-empty" class="muted">The bundle will appear after manuscript, audio, and timing checks finish.</p>
-      <section id="run-bundle" hidden><h2>Review the bundle</h2><p id="bundle-status"></p><div id="bundle-stories"></div></section>
+      <section id="run-bundle" hidden><h2>Production bundle</h2><p id="bundle-status"></p><div id="bundle-stories"></div></section>
+      <p id="review-before-staging" class="muted" hidden>Accept each narration in Review Studio to stage the reader package.</p>
       <details id="publish-run" hidden>
        <summary>Stage reader package</summary>
        <p>Build a validated reader package for publishing.</p>

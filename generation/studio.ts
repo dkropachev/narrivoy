@@ -136,19 +136,22 @@ export function createStudioApp(options:{bookRoot?:string;packageRoot?:string;re
   return reply.header('Cache-Control','no-store').send({clientId:/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId)?clientId:null,localStudio:true});
  });
  app.register(async ui=>{
-  ui.addHook('onSend',async(_req,reply,payload)=>{
+  ui.addHook('onSend',async(req,reply,payload)=>{
+   const embedded=req.url.split('?')[0]==='/admin/review-studio/';
    reply.header('Cache-Control','no-store').header('Cross-Origin-Opener-Policy','same-origin-allow-popups')
     .header('Referrer-Policy','strict-origin-when-cross-origin').header('Content-Security-Policy',[
-     "default-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'none'",
+     "default-src 'none'", "base-uri 'none'", embedded?"frame-ancestors 'self'":"frame-ancestors 'none'", "form-action 'none'",
      "script-src 'self' https://accounts.google.com/gsi/client",
      "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
      "font-src 'self'",
-     "connect-src 'self' https://accounts.google.com/gsi/", 'frame-src https://accounts.google.com/gsi/',
+     "connect-src 'self' https://accounts.google.com/gsi/", "frame-src 'self' https://accounts.google.com/gsi/",
      "img-src 'self' data: blob:", 'media-src blob:', "manifest-src 'self'",
     ].join('; '));
    return payload;
   });
   await ui.register(staticFiles,{root:fileURLToPath(new URL('./admin',import.meta.url)),prefix:'/admin/',index:'index.html'});
+  await ui.register(staticFiles,{root:fileURLToPath(new URL('./onboarding',import.meta.url)),
+   prefix:'/admin/review-studio/',index:'index.html',decorateReply:false});
  });
  return app;
 }

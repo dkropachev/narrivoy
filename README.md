@@ -139,10 +139,15 @@ personas, and approved Suno references. The run starts on the studio machine.
 You can return to it from **Onboarding runs** to check progress, stop or resume
 it, and approve a specific Suno download after listening to the take.
 
-Review the extracted text, production notes, illustrations, narration, and
-sound and music stems in the browser. You can also download the review bundle as
-a ZIP. Open **Publish to the local catalog**, enter the author and version, and
-select **Build and publish**. For a collection, enter a catalog title. The
+Once the bundle is verified, open **Review Studio** from Book status or the
+run. Switch between languages and narrators, read each passage while listening
+to its narration, and add notes tied to the passage and playback point. The
+**Human review** stage shows which languages and narrators have been accepted.
+Separate sound effects, music, and the mix are available when present.
+
+Use **Bundle files** to inspect the production assets or download a ZIP.
+After accepting all narrations, open **Stage reader package**, enter the author
+and version, and select **Build and stage**. For a collection, enter a catalog title. The
 studio packages the verified takes, synchronizes the words and artwork, mixes
 the audio stems, and registers the book with cover art and excerpts. The next
 Bookshop refresh picks it up in each available reading language. The browser

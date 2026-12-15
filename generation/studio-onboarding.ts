@@ -14,6 +14,7 @@ import {readPackage,validateContents} from '../shared/package.js';
 import {bundleIndex,packageOnboarding,publicationInput} from './onboarding-package.js';
 import {registerPublication} from './catalog-preview.js';
 import {onboardingMilestones,runPhase} from './onboarding-progress.js';
+import {availableReviewTakes,humanReviewMilestone,lockReview,registerOnboardingReview,reviewBundleBinding} from './onboarding-review.js';
 
 const exec=promisify(execFile);
 const slug=z.string().max(96).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
@@ -118,7 +119,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   return workers.has(id)||await locked(join(dir,'studio.lock'))||await locked(join(dir,'run.lock'));
  }
 
- async function completeBundle(id:string) {
+ async function completedIndex(id:string) {
   const {dir,state}=await load(id);
   if(await isRunning(id,dir)||state.stages.bundle?.status!=='complete')throw new HttpError(409,'Wait for all stories to finish');
   const file=await readFile(join(dir,'bundle','index.json'));
@@ -132,14 +133,32 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
     recorded.get(path)!.add(sha256);
    }
   }
-  const paths=[];
-  for(const path of bundleFiles(index)){
+  const files=bundleFiles(index);
+  async function verifiedFile(path:string){
+   if(!files.has(path))throw new HttpError(404,'This file is unavailable in the onboarding bundle');
    const file=await bundleFile(dir,path);
    const sha256=await fileHash(file);
    if(!recorded.get(`bundle/${path}`)?.has(sha256))throw new HttpError(409,`The bundle file ${path} changed after verification. Resume onboarding to restore it.`);
-   paths.push({path,file,sha256});
+   return {path,file,sha256};
   }
-  return {dir,state,index,paths,bundleHash:hash(paths.map(({path,sha256})=>[path,sha256]))};
+  return {dir,state,index,verifiedFile,files};
+ }
+
+ async function completeBundle(id:string) {
+  const run=await completedIndex(id);
+  const paths=[];
+  for(const path of run.files)paths.push(await run.verifiedFile(path));
+  return {...run,paths,bundleHash:hash(paths.map(({path,sha256})=>[path,sha256]))};
+ }
+
+ async function milestones(dir:string,state:z.infer<typeof manifest>,running:boolean,index?:z.infer<typeof bundleIndex>){
+  const checks=await onboardingMilestones(dir,state.config,state.stages,running);
+  if(!index&&!running&&state.stages.bundle?.status==='complete'&&!state.config.narrations?.length){
+   const parsed=bundleIndex.safeParse(await optionalJSON(join(dir,'bundle','index.json')));
+   if(parsed.success)index=parsed.data;
+  }
+  const takes=state.config.narrations?.length?state.config.narrations:index?availableReviewTakes(index):[];
+  return {...checks,humanReview:await humanReviewMilestone(dir,takes,running?{}:state.stages)};
  }
 
  async function start(id:string,dir:string,approval?:string) {
@@ -189,7 +208,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    const dir=join(runs,entry.name);
    const running=await isRunning(entry.name,dir);
    options.push({id:entry.name,name:state.sourceName,bookId:state.config.bookId,
-    stage:runPhase(state.stages,running),milestones:await onboardingMilestones(dir,state.config,state.stages,running),
+    stage:runPhase(state.stages,running),milestones:await milestones(dir,state,running),
     modified:(await stat(file)).mtimeMs});
   }
   return {runs:options.sort((a,b)=>b.modified-a.modified).map(({id,name,bookId,stage,milestones})=>({id,name,bookId,stage,milestones}))};
@@ -235,8 +254,12 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   const complete=!running&&state.stages.bundle?.status==='complete'&&index.success&&index.data.incompleteStories.length===0;
   const publication=await optionalJSON(join(dir,'studio-publication.json'));
   return {id,sourceName:state.sourceName,bookId:state.config.bookId,sourceLanguage:state.config.sourceLanguage,running,complete,stages,
-   stage:runPhase(state.stages,running),milestones:await onboardingMilestones(dir,state.config,state.stages,running),bundle:index.success?index.data:null,publication,log:running?'':await logTail(dir)};
+   stage:runPhase(state.stages,running),milestones:await milestones(dir,state,running,index.success?index.data:undefined),
+   reviewBinding:complete?reviewBundleBinding(state.stages):undefined,bundle:index.success?index.data:null,
+   publication,log:running?'':await logTail(dir)};
  });
+
+ registerOnboardingReview(api,completedIndex,runId);
 
  api.post('/onboarding/:id/resume',async(req,reply)=>{
   const {id}=idParam.parse(req.params);
@@ -280,6 +303,8 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   const details=publicationInput.parse(req.body);
   const {id}=idParam.parse(req.params);
   const {dir,state,index,paths,bundleHash}=await completeBundle(id);
+  const {humanReview}=await milestones(dir,state,false,index);
+  if(humanReview.state!=='done')throw new HttpError(409,'Accept every narration in Review Studio before staging this book.');
   if(process.env.PACKAGE_BUCKET)throw new HttpError(409,'This studio publishes to a local catalog. Use the deployment publication job for cloud storage.');
   await mkdir(packages,{recursive:true});
   const temporary=await mkdtemp(join(packages,'.onboarding-publication-'));
@@ -289,18 +314,24 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    catch(error){throw new HttpError(422,`Could not build the reader package: ${(error as Error).message.slice(0,400)}`);}
    const files=await readPackage(input);
    const book=validateContents(files);
-   if((await completeBundle(id)).bundleHash!==bundleHash)throw new HttpError(409,'The run changed during publication. Review the current bundle before publishing.');
-   const sha256=await fileHash(input),size=(await stat(input)).size;
-   const object=`packages/${book.id}/v${book.version}/${sha256}.bookpack`;
-   const output=join(packages,object);
-   await mkdir(dirname(output),{recursive:true});
-   try{await link(input,output);}
-   catch(error){
-    if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;
-    if(await fileHash(output)!==sha256)throw new HttpError(409,'A stored package failed its checksum. Restore it before publishing.');
-   }
-   const result=await registerPublication(book,{object,sha256,size},files);
-   await atomicJson(join(dir,'studio-publication.json'),{...result,bundleHash});
+   const result=await lockReview(dir,async()=>{
+    const current=await completeBundle(id);
+    if(current.bundleHash!==bundleHash||(await milestones(dir,current.state,false,current.index)).humanReview.state!=='done'){
+     throw new HttpError(409,'The run or its human review changed during publication. Review the current bundle before publishing.');
+    }
+    const sha256=await fileHash(input),size=(await stat(input)).size;
+    const object=`packages/${book.id}/v${book.version}/${sha256}.bookpack`;
+    const output=join(packages,object);
+    await mkdir(dirname(output),{recursive:true});
+    try{await link(input,output);}
+    catch(error){
+     if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;
+     if(await fileHash(output)!==sha256)throw new HttpError(409,'A stored package failed its checksum. Restore it before publishing.');
+    }
+    const saved=await registerPublication(book,{object,sha256,size},files);
+    await atomicJson(join(dir,'studio-publication.json'),{...saved,bundleHash});
+    return saved;
+   });
    return reply.code(201).send(result);
   } finally {await rm(temporary,{recursive:true,force:true});}
  });

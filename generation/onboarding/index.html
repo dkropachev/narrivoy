@@ -41,6 +41,10 @@
      <button id="another-review" type="button" hidden>Review another narration</button>
     </div>
    </div>
+   <div id="review-takes" class="clip-controls" hidden>
+    <label class="control">Review language <select id="review-language"></select></label>
+    <label class="control">Narrator <select id="review-narrator"></select></label>
+   </div>
    <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
    <div id="review" class="review-grid" hidden>
     <section class="preview-stack" aria-labelledby="preview-title">
@@ -84,6 +88,9 @@
      <div class="section-heading"><h2 id="feedback-title">Review issues</h2><span class="issue-count" id="issue-count"></span></div>
      <div class="feedback-pane">
       <form id="issue-form">
+       <label id="issue-area-control" class="control" hidden>Note about
+        <select id="issue-area"><option value="">Current track</option><option value="Text">Passage text</option></select>
+       </label>
        <label class="control">What should change? <textarea id="issue-note" aria-describedby="issue-context" required minlength="3" maxlength="1800" rows="4" placeholder="The room tone competes with the voice. Lower it by 6 dB."></textarea></label>
        <div class="issue-tools"><span id="issue-context"></span><button class="primary" type="submit">Add issue</button></div>
       </form>
