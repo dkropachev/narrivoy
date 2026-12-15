@@ -8,18 +8,24 @@ import Fastify from 'fastify';
 import {registerStudioOnboarding} from '../generation/studio-onboarding.js';
 import {atomicJson,hash,readJson} from '../shared/io.js';
 
-test('a verified run can queue animation and the next worker picks up the saved request',async()=>{
+test('editorial approval queues animation, survives worker restarts, and unlocks final approval after activation',async()=>{
  const root=await mkdtemp(join(tmpdir(),'narrivoy-animation-'));
  const saved=process.cwd();
  const id='animated-book-123';
  const dir=join(root,'.runtime','book-onboarding','runs',id);
  const launcher=join(root,'generation','book-onboarding');
- const index={source:'source.txt',sourceManifest:'source-manifest.json',audioReview:'fixture',incompleteStories:[],
-  stories:[{id:'story',title:'Story',source:'story.txt',metadata:'production.json',illustrations:[],cueAssets:[],narrations:[]}]};
+ const narration={language:'en',persona:'fixture-voice',narration:'narration.wav',sound:'sound.wav',music:'music.wav',timeline:'timeline.json'};
+ const image='0001-door.png';
+ const index={source:'source.txt',sourceManifest:'source-manifest.json',audioReview:'fixture',incompleteStories:[],deferredAnimation:true,
+  stories:[{id:'story',title:'Story',source:'story.txt',metadata:'production.json',illustrations:[image],cueAssets:[],narrations:[narration]}]};
  const indexJSON=JSON.stringify(index);
  const base=hash(indexJSON);
  const bundle=join(dir,'bundle-revisions',base);
- const plan=JSON.stringify({sections:[{animation:[{layers:[{}]},{},{still:true}]}]});
+ const plan=JSON.stringify({sections:[{animation:[{layers:[{}]},{still:true}]}]});
+ const timeline=JSON.stringify({durationMs:1000,sound:[],music:[],passages:[{
+  section:1,passage:1,startMs:0,endMs:1000,clipId:'11111111-2222-4333-8444-555555555555',script:'The door opens.',
+  timings:[{start:0,end:15,startMs:0,endMs:1000}],
+ }]});
  const requestPath=join(dir,'studio-animation.json');
  const url='/onboarding/'+id;
  const apps:ReturnType<typeof Fastify>[]=[];
@@ -30,7 +36,7 @@ test('a verified run can queue animation and the next worker picks up the saved 
   return app;
  }
  async function until<T>(read:()=>Promise<T>,ready:(value:T)=>boolean){
-  for(let i=0;i<100;i++){
+  for(let i=0;i<300;i++){
    const value=await read();
    if(ready(value))return value;
    await delay(30);
@@ -42,11 +48,16 @@ test('a verified run can queue animation and the next worker picks up the saved 
   await mkdir(launcher,{recursive:true});
   await writeFile(join(bundle,'index.json'),indexJSON);
   await writeFile(join(bundle,'production.json'),plan);
-  await atomicJson(join(dir,'manifest.json'),{
+  await writeFile(join(bundle,'timeline.json'),timeline);
+  await writeFile(join(bundle,image),'still');
+  const receipts=[['production.json',plan],['timeline.json',timeline],[image,'still']]
+   .map(([path,data])=>({path:'bundle/'+path,sha256:hash(data)}));
+  const manifest={
    runId:id,sourceName:'Story.txt',bundleRevision:base,config:{bookId:'animated-book',sourceLanguage:'en'},
-   stages:{bundle:{status:'complete',output:{path:'bundle/index.json',sha256:base},
-    artifacts:[{path:'bundle/production.json',sha256:hash(plan)}]}},
-  });
+   stages:{bundle:{status:'complete',output:{path:'bundle/index.json',sha256:base},artifacts:receipts}},
+  };
+  await atomicJson(join(dir,'manifest.json'),manifest);
+  await atomicJson(requestPath,{state:'queued',base});
   await writeFile(join(launcher,'run.sh'),`#!/bin/sh
 set -eu
 test "$1 $3 $4 $5" = 'animate --plain-codex --base ${base}'
@@ -59,14 +70,23 @@ exit 1
   const pending=(await first.inject(url)).json();
   assert.equal(pending.complete,true);
   assert.equal(pending.milestones.animation.state,'waiting');
-  const queued=await first.inject({method:'POST',url:url+'/animation'});
-  assert.equal(queued.statusCode,202,queued.body);
-  assert.deepEqual(await readJson(requestPath),{state:'queued',base});
+  assert.equal((await first.inject({method:'POST',url:url+'/animation'})).statusCode,409);
+  const review=(await first.inject(url+'/review')).json();
+  assert.equal(review.phase,'editorial');
+  assert.equal(review.pictures[0].path,image);
+  assert.equal(review.review.versions[0].clips[0].narration,undefined);
+  const change=(action:string)=>first.inject({method:'POST',url:url+'/review',payload:{take:review.take,binding:review.binding,change:{action}}});
+  assert.equal((await change('start-review')).statusCode,200);
+  const approved=await change('accept');
+  assert.equal(approved.statusCode,200,approved.body);
+  assert.deepEqual(await readJson(requestPath),{state:'queued',base,editorial:pending.reviewBinding});
   await until(()=>readFile(join(dir,'work-starts'),'utf8').catch(()=>''),value=>value==='started\n');
   const active=(await first.inject(url)).json();
   assert.equal(active.complete,true);
   assert.equal(active.reviewBinding,pending.reviewBinding);
   assert.equal(active.milestones.animation.state,'running');
+  assert.equal((await first.inject(url+'/review')).json().phase,'animation');
+  assert.equal((await change('accept')).statusCode,409);
   assert.equal((await first.inject(url+'/asset?path=production.json&binding='+pending.reviewBinding)).body,plan);
   await first.close();
 
@@ -80,6 +100,29 @@ exit 1
   assert.equal(resumed.statusCode,202,resumed.body);
   await until(()=>readFile(join(dir,'work-starts'),'utf8'),value=>value==='started\nstarted\nstarted\n');
   assert.equal((await restarted.inject(url)).json().milestones.animation.state,'running');
+  await restarted.close();
+
+  const activeIndex={...index,deferredAnimation:false};
+  const revision=hash(JSON.stringify(activeIndex));
+  const revisionDir=join(dir,'bundle-revisions',revision);
+  await mkdir(revisionDir);
+  await writeFile(join(revisionDir,'index.json'),JSON.stringify(activeIndex));
+  await writeFile(join(revisionDir,'production.json'),plan);
+  await writeFile(join(revisionDir,'timeline.json'),timeline);
+  await writeFile(join(revisionDir,image),'still');
+  await atomicJson(join(dir,'bundle-revisions',`prior-${base}.json`),manifest);
+  const output={path:'bundle/index.json',sha256:revision};
+  await atomicJson(join(dir,'manifest.json'),{...manifest,bundleRevision:revision,stages:{
+   bundle:{...manifest.stages.bundle,output},animation:{status:'complete',inputSha256:base,output},
+  }});
+  const finished=worker();
+  const final=(await finished.inject(url+'/review')).json();
+  assert.equal(final.phase,'final');
+  assert.notEqual(final.binding,review.binding);
+  assert.equal(final.review.accepted,undefined);
+  assert.equal(final.review.versions[0].clips[0].narration,'narration');
+  const stale=await finished.inject({method:'POST',url:url+'/review',payload:{take:review.take,binding:review.binding,change:{action:'accept'}}});
+  assert.equal(stale.statusCode,409);
  }finally{
   for(const app of apps.reverse())await app.close();
   process.chdir(saved);

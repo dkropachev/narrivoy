@@ -9,7 +9,7 @@ export function setupOnboarding(session){
  let submissions=[],runs=[],catalogLoaded=false,loadingCatalog,workerOnline=false,listRequest=0,listTimer;
  let runFilter='all',runScope,renderedRunList='';
  let currentBundle='',renderedStages='',renderedPending='',renderedProgress='';
- let reviewReady=false,reviewBinding;
+ let reviewReady=false,reviewBinding,reviewPhase;
  const objectUrls=new Set();
  const catalog=setupCatalog({openRun,startDraft});
 
@@ -185,7 +185,8 @@ export function setupOnboarding(session){
   $('run-reader-preview').hidden=!reviewReady;
   frame.hidden=!visible;
   if(visible){
-   const path='/admin/review-studio/?'+new URLSearchParams({run:selected,...(reviewBinding?{bundle:reviewBinding}:{})});
+   const path='/admin/review-studio/?'+new URLSearchParams({run:selected,...(reviewBinding?{bundle:reviewBinding}:{}),
+    ...(reviewPhase?{phase:reviewPhase}:{})});
    if(frame.getAttribute('src')!==path)frame.src=path;
   }
  }
@@ -603,6 +604,9 @@ export function setupOnboarding(session){
   $('review-before-staging').hidden=!run.complete||!$('publish-run').hidden;
   reviewReady=run.complete;
   reviewBinding=run.reviewBinding;
+  const animationState=run.milestones?.animation?.state;
+  reviewPhase=run.milestones?.editorialReview?.state!=='done'?'editorial':
+   animationState&&!['done','skipped'].includes(animationState)?'animation-'+(animationState==='blocked'?'blocked':'pending'):'final';
   $('run-review-tab').hidden=!reviewReady;
   if(reviewReady)$('run-reader-preview').href=readerPreviewLink({runId:id,id:book?.id,title:book?.title??'',author:book?.author});
   $('review-unavailable').textContent='Review Studio opens when the bundle has been verified.';

@@ -5,9 +5,15 @@ export const stages={sourced:'Sourced',queued:'Queued',running:'Processing','awa
 export const phaseView=book=>{
  if(book.stage==='review'){
   const state=book.milestones?.humanReview?.state;
+  const editorial=book.milestones?.editorialReview?.state;
+  const animation=book.milestones?.animation?.state;
+  if(editorial==='done'){
+   if(animation==='blocked'||animation==='queued')return animation;
+   if(animation==='running')return 'running';
+  }
   if(state==='done')return 'review-complete';
-  if(state==='blocked')return 'review-changes';
-  if(state==='running')return 'reviewing';
+  if(state==='blocked'||editorial==='blocked')return 'review-changes';
+  if(state==='running'||editorial==='running')return 'reviewing';
  }
  return Object.hasOwn(stages,book.stage)?book.stage:'sourced';
 };
@@ -33,8 +39,10 @@ function blockedPlan(book){
  return book.stage==='blocked'&&plan?.state==='blocked'?plan:undefined;
 }
 function stageItems(book){
- const names=milestoneNames.flatMap(entry=>entry[0]==='art'&&book.milestones?.animation?[entry,['animation','Animation']]:[entry]);
- if(book.milestones?.humanReview)names.push(['humanReview','Human review']);
+ const names=[...milestoneNames];
+ if(book.milestones?.editorialReview)names.push(['editorialReview','Text and illustration review']);
+ if(book.milestones?.animation)names.push(['animation','Animation']);
+ if(book.milestones?.humanReview)names.push(['humanReview','Final approval']);
  return names.map(([id,name])=>{
   const item=book.milestones?.[id];
   const state=Object.hasOwn(milestoneText,item?.state)?item.state:book.runId?'unknown':'waiting';
@@ -48,7 +56,7 @@ function reviewSubstages(languages){
  if(!languages?.length)return '';
  return `<ul class="review-substages">${languages.map(({language,state,narrations})=>`
   <li><strong>${escape(languageNames.of(language))}</strong> · ${escape(milestoneText[state])}
-   <ul>${narrations.map(({persona,state:status})=>`<li>Narration · ${escape(persona)} · ${escape(milestoneText[status])}</li>`).join('')}</ul></li>`).join('')}</ul>`;
+   ${narrations.length?`<ul>${narrations.map(({persona,state:status})=>`<li>Narration · ${escape(persona)} · ${escape(milestoneText[status])}</li>`).join('')}</ul>`:''}</li>`).join('')}</ul>`;
 }
 
 function planBlocker(plan){
@@ -111,9 +119,9 @@ export function pipelineDetails(book,detailed=false){
    <span class="milestone-dot ${item.state}" aria-hidden="true">${item.state==='done'?icon('check'):''}</span>
    <div class="milestone-description"><strong>${item.name}</strong>
     ${item.detail&&!(blocker&&item.id==='plan')&&(detailed||['running','blocked','approval'].includes(item.state))?`<p>${escape(item.detail)}</p>`:''}
-    ${detailed&&item.id==='humanReview'?reviewSubstages(item.languages):''}</div>
-   ${detailed&&!book.recorded&&item.id==='animation'&&['waiting','blocked'].includes(item.state)
-    ?`<button type="button" class="button" id="start-animation">${item.state==='blocked'?'Resume animation':'Start animation'}</button>`
+    ${detailed?reviewSubstages(item.languages):''}</div>
+   ${detailed&&!book.recorded&&item.id==='animation'&&item.state==='blocked'&&book.milestones?.editorialReview?.state==='done'
+    ?`<button type="button" class="button" id="start-animation">Resume animation</button>`
     :`<span class="milestone-state ${item.state}">${item.label}</span>`}
   </li>`).join('')}</ul>`;
 }

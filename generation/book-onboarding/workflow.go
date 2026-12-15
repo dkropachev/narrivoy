@@ -111,9 +111,12 @@ func buildTimeline(config configuration, source []sectionSource, metadata approv
 			})
 			offset += take.DurationMs
 		}
-		if err := appendShotTimings(&result, metadata.Story.ID, n, metadata.Sections[n].Animation,
-			texts[n], offsets[n], narration.Passages[n], narration.Pair.Language); err != nil {
-			return result, err
+		for _, shot := range metadata.Sections[n].Animation {
+			shot.Layers = nil
+			if err := appendShotTimings(&result, metadata.Story.ID, n, []animatedShot{shot},
+				texts[n], offsets[n], narration.Passages[n], narration.Pair.Language); err != nil {
+				return result, err
+			}
 		}
 	}
 	for n, section := range metadata.Sections {
@@ -360,7 +363,6 @@ func processStoryMedia(ctx context.Context, s *runState, e engine, p providers, 
 		}
 	}
 	imagePaths := make([]string, len(illustrations))
-	layerPaths := make([][]string, len(draft.Sections))
 	pairOutputs := make([]pairBundle, len(s.data.Config.Narrations))
 	cuesDone := make(chan struct{})
 	var cueErr error
@@ -375,16 +377,9 @@ func processStoryMedia(ctx context.Context, s *runState, e engine, p providers, 
 			return cueErr
 		},
 		func() error {
-			if err := each(illustrations, func(i int, job illustrationJob) error {
+			return each(illustrations, func(i int, job illustrationJob) error {
 				var err error
 				imagePaths[i], err = makeIllustration(ctx, s, e, p, story, job.Section, draft.Sections[job.Section], job.Brief)
-				return err
-			}); err != nil {
-				return err
-			}
-			return each(draft.Sections, func(n int, section sectionMetadata) error {
-				var err error
-				layerPaths[n], err = makeMotionArtwork(ctx, s, e, p, story, n, section.Animation)
 				return err
 			})
 		},
@@ -409,9 +404,6 @@ func processStoryMedia(ctx context.Context, s *runState, e engine, p providers, 
 	bundle.Narrations = pairOutputs
 	for _, path := range imagePaths {
 		bundle.Illustrations = append(bundle.Illustrations, bundlePath(path))
-	}
-	for _, paths := range layerPaths {
-		bundle.MotionAssets = append(bundle.MotionAssets, paths...)
 	}
 	for _, asset := range assets {
 		bundle.CueAssets = append(bundle.CueAssets, bundlePath(asset.File))
@@ -495,14 +487,15 @@ func workflow(ctx context.Context, s *runState, e engine, p providers, approvals
 		audioReview = "visual and signal-level inspection"
 	}
 	bundle := struct {
-		AudioReview string        `json:"audioReview"`
-		BookID      string        `json:"bookId"`
-		Language    string        `json:"sourceLanguage"`
-		Source      string        `json:"source"`
-		SourceMap   string        `json:"sourceManifest"`
-		Stories     []storyBundle `json:"stories"`
-		Incomplete  []string      `json:"incompleteStories"`
-	}{audioReview, s.data.Config.BookID, s.data.Config.SourceLanguage, "source.txt", "source-manifest.json", []storyBundle{}, []string{}}
+		AudioReview       string        `json:"audioReview"`
+		BookID            string        `json:"bookId"`
+		Language          string        `json:"sourceLanguage"`
+		Source            string        `json:"source"`
+		SourceMap         string        `json:"sourceManifest"`
+		Stories           []storyBundle `json:"stories"`
+		Incomplete        []string      `json:"incompleteStories"`
+		DeferredAnimation bool          `json:"deferredAnimation,omitempty"`
+	}{audioReview, s.data.Config.BookID, s.data.Config.SourceLanguage, "source.txt", "source-manifest.json", []storyBundle{}, []string{}, s.data.Config.AnimatedScenes}
 	for i, story := range stories {
 		if story != nil {
 			bundle.Stories = append(bundle.Stories, *story)

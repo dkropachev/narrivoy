@@ -52,3 +52,31 @@ func TestScenesChangeInsideUnsplitPassages(t *testing.T) {
 		t.Fatalf("accepted missing music: %v", err)
 	}
 }
+
+func TestInitialTimelineContainsOnlyStillArtwork(t *testing.T) {
+	pair := narrationPair{Language: "en"}
+	config := configuration{SourceLanguage: "en", Narrations: []narrationPair{pair}, AnimatedScenes: true}
+	const script = "Open the door."
+	source := []sectionSource{{Passages: []string{script}}}
+	ranges := []languageAnchors{{Language: "en", Start: anchor{Passage: 1, Phrase: "Open"}, End: anchor{Passage: 1, Phrase: "door"}}}
+	shot := animatedShot{ID: "open", IllustrationID: "before", StillAfter: "after", Anchors: ranges,
+		Layers: []movingLayer{{ID: "door", Motion: ranges}}}
+	metadata := approvedMetadata{Story: storyPlan{ID: "story"}, Sections: []sectionMetadata{{Animation: []animatedShot{shot}}}}
+	narration := narrationResult{Pair: pair, DurationMs: 1000,
+		Passages: [][]take{{{DurationMs: 1000, Timings: []speechTiming{{span{0, len(script)}, 50, 950}}}}}}
+	initial, err := buildTimeline(config, source, metadata, narration, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(initial.Animation) != 1 {
+		t.Fatalf("missing timed still: %+v", initial.Animation)
+	}
+	still := initial.Animation[0]
+	if still.Illustration != bundlePath(illustrationPath("story", 0, "before")) ||
+		still.StartMs != 50 || still.EndMs != 950 || len(still.Layers) != 0 || still.Background != "" || still.StillAfter != "" {
+		t.Fatalf("initial timeline includes motion artwork or changed the still cue: %+v", still)
+	}
+	if len(metadata.Sections[0].Animation[0].Layers) != 1 {
+		t.Fatal("building the initial timeline discarded the saved motion plan")
+	}
+}

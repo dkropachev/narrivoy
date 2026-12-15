@@ -18,9 +18,11 @@ let workspace, bookId, detail, versionNo, language, clipId, track = 'mix';
 let showAll = false, page = 'review', snapshot, running = false, timer, selectionToken = 0;
 let pendingSeek;
 let sceneFrame, scenePreview;
+let selectedPicture;
 let sceneVisible = false;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const scenePictures = new Map();
+const editorialReview = () => embedded && ['editorial','animation'].includes(detail?.phase);
 
 function node(tag, text, className) {
  const element = document.createElement(tag);
@@ -88,6 +90,7 @@ function selectTake(next) {
  options(dom['review-language'],languages.map(lang=>[lang,formatLang(lang)]),next.take.language);
  const narrators = next.takes.filter(take=>take.language===next.take.language);
  options(dom['review-narrator'],narrators.map(take=>[take.persona,narrationLabel(take.persona)]),next.take.persona);
+ dom['review-narrator-control'].hidden = editorialReview();
  dom['review-takes'].hidden = false;
 }
 function narrationLabel(persona) {
@@ -97,11 +100,11 @@ async function openTake(take) {
  const token = ++selectionToken;
  running = true;
  dom['review-language'].disabled = dom['review-narrator'].disabled = true;
- announce('Loading narration…');
+ announce('Loading review…');
  try {
   const next = await json(reviewPath + (take?'?'+new URLSearchParams(take):''));
   if (token !== selectionToken) return;
-  versionNo = clipId = language = undefined;
+  versionNo = clipId = language = selectedPicture = undefined;
   dom['issue-form'].reset();
   track = 'mix';
   selectTake(next);
@@ -259,7 +262,7 @@ function picture(path, alt = '') {
   img.alt = alt;
   img.addEventListener('load',refreshScenePlayback);
   if (embedded) {
-   const params = new URLSearchParams({path,binding:detail.binding});
+   const params = new URLSearchParams({path,binding:detail.assetBinding??detail.binding});
    setMedia(img,key,reviewPath.replace(/\/review$/u,'/asset')+'?'+params);
   } else img.src = './media/' + path;
   scenePictures.set(key,img);
@@ -274,7 +277,7 @@ function renderScene(at, previewScene) {
  const layers = reducedMotion.matches ? undefined : scene?.layers;
  const layered = !!layers?.length;
  const finalStill = scene?.stillAfter && scene.layers?.every(layer => at >= layer.endMs) && scene.stillAfter;
- const path = (layered && scene.background) || finalStill || scene?.image || clip.image;
+ const path = editorialReview()?selectedPicture:(layered && scene.background) || finalStill || scene?.image || clip.image;
  dom['image-wrap'].hidden = !path;
  if (!path) {stage.replaceChildren();return;}
  const plate = picture(path, clip.imageAlt);
@@ -322,9 +325,16 @@ function firstMotion(clip) {
 }
 function renderClip(review, version, clip) {
  if (!clip) return;
- const needed = new Set([clip.image,...(clip.visuals??[]).flatMap(scene=>[
+ const editorial = editorialReview();
+ const pictures = editorial ? detail.pictures : [];
+ dom['review-picture-control'].hidden = !pictures.length;
+ if (pictures.length) {
+  const preferred = selectedPicture??clip.pictures?.[0]??clip.image;
+  selectedPicture = options(dom['review-picture'],[[ '', 'No illustration selected'],...pictures.map(item=>[item.path,item.label])],preferred);
+ }
+ const needed = new Set((editorial?[selectedPicture]:[clip.image,...(clip.visuals??[]).flatMap(scene=>[
   scene.image,scene.background,scene.stillAfter,...(scene.layers??[]).map(layer=>layer.image),
- ])].filter(Boolean));
+ ])]).filter(Boolean));
  const neededKeys = new Set([...needed].map(path => (embedded ? detail.binding + ':' : '') + path));
  for (const [key,img] of scenePictures) {
   if (!neededKeys.has(key)) {
@@ -332,8 +342,10 @@ function renderClip(review, version, clip) {
    scenePictures.delete(key);
   }
  }
- for (const path of needed) picture(path,clip.imageAlt);
- dom['scene-caption'].textContent = clip.label;
+ const label = pictures.find(item=>item.path===selectedPicture)?.label;
+ for (const path of needed) picture(path,path===selectedPicture?label:clip.imageAlt);
+ dom['scene-caption'].textContent = label??clip.label;
+ dom['review-player'].hidden = editorial;
  dom['voice-credit'].textContent = narrationLabel(clip.voice ?? '');
  if (!clip[track]) track = clip.mix ? 'mix' : 'narration';
  const take = embedded ? detail.take.language + '/' + detail.take.persona : '';
@@ -341,7 +353,7 @@ function renderClip(review, version, clip) {
   dom.audio.dataset.take === take;
  if (!sameSection) {
   pendingSeek = undefined;
-  const motion = embedded && firstMotion(clip);
+  const motion = embedded && !editorial && firstMotion(clip);
   scenePreview = motion ? {scene:motion.scene, at:motion.start, end:motion.end,
    images:[picture(motion.scene.background), ...motion.scene.layers.map(layer => picture(layer.image))]} : undefined;
  }
@@ -372,7 +384,8 @@ function renderClip(review, version, clip) {
   : !detail.speech ? 'New narration requires NARRATION_API_KEY.' : '';
  dom.passage.textContent = clip.text;
  dom.passage.lang = clip.lang;
- renderCues(clip);
+ if (editorial) dom.cues.hidden = true;
+ else renderCues(clip);
  const previous = review.versions.find(item => item.number === version.number - 1)?.clips.find(item => item.id === clip.id);
  dom.compare.hidden = !previous;
  dom['change-note'].textContent = version.summary;
@@ -388,19 +401,22 @@ function reviewPassages(version, narration) {
   (item.lang === narration.lang && (!item.voice || item.voice === narration.voice)));
 }
 function playbackPoint() {
- if (dom.audio.hidden || dom.audio.dataset.clip !== clipId) return null;
+ if (editorialReview() || dom.audio.hidden || dom.audio.dataset.clip !== clipId) return null;
  const atMs = Math.round((pendingSeek ?? dom.audio.currentTime) * 1000);
  return embedded ? Math.min(atMs, current().clip.durationMs) : atMs;
 }
 function issueArea() {
  if (embedded&&dom['issue-area'].value) return dom['issue-area'].value;
+ if (editorialReview()) return 'Text';
  return dom.audio.hidden ? 'Text' : trackAreas[track];
 }
 function renderIssueContext() {
  const clip = current().clip;
  if (!clip) return;
  const atMs = playbackPoint();
- dom['issue-context'].textContent = [issueArea(), clip.label, atMs === null ? '' : formatTime(atMs)].filter(Boolean).join(' · ');
+ const picture = detail.pictures?.find(item=>item.path===selectedPicture);
+ dom['issue-context'].textContent = [issueArea(), issueArea()==='Illustration'?picture?.label:clip.label,
+  atMs === null ? '' : formatTime(atMs)].filter(Boolean).join(' · ');
 }
 function showFix(issue, scroll = false) {
  const targetId = issue.resolvedClipId ?? issue.clipId;
@@ -416,9 +432,9 @@ function showFix(issue, scroll = false) {
 }
 function renderIssues(review, version, clip, canStart) {
  const latest = version.number === review.versions.at(-1).number;
- const editable = !snapshot && !review.accepted && latest;
+ const editable = !snapshot && !review.accepted && latest && detail.phase!=='animation';
  const ready = editable && !running && !detail.busy;
- dom['issue-form'].hidden = !clip;
+ dom['issue-form'].hidden = !clip || detail.phase==='animation';
  for (const input of dom['issue-form'].elements) input.disabled = !ready || !(review.narration || canStart);
  renderIssueContext();
  const issues = review.issues.filter(issue => !review.narration || issue.lang === review.narration.lang);
@@ -427,8 +443,10 @@ function renderIssues(review, version, clip, canStart) {
  let guidance = !issues.length ? embedded?'Notes attach to the current passage, track, and playback point.':
   'Codex uses the feedback to decide which passage and playback point matter.' : '';
  if (!snapshot) {
-  if (review.accepted) guidance = 'Reopen the review to add issues.';
+  if (detail.phase==='animation') guidance = '';
+  else if (review.accepted) guidance = 'Reopen the review to add issues.';
   else if (!latest) guidance = 'Open the latest version to add issues.';
+  else if (editorialReview()) guidance = 'Review the passage text and illustrations for this language.';
   else if (!review.narration) guidance = canStart ? 'Your first issue locks the narration for this review.'
    : 'Choose an edition with prepared narration to add issues.';
  }
@@ -439,7 +457,8 @@ function renderIssues(review, version, clip, canStart) {
   const statusName = {open:'Open',proposed:'Ready to check', verified:'Verified',dismissed:'Withdrawn'}[issue.status];
   item.append(node('span', statusName, 'status'));
   const kind = issue.status === 'open' ? issue.kind : issue.resolvedKind ?? issue.kind;
-  item.append(node('p', [kind, formatLang(issue.lang), issue.section, issue.atMs === null ? '' : formatTime(issue.atMs), 'v' + issue.version].filter(Boolean).join(' · '), 'issue-meta'));
+  const picture = detail.pictures?.find(item=>item.path===issue.image);
+  item.append(node('p', [kind, formatLang(issue.lang),picture?.label??issue.section, issue.atMs === null ? '' : formatTime(issue.atMs), 'v' + issue.version].filter(Boolean).join(' · '), 'issue-meta'));
   item.append(node('p', issue.note, 'issue-note'));
   for (const note of issue.followUps ?? []) item.append(node('p', 'Follow-up · ' + note, 'issue-note'));
   if (issue.error && issue.status === 'open') item.append(node('p', issue.error, 'issue-error'));
@@ -454,10 +473,12 @@ function renderIssues(review, version, clip, canStart) {
    if (!embedded) actions.append(generate);
    actions.append(dismiss);
   }
-  if (embedded) actions.prepend(button('Go to passage', () => {
+  if (embedded) actions.prepend(button(issue.image?'Go to illustration':'Go to passage', () => {
    clipId=issue.clipId;
+   selectedPicture=issue.image;
    track={Sound:'sound',Music:'music',Mix:'mix'}[issue.kind]??'narration';
    render();
+   if (editorialReview()) return;
    const time=(issue.atMs??0)/1000;
    if(dom.audio.readyState)dom.audio.currentTime=time;
    else pendingSeek=time;
@@ -503,6 +524,7 @@ function render() {
  if (page === 'report') renderReport();
  if (!detail) return;
  const {book, busy} = detail;
+ const editorial = editorialReview();
  const {review, head, version} = current();
  const narration = review.narration;
  const previewLang = narration?.lang ?? (version?.clips.some(item => item.lang === language) ? language : version?.clips[0]?.lang);
@@ -511,18 +533,22 @@ function render() {
  const summary = workspace.catalog.find(item => item.id === book.id);
  dom['book-meta'].textContent = [book.age, book.readers, book.subject].filter(Boolean).join(' · ');
  dom['book-title'].textContent = embedded?'Review Studio':book.title;
- dom['book-context'].textContent = [book.author, head ? head.clips.length + ' edition sections' : book.editions.length + ' sourced editions'].filter(Boolean).join(' · ');
+ dom['book-context'].textContent = detail.phase==='animation'
+  ? detail.animationState==='blocked'?'Animation is blocked. Resume it from Run progress.':'Final approval opens when animation is complete.'
+  : [embedded&&(editorial?'Text and illustration review':'Final approval'),book.author,
+   head ? head.clips.length + ' edition sections' : book.editions.length + ' sourced editions'].filter(Boolean).join(' · ');
  dom['book-status'].hidden = false;
  dom['book-status'].textContent = review.accepted
   ? ['Accepted', review.accepted.narration && formatLang(review.accepted.narration.lang), 'v' + review.accepted.version].filter(Boolean).join(' · ')
   : summary.status;
  dom['book-status'].dataset.state = summary.status;
- dom.accept.hidden = !!snapshot || !head;
- dom.accept.textContent = review.accepted ? 'Reopen review' : narration ? embedded?'Accept narration':'Accept v' + (head?.number ?? 1) : 'Start review';
+ dom.accept.hidden = !!snapshot || !head || detail.phase==='animation';
+ dom.accept.textContent = review.accepted ? 'Reopen review' : narration
+  ? editorial?'Approve text and illustrations':embedded?'Approve final edition':'Accept v' + (head?.number ?? 1) : 'Start review';
  const canAccept = !!head && !!narration && version === head && head.complete &&
-  head.clips.filter(item => item.lang === narration.lang).every(item => item.narration && item.voice === narration.voice) &&
+  (editorial||head.clips.filter(item => item.lang === narration.lang).every(item => item.narration && item.voice === narration.voice)) &&
   !review.issues.some(issue => issue.lang === narration.lang && ['open','proposed'].includes(issue.status));
- const canStart = previewVoices.size === 1;
+ const canStart = editorial||previewVoices.size === 1;
  dom.accept.disabled = running || !!busy || (!review.accepted && !(narration ? canAccept : canStart));
  dom.accept.title = review.accepted ? '' : narration && !canAccept
   ? 'Review the latest complete version and verify its fixes.' : !narration && !canStart ? 'Choose an edition with prepared narration.' : '';
@@ -537,6 +563,13 @@ function render() {
  language = options(dom.edition, selections, previewLang);
  dom.edition.disabled = !!narration;
  dom['edition-label'].textContent = narration ? 'Edition (locked for review)' : 'Edition';
+ dom.edition.closest('label').hidden = editorial;
+ const [currentTrack,textArea,pictureArea] = dom['issue-area'].options;
+ currentTrack.hidden = editorial;
+ pictureArea.hidden = !editorial||!detail.pictures.length;
+ if (editorial&&!dom['issue-area'].value) textArea.selected = true;
+ if (!editorial&&dom['issue-area'].value==='Illustration') currentTrack.selected = true;
+ dom['issue-note'].placeholder = editorial?'Describe what should change in the text or illustration.':'The room tone competes with the voice. Lower it by 6 dB.';
  const sections = passages.filter(clip => clip.lang === language);
  if (!clipId && embedded && !reducedMotion.matches) clipId = sections.find(clip => firstMotion(clip))?.id;
  clipId = options(dom.section, sections.map(clip => [clip.id,clip.label]), clipId);
@@ -669,7 +702,8 @@ dom['active-queue'].onclick = () => {showAll = false; dom.search.value = ''; ren
 dom['catalog-queue'].onclick = () => {showAll = true; renderQueue();};
 dom.version.onchange = () => {versionNo = Number(dom.version.value); render();};
 dom.edition.onchange = () => {if (!detail.review.narration) {language = dom.edition.value; render();}};
-dom.section.onchange = () => {clipId = dom.section.value; render();};
+dom.section.onchange = () => {clipId = dom.section.value; selectedPicture = undefined; render();};
+dom['review-picture'].onchange = () => {selectedPicture = dom['review-picture'].value; render();};
 dom.accept.onclick = () => {
  const {review, head} = current();
  if (review.accepted) void mutate({action:'reopen-book'});
@@ -683,6 +717,10 @@ dom['issue-form'].onsubmit = async event => {
  event.preventDefault();
  const body = {action:'issue',version:versionNo,clipId,kind:issueArea(),areaSelection:'automatic',
   note:dom['issue-note'].value,atMs:playbackPoint()};
+ if (body.kind==='Illustration') {
+  if (!selectedPicture) {announce('Select an illustration to report an issue.');return;}
+  body.image = selectedPicture;
+ }
  if (await mutate(body)) dom['issue-note'].value = '';
 };
 dom['import-form'].onsubmit = async event => {

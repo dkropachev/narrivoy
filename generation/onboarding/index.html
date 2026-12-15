@@ -43,7 +43,7 @@
    </div>
    <div id="review-takes" class="clip-controls" hidden>
     <label class="control">Review language <select id="review-language"></select></label>
-    <label class="control">Narration <select id="review-narrator"></select></label>
+    <label class="control" id="review-narrator-control">Narration <select id="review-narrator"></select></label>
    </div>
    <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
    <div id="review" class="review-grid" hidden>
@@ -61,8 +61,9 @@
        <div class="clip-controls">
         <label class="control"><span id="edition-label">Edition</span><select id="edition"></select></label>
         <label class="control">Section <select id="section"></select></label>
+        <label class="control" id="review-picture-control" hidden>Illustration <select id="review-picture"></select></label>
        </div>
-       <div class="player">
+       <div class="player" id="review-player">
         <div class="player-heading"><div id="tracks" class="tracks" aria-label="Audio tracks"></div><span id="voice-credit"></span></div>
         <audio controls preload="metadata" id="audio"></audio>
         <p class="subtle" id="audio-empty" hidden>No narration has been prepared for this section.</p>
@@ -89,7 +90,7 @@
      <div class="feedback-pane">
       <form id="issue-form">
        <label id="issue-area-control" class="control" hidden>Note about
-        <select id="issue-area"><option value="">Current track</option><option value="Text">Passage text</option></select>
+        <select id="issue-area"><option value="">Current track</option><option value="Text">Passage text</option><option value="Illustration" hidden>Illustration</option></select>
        </label>
        <label class="control">What should change? <textarea id="issue-note" aria-describedby="issue-context" required minlength="3" maxlength="1800" rows="4" placeholder="The room tone competes with the voice. Lower it by 6 dB."></textarea></label>
        <div class="issue-tools"><span id="issue-context"></span><button class="primary" type="submit">Add issue</button></div>

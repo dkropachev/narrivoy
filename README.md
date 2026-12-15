@@ -139,14 +139,17 @@ personas, and approved Suno references. The run starts on the studio machine.
 You can return to it from **Onboarding runs** to check progress, stop or resume
 it, and approve a specific Suno download after listening to the take.
 
-Once the bundle is verified, open **Review Studio** from Book status or the
-run. Switch between languages and narrators, read each passage while listening
-to its narration, and add notes tied to the passage and playback point. The
-**Human review** stage shows which languages and narrators have been accepted.
-Passage cue rows show where music and effects enter and end. A passage offers
-solo tracks and the mix when it contains those cues. Illustrations and moving
-layers follow the selected take during playback and seeking. Review Studio
-displays still compositions when the browser requests reduced motion.
+Once the bundle is verified, open **Review Studio** from Book status or the run.
+Read the passage text and inspect the illustrations in each language. The last
+text and illustration approval queues animation automatically. If animation
+blocks, **Resume animation** continues from saved work.
+
+**Final approval** opens after animation finishes, or directly after the first
+review when the book has no motion to generate. Review each narration with
+its synchronized illustrations, sound, and music. Add notes tied to a
+passage and playback point. Review Studio displays still compositions when
+the browser requests reduced motion. Approve each final edition to stage the
+reader package.
 
 Use **Bundle files** to inspect the production assets or download a ZIP.
 After accepting all narrations, open **Stage reader package**, enter the author
@@ -226,9 +229,9 @@ pairs. Each take is independently transcribed and timed against the whole
 approved passage. After repeated rejection of a long passage, a later attempt
 can record its phrases separately and verify the assembled narration against
 the same approved passage. Set `animatedScenes` to `true` to include reviewed motion
-briefs and per-language shot timings keyed to the verified narration in the
-bundle. Illustrations are complete still references. The motion briefs describe
-alternate poses, crops, and layered action. This mode requires a source-language
+briefs in a CLI run. The first bundle contains complete still illustrations and
+shot timings keyed to the verified narration. The studio generates motion from
+those stills after editorial approval. This mode requires a source-language
 narrator.
 
 ```sh

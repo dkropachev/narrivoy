@@ -17,10 +17,11 @@ import (
 var revisionHash = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 type verifiedBundle struct {
-	Source     string        `json:"source"`
-	SourceMap  string        `json:"sourceManifest"`
-	Stories    []storyBundle `json:"stories"`
-	Incomplete []string      `json:"incompleteStories"`
+	Source            string        `json:"source"`
+	SourceMap         string        `json:"sourceManifest"`
+	Stories           []storyBundle `json:"stories"`
+	Incomplete        []string      `json:"incompleteStories"`
+	DeferredAnimation bool          `json:"deferredAnimation,omitempty"`
 }
 
 func (b verifiedBundle) paths() []string {
@@ -42,6 +43,13 @@ func animateBundle(ctx context.Context, project string, original *runState, base
 	record := original.data.Stages["bundle"]
 	if !revisionHash.MatchString(base) || record.Status != "complete" || record.Output == nil || record.Output.SHA256 != base {
 		return fmt.Errorf("animation needs the current verified bundle")
+	}
+	var approval struct {
+		Base, State, Editorial string
+	}
+	if err := readJSON(filepath.Join(original.root, "studio-animation.json"), &approval); err != nil ||
+		approval.Base != base || approval.State != "queued" || !revisionHash.MatchString(approval.Editorial) {
+		return fmt.Errorf("approve the text and illustrations in Review Studio before generating animation")
 	}
 	revisions := filepath.Join(original.root, "bundle-revisions")
 	source := filepath.Join(original.root, "bundle")
@@ -76,7 +84,7 @@ func animateBundle(ctx context.Context, project string, original *runState, base
 	}
 	defer func() { err = errors.Join(err, team.Close()) }()
 	for i := range index.Stories {
-		if err := animateStory(ctx, candidate, e, providers{media: media}, &index.Stories[i]); err != nil {
+		if err := animateStory(ctx, candidate, e, providers{media: media}, &index.Stories[i], index.DeferredAnimation); err != nil {
 			return err
 		}
 	}
@@ -171,7 +179,7 @@ type verifiedTake struct {
 	raw  map[string]json.RawMessage
 }
 
-func animateStory(ctx context.Context, work *runState, e engine, p providers, story *storyBundle) error {
+func animateStory(ctx context.Context, work *runState, e engine, p providers, story *storyBundle, deferred bool) error {
 	if !slug.MatchString(story.ID) {
 		return fmt.Errorf("invalid story ID %q", story.ID)
 	}
@@ -210,7 +218,7 @@ func animateStory(ctx context.Context, work *runState, e engine, p providers, st
 			}
 		}
 		for i, shot := range shots[section] {
-			if !shot.Still && len(shot.Layers) == 0 {
+			if !shot.Still && (deferred || len(shot.Layers) == 0) {
 				if !slug.MatchString(shot.ID) || !slug.MatchString(shot.IllustrationID) ||
 					!pictures[bundlePath(illustrationPath(story.ID, section, shot.IllustrationID))] {
 					return fmt.Errorf("shot %q needs an approved illustration", shot.ID)
@@ -233,19 +241,22 @@ func animateStory(ctx context.Context, work *runState, e engine, p providers, st
 	assets := make([][]string, len(missing))
 	err := each(missing, func(i int, job missingShot) error {
 		shot := &shots[job.section][job.shot]
-		plan, err := planMissingMotion(ctx, work, e, story.ID, job.section, *shot, scripts[job.section])
-		if err != nil {
-			return fmt.Errorf("%s: %w", shot.ID, err)
+		if len(shot.Layers) == 0 {
+			plan, err := planMissingMotion(ctx, work, e, story.ID, job.section, *shot, scripts[job.section])
+			if err != nil {
+				return fmt.Errorf("%s: %w", shot.ID, err)
+			}
+			shot.Still, shot.Background, shot.Layers = plan.Still, plan.Background, plan.Layers
+			shot.UseStillAsBackground = plan.UseStillAsBackground
 		}
-		shot.Still, shot.Background, shot.Layers = plan.Still, plan.Background, plan.Layers
-		shot.UseStillAsBackground = plan.UseStillAsBackground
 		// Verify exact speech coverage before spending any image calls.
 		for _, n := range takes {
 			if _, err := resolveAnimation(n, story.ID, job.section, []animatedShot{*shot}); err != nil {
 				return err
 			}
 		}
-		assets[i], err = makeMotionArtwork(ctx, work, e, p, storyPlan{ID: story.ID}, job.section, []animatedShot{*shot})
+		paths, err := makeMotionArtwork(ctx, work, e, p, storyPlan{ID: story.ID}, job.section, []animatedShot{*shot})
+		assets[i] = paths
 		if err == nil {
 			fmt.Fprintln(os.Stderr, "Animation shot ready:", shot.ID)
 		}
@@ -429,6 +440,7 @@ func activateMotionBundle(ctx context.Context, original, work *runState, index v
 	if err := setJSONField(document, "animationRevision", digest(data)); err != nil {
 		return err
 	}
+	delete(document, "deferredAnimation")
 	if err := setJSONField(document, "stories", index.Stories); err != nil {
 		return err
 	}
