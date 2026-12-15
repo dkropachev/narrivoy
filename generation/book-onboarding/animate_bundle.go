@@ -158,9 +158,10 @@ func linkBundleAsset(source, destination string) error {
 }
 
 type motionPlan struct {
-	Still      bool          `json:"still"`
-	Background string        `json:"background"`
-	Layers     []movingLayer `json:"layers"`
+	Still                bool          `json:"still"`
+	Background           string        `json:"background"`
+	Layers               []movingLayer `json:"layers"`
+	UseStillAsBackground bool          `json:"useStillAsBackground,omitempty"`
 }
 
 type verifiedTake struct {
@@ -237,6 +238,7 @@ func animateStory(ctx context.Context, work *runState, e engine, p providers, st
 			return fmt.Errorf("%s: %w", shot.ID, err)
 		}
 		shot.Still, shot.Background, shot.Layers = plan.Still, plan.Background, plan.Layers
+		shot.UseStillAsBackground = plan.UseStillAsBackground
 		// Verify exact speech coverage before spending any image calls.
 		for _, n := range takes {
 			if _, err := resolveAnimation(n, story.ID, job.section, []animatedShot{*shot}); err != nil {
@@ -344,7 +346,8 @@ func planMissingMotion(ctx context.Context, work *runState, e engine, story stri
 				return result, err
 			}
 			err = e.session(ctx, "motion-director", func(agent agentSession) error {
-				prompt := missingMotionPrompt
+				direction := missingMotionPrompt + "\n" + reuseMotionBackground
+				prompt := direction
 				var invalid error
 				for range 3 {
 					value, err := ask[motionPlan](ctx, agent, prompt, input, image)
@@ -356,7 +359,7 @@ func planMissingMotion(ctx context.Context, work *runState, e engine, story stri
 						result.Value = value
 						return nil
 					}
-					prompt = missingMotionPrompt + "\nCorrect this validation error: " + invalid.Error()
+					prompt = direction + "\nCorrect this validation error: " + invalid.Error()
 				}
 				return invalid
 			})
@@ -369,7 +372,7 @@ func planMissingMotion(ctx context.Context, work *runState, e engine, story stri
 
 func checkMotionPlan(shot animatedShot, plan motionPlan, scripts map[string][]string) error {
 	if plan.Still {
-		if len(plan.Layers) != 0 || strings.TrimSpace(plan.Background) != "" {
+		if len(plan.Layers) != 0 || strings.TrimSpace(plan.Background) != "" || plan.UseStillAsBackground {
 			return fmt.Errorf("a deliberate still has no motion artwork")
 		}
 		return nil
@@ -383,6 +386,7 @@ func checkMotionPlan(shot animatedShot, plan motionPlan, scripts map[string][]st
 		}
 	}
 	shot.Background, shot.Layers = plan.Background, plan.Layers
+	shot.UseStillAsBackground = plan.UseStillAsBackground
 	return validateLayers(shot, scripts)
 }
 

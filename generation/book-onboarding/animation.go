@@ -9,16 +9,19 @@ const animationSectionLimit = 1800
 
 const animationPrompt = `Plan ordered shots of character or environmental motion supported by the manuscript. Describe who moves, what they do, and what should be visible. Each illustration brief must specify one standalone still as a visual reference. Describe alternate poses, crops, moving parts and layered timing in the shot action. Anchor the same action in every narration language using exact start and end phrases in a single passage. Keep windows in narration order and leave them disjoint. Cite evidence inside the source-language window. Use the wording in the final translations when choosing anchors. Provide one to twenty-four shots. Set still true only for a deliberate hold with no layers or background. A still shot can switch illustrations at its exact start phrase. For shots with motion, provide background (the plate with the moving objects removed), and layers in back-to-front order. For each layer give a cutout brief, width and height as fractions of the frame, from and to poses (x and y as fractions of the frame, scale, turn in degrees around the left edge, opacity), and exact motion start/end anchors for each narration language inside the shot. Hold the initial pose before its motion and the final pose after. The referenced illustration is the initial reduced-motion still. Optionally give stillAfter, an approved illustration ID for the final pose, or an empty string. Choose a few readable motions with clear silhouettes.`
 
+const reuseMotionBackground = "Set useStillAsBackground true and leave background empty when the moving subjects enter from outside the approved still or the motion is a separate overlay and the approved still works unchanged as the plate."
+
 type animatedShot struct {
-	ID             string            `json:"id"`
-	IllustrationID string            `json:"illustrationId"`
-	Action         string            `json:"action"`
-	Evidence       anchor            `json:"evidence"`
-	Anchors        []languageAnchors `json:"anchors"`
-	StillAfter     string            `json:"stillAfter,omitempty"`
-	Still          bool              `json:"still,omitempty"`
-	Background     string            `json:"background,omitempty"`
-	Layers         []movingLayer     `json:"layers,omitempty"`
+	ID                   string            `json:"id"`
+	IllustrationID       string            `json:"illustrationId"`
+	Action               string            `json:"action"`
+	Evidence             anchor            `json:"evidence"`
+	Anchors              []languageAnchors `json:"anchors"`
+	StillAfter           string            `json:"stillAfter,omitempty"`
+	Still                bool              `json:"still,omitempty"`
+	Background           string            `json:"background,omitempty"`
+	Layers               []movingLayer     `json:"layers,omitempty"`
+	UseStillAsBackground bool              `json:"useStillAsBackground,omitempty"`
 }
 
 type shotTiming struct {
@@ -123,6 +126,9 @@ func appendShotTimings(out *timeline, story string, section int, shots []animate
 					timed.StillAfter = bundlePath(illustrationPath(story, section, shot.StillAfter))
 				}
 				timed.Background = bundlePath(layerPath(story, section, shot.ID, "background"))
+				if shot.UseStillAsBackground {
+					timed.Background = timed.Illustration
+				}
 			}
 			for _, layer := range shot.Layers {
 				for _, motion := range layer.Motion {
@@ -185,13 +191,16 @@ func layerPath(story string, section int, shot, layer string) string {
 }
 
 func validateLayers(shot animatedShot, scripts map[string][]string) error {
-	if shot.Still && (len(shot.Layers) > 0 || strings.TrimSpace(shot.Background) != "") {
+	if shot.Still && (len(shot.Layers) > 0 || strings.TrimSpace(shot.Background) != "" || shot.UseStillAsBackground) {
 		return fmt.Errorf("shot %s is marked as a deliberate still and has motion artwork", shot.ID)
 	}
 	if len(shot.Layers) == 0 {
 		return nil
 	}
-	if strings.TrimSpace(shot.Background) == "" || len(shot.Layers) > 6 {
+	if shot.UseStillAsBackground && strings.TrimSpace(shot.Background) != "" {
+		return fmt.Errorf("shot %s cannot edit and reuse the same background plate", shot.ID)
+	}
+	if (!shot.UseStillAsBackground && strings.TrimSpace(shot.Background) == "") || len(shot.Layers) > 6 {
 		return fmt.Errorf("shot %s needs a background brief and at most six moving layers", shot.ID)
 	}
 	ranges := map[string]languageAnchors{}

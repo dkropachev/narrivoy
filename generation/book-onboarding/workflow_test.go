@@ -200,7 +200,16 @@ func (f *fixture) Run(ctx context.Context, request sdk.Request, _ func(sdk.Event
 	case strings.HasPrefix(prompt, "Inspect the first"):
 		call.role = "image-reviewer"
 		call.imageReviewPrompt = prompt
-		if len(request.Content) < 2 || request.Content[1].Image == nil || !bytes.Equal(request.Content[1].Image.Data, f.png) {
+		if len(request.Content) < 2 || request.Content[1].Image == nil {
+			return sdk.Response{}, fmt.Errorf("illustration reviewer did not receive the actual image")
+		}
+		imageBytes := request.Content[1].Image.Data
+		if strings.Contains(prompt, "after chroma keying") {
+			shape, err := png.DecodeConfig(bytes.NewReader(imageBytes))
+			if err != nil || shape.Width != 1 || shape.Height != 1 {
+				return sdk.Response{}, fmt.Errorf("sprite reviewer needs the cropped fixture: %v", err)
+			}
+		} else if !bytes.Equal(imageBytes, f.png) {
 			return sdk.Response{}, fmt.Errorf("illustration reviewer did not receive the actual image")
 		}
 		call.imageReferences = len(request.Content) - 2

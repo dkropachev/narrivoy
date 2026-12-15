@@ -379,7 +379,7 @@ func produceMetadata(ctx context.Context, s *runState, e engine, story storyPlan
 				"narrations": config.Narrations, "previousContinuity": continuity, "previousMotifs": motifs, "availableReferences": s.data.Refs, "scenePlanning": 1}
 			prompt := authorPrompt + "\n" + productionPrompt + "\nApply the supplied bookRules to this section."
 			if config.AnimatedScenes {
-				prompt += "\n" + animationPrompt
+				prompt += "\n" + animationPrompt + "\n" + reuseMotionBackground
 			}
 			if revision > 0 {
 				input["priorSection"] = current[i]

@@ -44,7 +44,7 @@ func TestMotionBundleRetainsVerifiedAudioAndUsesEachTakeClock(t *testing.T) {
 	must(err)
 	en, es := anchor{Passage: 1, Phrase: "door"}, anchor{Passage: 1, Phrase: "puerta"}
 	ranges := []languageAnchors{{Language: "en", Start: en, End: en}, {Language: "es", Start: es, End: es}}
-	shot := animatedShot{ID: "open", IllustrationID: "door", Anchors: ranges, Background: "Cabin without the door",
+	shot := animatedShot{ID: "open", IllustrationID: "door", Anchors: ranges, UseStillAsBackground: true,
 		Layers: []movingLayer{{ID: "door", Width: .25, Height: .5, From: layerPose{Scale: 1, Opacity: 1},
 			To: layerPose{Scale: 1, Opacity: 1, Turn: 80}, Motion: ranges}}}
 	for i, n := range index.Stories[0].Narrations {
@@ -57,7 +57,8 @@ func TestMotionBundleRetainsVerifiedAudioAndUsesEachTakeClock(t *testing.T) {
 		}}
 		resolved, err := resolveAnimation(verifiedTake{lang: n.Language, data: times}, story.ID, 0, []animatedShot{shot})
 		must(err)
-		if len(resolved) != 1 || len(resolved[0].Layers) != 1 || resolved[0].Layers[0].StartMs != 100+start {
+		if len(resolved) != 1 || resolved[0].Background != resolved[0].Illustration ||
+			len(resolved[0].Layers) != 1 || resolved[0].Layers[0].StartMs != 100+start {
 			t.Fatalf("wrong %s cue: %+v", n.Language, resolved)
 		}
 		times.Animation = resolved
