@@ -33,11 +33,12 @@ function blockedPlan(book){
  return book.stage==='blocked'&&plan?.state==='blocked'?plan:undefined;
 }
 function stageItems(book){
- const names=book.milestones?.humanReview?[...milestoneNames,['humanReview','Human review']]:milestoneNames;
+ const names=milestoneNames.flatMap(entry=>entry[0]==='art'&&book.milestones?.animation?[entry,['animation','Animation']]:[entry]);
+ if(book.milestones?.humanReview)names.push(['humanReview','Human review']);
  return names.map(([id,name])=>{
   const item=book.milestones?.[id];
   const state=Object.hasOwn(milestoneText,item?.state)?item.state:book.runId?'unknown':'waiting';
-  return {id,name,state,label:state==='running'&&book.recorded?'Was in progress':milestoneText[state],
+  return {id,name,state,label:state==='running'&&book.recorded?'Was in progress':id==='animation'&&state==='waiting'?'Not started':milestoneText[state],
    detail:item?.findings?.[0]??item?.detail??'',languages:item?.languages};
  });
 }
@@ -106,12 +107,14 @@ export function pipelineDetails(book,detailed=false){
  </div>
  ${detailed?segmentBar(items,isProcessing(book)):''}
  <ul class="milestone-list ${detailed?'milestone-full':''}">${items.map(item=>`
-  <li data-state="${item.state}"${isProcessing(book)&&item.state==='running'?' class="live-checkpoint"':''}>
+  <li data-stage="${item.id}" data-state="${item.state}"${(isProcessing(book)||item.id==='animation'&&!book.recorded)&&item.state==='running'?' class="live-checkpoint"':''}>
    <span class="milestone-dot ${item.state}" aria-hidden="true">${item.state==='done'?icon('check'):''}</span>
    <div class="milestone-description"><strong>${item.name}</strong>
     ${item.detail&&!(blocker&&item.id==='plan')&&(detailed||['running','blocked','approval'].includes(item.state))?`<p>${escape(item.detail)}</p>`:''}
     ${detailed&&item.id==='humanReview'?reviewSubstages(item.languages):''}</div>
-   <span class="milestone-state ${item.state}">${item.label}</span>
+   ${detailed&&!book.recorded&&item.id==='animation'&&['waiting','blocked'].includes(item.state)
+    ?`<button type="button" class="button" id="start-animation">${item.state==='blocked'?'Resume animation':'Start animation'}</button>`
+    :`<span class="milestone-state ${item.state}">${item.label}</span>`}
   </li>`).join('')}</ul>`;
 }
 

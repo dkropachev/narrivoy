@@ -7,7 +7,7 @@ import (
 
 const animationSectionLimit = 1800
 
-const animationPrompt = `Plan ordered shots of character or environmental motion supported by the manuscript. Describe who moves, what they do, and what should be visible. Each illustration brief must specify one standalone still as a visual reference. Describe alternate poses, crops, moving parts and layered timing in the shot action. Anchor the same action in every narration language using exact start and end phrases in a single passage. Keep windows in narration order and leave them disjoint. Cite evidence inside the source-language window. Use the wording in the final translations when choosing anchors. Provide one to twenty-four shots. A still shot can switch illustrations at its exact start phrase. For shots with motion, provide background (the plate with the moving objects removed), and layers in back-to-front order. For each layer give a cutout brief, width and height as fractions of the frame, from and to poses (x and y as fractions of the frame, scale, turn in degrees around the left edge, opacity), and exact motion start/end anchors for each narration language inside the shot. Hold the initial pose before its motion and the final pose after. The referenced illustration is the initial reduced-motion still. Optionally give stillAfter, an approved illustration ID for the final pose, or an empty string. Choose a few readable motions with clear silhouettes.`
+const animationPrompt = `Plan ordered shots of character or environmental motion supported by the manuscript. Describe who moves, what they do, and what should be visible. Each illustration brief must specify one standalone still as a visual reference. Describe alternate poses, crops, moving parts and layered timing in the shot action. Anchor the same action in every narration language using exact start and end phrases in a single passage. Keep windows in narration order and leave them disjoint. Cite evidence inside the source-language window. Use the wording in the final translations when choosing anchors. Provide one to twenty-four shots. Set still true only for a deliberate hold with no layers or background. A still shot can switch illustrations at its exact start phrase. For shots with motion, provide background (the plate with the moving objects removed), and layers in back-to-front order. For each layer give a cutout brief, width and height as fractions of the frame, from and to poses (x and y as fractions of the frame, scale, turn in degrees around the left edge, opacity), and exact motion start/end anchors for each narration language inside the shot. Hold the initial pose before its motion and the final pose after. The referenced illustration is the initial reduced-motion still. Optionally give stillAfter, an approved illustration ID for the final pose, or an empty string. Choose a few readable motions with clear silhouettes.`
 
 type animatedShot struct {
 	ID             string            `json:"id"`
@@ -16,6 +16,7 @@ type animatedShot struct {
 	Evidence       anchor            `json:"evidence"`
 	Anchors        []languageAnchors `json:"anchors"`
 	StillAfter     string            `json:"stillAfter,omitempty"`
+	Still          bool              `json:"still,omitempty"`
 	Background     string            `json:"background,omitempty"`
 	Layers         []movingLayer     `json:"layers,omitempty"`
 }
@@ -184,6 +185,9 @@ func layerPath(story string, section int, shot, layer string) string {
 }
 
 func validateLayers(shot animatedShot, scripts map[string][]string) error {
+	if shot.Still && (len(shot.Layers) > 0 || strings.TrimSpace(shot.Background) != "") {
+		return fmt.Errorf("shot %s is marked as a deliberate still and has motion artwork", shot.ID)
+	}
 	if len(shot.Layers) == 0 {
 		return nil
 	}
@@ -198,7 +202,7 @@ func validateLayers(shot animatedShot, scripts map[string][]string) error {
 	}
 	seen := map[string]bool{}
 	for _, layer := range shot.Layers {
-		if !slug.MatchString(layer.ID) || seen[layer.ID] || strings.TrimSpace(layer.Brief) == "" ||
+		if !slug.MatchString(layer.ID) || layer.ID == "background" || seen[layer.ID] || strings.TrimSpace(layer.Brief) == "" ||
 			layer.Width <= 0 || layer.Width > 1 || layer.Height <= 0 || layer.Height > 1 {
 			return fmt.Errorf("shot %s has an invalid layer", shot.ID)
 		}

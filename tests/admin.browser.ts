@@ -322,11 +322,12 @@ try {
   await page.screenshot({path:join(screenshotDir,'runs-mobile.png'),fullPage:true});
  }
  let voiceComplete=false,workerOnline=true,runLoading=true,detailOnline=true,reviewComplete=false;
+ let animationState='waiting';
  const milestones=()=>({
   extract:{state:'done'},sections:{state:'done'},plan:{state:'done'},translation:{state:'done'},
   art:{state:'done'},voice:{state:voiceComplete?'done':'running'},effects:{state:'done'},music:{state:'running'},
   mix:{state:'waiting'},bundle:{state:'waiting'},
-  ...(reviewComplete?{humanReview:{state:'waiting',languages:[
+  ...(reviewComplete?{animation:{state:animationState},humanReview:{state:'waiting',languages:[
    {language:'en',state:'waiting',narrations:[{persona:'cedar',state:'waiting'}]},
    {language:'es',state:'waiting',narrations:[{persona:'darya',state:'waiting'}]},
   ]}}:{}),
@@ -342,6 +343,11 @@ try {
    title:'Peter Rabbit',metadata:'production.json',illustrations:[],narrations:[],
   }]}:null,
  }}):route.fulfill({status:503,json:{error:'The workstation is unavailable.'}}));
+ await page.route('**/admin/api/onboarding/rabbit-1/animation',route=>{
+  assert.equal(route.request().method(),'POST');
+  animationState='running';
+  return route.fulfill({status:202,json:{id:'rabbit-1'}});
+ });
  await page.getByRole('button',{name:'Refresh',exact:true}).click();
  await page.locator('#run-state').getByText(/Processing/).waitFor();
  await page.setViewportSize({width:1440,height:900});
@@ -496,8 +502,22 @@ try {
  assert.equal(await studio.getByText('Check this sentence.',{exact:true}).count(),0);
  await studio.getByLabel('Review language').selectOption('en');
  await studio.getByText('Check this sentence.',{exact:true}).waitFor();
+ await seek(.1);
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await expect(studio.getByLabel('Animate illustrations')).not.toBeChecked();
+ await studio.getByRole('button',{name:'Play animation'}).click();
+ await expect(studio.getByLabel('Animate illustrations')).toBeChecked();
+ await expect.poll(()=>player.evaluate((audio:HTMLAudioElement)=>audio.currentTime)).toBeGreaterThanOrEqual(.6);
+ await expect(scene.locator('img')).toHaveCount(2);
+ await page.emulateMedia({reducedMotion:'no-preference'});
  await page.getByRole('button',{name:'Progress',exact:true}).click();
  const stageList=page.locator('#run-milestones');
+ const animationStage=stageList.locator('[data-stage="animation"]');
+ await animationStage.getByRole('button',{name:'Start animation'}).click();
+ await expect(animationStage.getByText('In progress')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Review Studio',exact:true})).toBeVisible();
+ animationState='done';
+ await expect(animationStage.getByText('Done',{exact:true})).toBeVisible();
  await stageList.getByText('Human review',{exact:true}).waitFor();
  await stageList.locator('.review-substages').getByText('English',{exact:true}).waitFor();
  await stageList.locator('.review-substages').getByText('Spanish',{exact:true}).waitFor();

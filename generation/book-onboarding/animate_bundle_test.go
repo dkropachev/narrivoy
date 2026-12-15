@@ -1,0 +1,86 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestMotionBundleRetainsVerifiedAudioAndUsesEachTakeClock(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "bundle")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.Mkdir(source, 0700))
+	story := storyBundle{ID: "story", Source: "source.txt", Metadata: "plan.json",
+		Illustrations: []string{"still.png"}, Narrations: []pairBundle{
+			{Language: "en", Narration: "en.wav", Sound: "en-sound.wav", Music: "en-music.wav", Timeline: "en.json"},
+			{Language: "es", Narration: "es.wav", Sound: "es-sound.wav", Music: "es-music.wav", Timeline: "es.json"},
+		}}
+	index := verifiedBundle{Source: "source.txt", SourceMap: "source-map.json", Stories: []storyBundle{story}}
+	run := &runState{root: root, data: manifest{Stages: map[string]stage{}}}
+	record := stage{Status: "complete"}
+	for _, path := range index.paths() {
+		must(os.WriteFile(filepath.Join(source, path), []byte(path), 0600))
+		f, err := run.artifact(filepath.Join("bundle", path))
+		must(err)
+		record.Artifacts = append(record.Artifacts, f)
+	}
+	must(writeJSON(filepath.Join(source, "index.json"), index))
+	receipt, err := run.artifact("bundle/index.json")
+	must(err)
+	record.Output = &receipt
+	must(run.update("bundle", record))
+
+	stageDir := filepath.Join(root, "work")
+	work := &runState{root: stageDir}
+	index, fields, err := seedMotionBundle(run, work, source, receipt.SHA256)
+	must(err)
+	en, es := anchor{Passage: 1, Phrase: "door"}, anchor{Passage: 1, Phrase: "puerta"}
+	ranges := []languageAnchors{{Language: "en", Start: en, End: en}, {Language: "es", Start: es, End: es}}
+	shot := animatedShot{ID: "open", IllustrationID: "door", Anchors: ranges, Background: "Cabin without the door",
+		Layers: []movingLayer{{ID: "door", Width: .25, Height: .5, From: layerPose{Scale: 1, Opacity: 1},
+			To: layerPose{Scale: 1, Opacity: 1, Turn: 80}, Motion: ranges}}}
+	for i, n := range index.Stories[0].Narrations {
+		phrase := ranges[i].Start.Phrase
+		start := 400 + 200*i
+		times := timeline{DurationMs: 2000, Passages: []passageTiming{
+			{Section: 1, Passage: 1, StartMs: 100, EndMs: 1900, Script: phrase, Timings: []speechTiming{
+				{span: span{Start: 0, End: len(phrase)}, StartMs: start, EndMs: start + 300},
+			}},
+		}}
+		resolved, err := resolveAnimation(verifiedTake{lang: n.Language, data: times}, story.ID, 0, []animatedShot{shot})
+		must(err)
+		if len(resolved) != 1 || len(resolved[0].Layers) != 1 || resolved[0].Layers[0].StartMs != 100+start {
+			t.Fatalf("wrong %s cue: %+v", n.Language, resolved)
+		}
+		times.Animation = resolved
+		must(writeJSON(filepath.Join(stageDir, "bundle", n.Timeline), times))
+	}
+	revisions := filepath.Join(root, "bundle-revisions")
+	must(activateMotionBundle(context.Background(), run, work, index, fields, revisions, receipt.SHA256))
+	destination := filepath.Join(revisions, run.data.BundleRevision)
+	prior, err := os.ReadFile(filepath.Join(revisions, "prior-"+receipt.SHA256+".json"))
+	must(err)
+	var before manifest
+	must(json.Unmarshal(prior, &before))
+	if before.BundleRevision != "" || before.Stages["bundle"].Output.SHA256 != receipt.SHA256 {
+		t.Fatalf("incorrect archived bundle: %+v", before)
+	}
+	for _, take := range story.Narrations {
+		for _, asset := range []string{take.Narration, take.Sound, take.Music} {
+			if current, err := os.ReadFile(filepath.Join(destination, asset)); err != nil || string(current) != asset {
+				t.Fatalf("verified audio changed: %q %v", current, err)
+			}
+		}
+		if original, err := os.ReadFile(filepath.Join(source, take.Timeline)); err != nil || string(original) != take.Timeline {
+			t.Fatalf("previous timeline changed: %q %v", original, err)
+		}
+	}
+}

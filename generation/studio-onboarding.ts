@@ -42,6 +42,10 @@ const recordedStage=z.object({status:z.string(),findings:z.array(z.string()).opt
  artifacts:z.array(artifact).optional(),output:artifact.optional(),
  downloadApproval:z.object({clipId,reason:z.string()}).optional()});
 const manifest=z.object({runId,bundleRevision:artifact.shape.sha256.optional(),sourceName:z.string(),config:z.object({bookId:slug,sourceLanguage:language,narrations:z.array(z.object({language,persona:slug})).optional()}),stages:z.record(z.string(),recordedStage)});
+const animationRequest=z.object({base:artifact.shape.sha256,state:z.enum(['queued','failed','done'])});
+const animationPlan=z.object({sections:z.array(z.object({
+ animation:z.array(z.object({layers:z.array(z.unknown()).nullish(),still:z.boolean().optional()})).nullish(),
+}))});
 const contentTypes:Record<string,string>={'.json':'application/json; charset=utf-8','.txt':'text/plain; charset=utf-8','.png':'image/png','.wav':'audio/wav'};
 
 async function optionalJSON(path:string) {
@@ -107,7 +111,11 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
  const env={...process.env,BOOK_ONBOARD_RUNS_DIR:runs};
  const launcher=join(project,'generation','book-onboarding','run.sh');
  const workers=new Map<string,ChildProcess|null>();
+ const animationWorkers=new Set<string>();
+ const animationStarts=new Set<string>();
  let closing=false;
+ let recovery:ReturnType<typeof setInterval>|undefined;
+ let recovering=false;
 
  async function load(id:string) {
   const dir=join(runs,runId.parse(id));
@@ -122,9 +130,45 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   return workers.has(id)||await locked(join(dir,'studio.lock'))||await locked(join(dir,'run.lock'));
  }
 
+ async function animationJob(dir:string) {
+  const record=animationRequest.safeParse(await optionalJSON(join(dir,'studio-animation.json')));
+  return record.success?record.data:undefined;
+ }
+
+ async function onboardingRunning(id:string,dir:string,state:z.infer<typeof manifest>) {
+  const job=await animationJob(dir);
+  if(animationWorkers.has(id)||(job?.state==='queued'&&job.base===state.stages.bundle?.output?.sha256))return false;
+  return isRunning(id,dir);
+ }
+
+ async function animationMilestone(id:string,dir:string,state:z.infer<typeof manifest>,index:z.infer<typeof bundleIndex>|undefined) {
+  if(state.stages.bundle?.status!=='complete'||!index||index.incompleteStories.length)return undefined;
+  let pending=0,moving=0,still=0;
+  for(const story of index.stories){
+   const file=await bundleFile(dir,bundleRoot(dir,state),story.metadata).catch(error=>{
+    if(error instanceof HttpError&&error.statusCode===404)return undefined;
+    throw error;
+   });
+   if(!file)return undefined;
+   const plan=animationPlan.safeParse(await optionalJSON(file));
+   if(!plan.success)return undefined;
+   const shots=plan.data.sections.flatMap(section=>section.animation??[]);
+   moving+=shots.filter(shot=>shot.layers?.length).length;
+   still+=shots.filter(shot=>shot.still&&!shot.layers?.length).length;
+   pending+=shots.filter(shot=>!shot.still&&!shot.layers?.length).length;
+  }
+  if(!pending)return moving||still?{state:'done',detail:`${moving} shots with motion · ${still} intentional stills.`}
+   :{state:'skipped',detail:'The approved plan has no animation shots.'};
+  const job=await animationJob(dir);
+  const active=job?.base===state.stages.bundle.output?.sha256?job?.state:undefined;
+  const working=active==='queued'&&(animationWorkers.has(id)||await locked(join(dir,'studio.lock')));
+  return {state:working?'running':active==='failed'?'blocked':active==='queued'?'queued':'waiting',
+   detail:`${moving} shots with motion · ${pending} shots awaiting animation.${active==='failed'?' Resume to continue from saved artwork.':''}`};
+ }
+
  async function completedIndex(id:string) {
   const {dir,state}=await load(id);
-  if(await isRunning(id,dir)||state.stages.bundle?.status!=='complete')throw new HttpError(409,'Wait for all stories to finish');
+  if(await onboardingRunning(id,dir,state)||state.stages.bundle?.status!=='complete')throw new HttpError(409,'Wait for all stories to finish');
   const file=await readFile(join(bundleRoot(dir,state),'index.json'));
   const indexHash=hash(file);
   if(state.stages.bundle.output?.sha256!==indexHash||(state.bundleRevision&&state.bundleRevision!==indexHash))throw new HttpError(409,'The bundle index changed. Resume onboarding to restore the verified files.');
@@ -159,17 +203,19 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
  async function milestones(dir:string,state:z.infer<typeof manifest>,running:boolean,index?:z.infer<typeof bundleIndex>){
   const revision=state.bundleRevision?{directory:bundleRoot(dir,state),artifacts:state.stages.bundle?.artifacts??[]}:undefined;
   const checks=await onboardingMilestones(dir,state.config,state.stages,running,revision);
-  if(!index&&!running&&state.stages.bundle?.status==='complete'&&!state.config.narrations?.length){
+  if(!index&&!running&&state.stages.bundle?.status==='complete'){
    const parsed=bundleIndex.safeParse(await optionalJSON(join(bundleRoot(dir,state),'index.json')));
    if(parsed.success)index=parsed.data;
   }
   const takes=state.config.narrations?.length?state.config.narrations:index?availableReviewTakes(index):[];
-  return {...checks,humanReview:await humanReviewMilestone(dir,takes,running?{}:state.stages)};
+  const animation=await animationMilestone(state.runId,dir,state,index);
+  return {...checks,animation,humanReview:await humanReviewMilestone(dir,takes,running?{}:state.stages)};
  }
 
- async function start(id:string,dir:string,approval?:string) {
+ async function start(id:string,dir:string,options:{approval?:string;animation?:string}={}) {
   if(closing||workers.has(id))throw new HttpError(409,'This onboarding run is already active');
   workers.set(id,null);
+  if(options.animation)animationWorkers.add(id);
   let log;
   try {
    if(await locked(join(dir,'studio.lock'))||await locked(join(dir,'run.lock')))throw new HttpError(409,'This onboarding run is already active');
@@ -177,18 +223,60 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    log=await open(join(dir,'studio.log'),'a',0o600);
    await log.write(`\n--- ${new Date().toISOString()} ---\n`);
    if(closing)throw new HttpError(503,'The studio is shutting down');
-   const args=['-n','-E','75',join(dir,'studio.lock'),'sh',launcher,'resume',dir,'--plain-codex'];
-   if(approval)args.push('--approve-download',approval);
+   const args=['-n','-E','75',join(dir,'studio.lock'),'sh',launcher,options.animation?'animate':'resume',dir,'--plain-codex'];
+   if(options.animation)args.push('--base',options.animation);
+   if(options.approval)args.push('--approve-download',options.approval);
    const child=spawn('flock',args,{cwd:project,env,detached:true,stdio:['ignore',log.fd,log.fd]});
    workers.set(id,child);
    child.once('error',error=>{void writeFile(join(dir,'studio.log'),`${error.message}\n`,{flag:'a'}).catch(console.error);});
-   child.once('close',()=>workers.delete(id));
-  } catch(error) {workers.delete(id);throw error;}
+   child.once('close',(code,signal)=>{
+    void (async()=>{
+     try{
+      if(options.animation&&!closing&&!signal&&code!==75){
+       const current=await animationJob(dir);
+       if(current?.base===options.animation)await atomicJson(join(dir,'studio-animation.json'),{...current,state:code===0?'done':'failed'});
+      }
+     }catch(error){api.log.error(error);}
+     finally{animationWorkers.delete(id);workers.delete(id);}
+    })();
+   });
+  } catch(error) {animationWorkers.delete(id);workers.delete(id);throw error;}
   finally {await log?.close();}
  }
 
+ async function pickUpAnimation(id:string,dir:string,base:string) {
+  try{await start(id,dir,{animation:base});}
+  catch(error){if(!(error instanceof HttpError&&error.statusCode===409))throw error;}
+ }
+
+ async function recoverAnimation() {
+  if(closing||recovering)return;
+  recovering=true;
+  try{
+   const entries=await readdir(runs,{withFileTypes:true}).catch((error:NodeJS.ErrnoException)=>{
+    if(error.code==='ENOENT')return [];throw error;
+   });
+   for(const entry of entries){
+    if(!entry.isDirectory()||!runId.safeParse(entry.name).success||workers.has(entry.name)||animationStarts.has(entry.name))continue;
+    try{
+     const job=await animationJob(join(runs,entry.name));
+     if(job?.state!=='queued')continue;
+     const {dir,state}=await load(entry.name);
+     if(state.stages.bundle?.status==='complete'&&state.stages.bundle.output?.sha256===job.base){
+      await pickUpAnimation(entry.name,dir,job.base);
+     }
+    }catch(error){api.log.error(error);}
+   }
+  }finally{recovering=false;}
+ }
+
+ api.addHook('onReady',async()=>{
+  const recover=()=>void recoverAnimation().catch(error=>api.log.error(error));
+  recovery=setInterval(recover,5000).unref();
+  recover();
+ });
+ api.addHook('preClose',async()=>{closing=true;clearInterval(recovery);});
  api.addHook('onClose',async()=>{
-  closing=true;
   const exits=[];
   for(const child of workers.values()){
    if(!child?.pid)continue;
@@ -212,7 +300,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    const state=data.data;
    if(archivedBooks?.has(state.config.bookId))continue;
    const dir=join(runs,entry.name);
-   const running=await isRunning(entry.name,dir);
+   const running=await onboardingRunning(entry.name,dir,state);
    options.push({id:entry.name,name:state.sourceName,bookId:state.config.bookId,
     stage:runPhase(state.stages,running),milestones:await milestones(dir,state,running),
     modified:(await stat(file)).mtimeMs});
@@ -254,12 +342,13 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
  api.get('/onboarding/:id',async req=>{
   const {id}=idParam.parse(req.params);
   const {dir,state}=await load(id);
-  const running=await isRunning(id,dir);
+  const running=await onboardingRunning(id,dir,state);
   const index=bundleIndex.safeParse(await optionalJSON(join(bundleRoot(dir,state),'index.json')));
   const stages=Object.entries(state.stages).map(([name,stage])=>({name,...stage,status:!running&&stage.status==='running'?'interrupted':stage.status}));
   const complete=!running&&state.stages.bundle?.status==='complete'&&index.success&&index.data.incompleteStories.length===0;
   const publication=await optionalJSON(join(dir,'studio-publication.json'));
   return {id,sourceName:state.sourceName,bookId:state.config.bookId,sourceLanguage:state.config.sourceLanguage,running,complete,stages,
+   revised:!!state.bundleRevision,
    stage:runPhase(state.stages,running),milestones:await milestones(dir,state,running,index.success?index.data:undefined),
    reviewBinding:complete?reviewBundleBinding(state.stages):undefined,bundle:index.success?index.data:null,
    publication,log:running?'':await logTail(dir)};
@@ -267,16 +356,35 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
 
  registerOnboardingReview(api,completedIndex,runId);
 
+ api.post('/onboarding/:id/animation',async(req,reply)=>{
+  const {id}=idParam.parse(req.params);
+  if(closing||animationStarts.has(id))throw new HttpError(409,'Animation is already being queued');
+  animationStarts.add(id);
+  try{
+   const {dir,state,index}=await completedIndex(id);
+   const base=state.stages.bundle.output!.sha256;
+   const animation=await animationMilestone(id,dir,state,index);
+   if(!animation||['done','skipped'].includes(animation.state))throw new HttpError(409,'This verified bundle has no unfinished animation shots');
+   if(!['running','queued'].includes(animation.state)){
+    if(!await codexReady())throw new HttpError(409,'Connect Codex in the studio before starting animation');
+    await atomicJson(join(dir,'studio-animation.json'),{state:'queued',base});
+   }
+   await pickUpAnimation(id,dir,base);
+   return reply.code(202).send({id});
+  }finally{animationStarts.delete(id);}
+ });
+
  api.post('/onboarding/:id/resume',async(req,reply)=>{
   const {id}=idParam.parse(req.params);
   const {clip}=z.object({clip:clipId.optional()}).parse(req.body??{});
   const {dir,state}=await load(id);
+  if((await animationJob(dir))?.state==='queued')throw new HttpError(409,'Animation is already queued for this run');
   if(state.bundleRevision)throw new HttpError(409,'This run uses a verified bundle revision. Open Review Studio to review it.');
   if(clip&&!Object.values(state.stages).some(stage=>stage.pendingSunoDownloadIds?.includes(clip)||stage.downloadApproval?.clipId===clip)) {
    throw new HttpError(409,'This Suno clip is not waiting for approval');
   }
   if(!await codexReady())throw new HttpError(409,'Connect Codex in the studio before resuming onboarding');
-  await start(id,dir,clip);
+  await start(id,dir,{approval:clip});
   return reply.code(202).send({id});
  });
 
