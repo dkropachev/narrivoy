@@ -159,11 +159,15 @@ func chromaCutout(data []byte) (image.Image, error) {
 	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
 		for x := bounds.Min.X; x < bounds.Max.X; x++ {
 			c := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
-			if c.A < 16 || (c.R > 130 && c.B > 130 && int(c.G)+65 < min(int(c.R), int(c.B))) {
+			if c.A < 16 {
 				clear++
 				continue
 			}
-			matte.SetAlpha(x, y, color.Alpha{A: 255})
+			if c.R > 130 && c.B > 130 && int(c.G)+65 < min(int(c.R), int(c.B)) {
+				matte.SetAlpha(x, y, color.Alpha{A: 255})
+				clear++
+				continue
+			}
 			out.SetNRGBA(x, y, c)
 			foreground = foreground.Union(image.Rect(x, y, x+1, y+1))
 		}
@@ -171,9 +175,10 @@ func chromaCutout(data []byte) (image.Image, error) {
 	if foreground.Empty() || clear < bounds.Dx()*bounds.Dy()/20 {
 		return nil, fmt.Errorf("sprite needs a visible subject surrounded by removable magenta or transparency")
 	}
-	// Remove spill only along the keyed silhouette. The same colors can
-	// legitimately occur inside the subject. Keep transparent clearance for
-	// interpolation at the edge of the cropped sprite.
+	// Antialiased source images can carry the key several pixels into the
+	// fur or ink. Scale the cleanup with source resolution and keep it near
+	// the magenta matte so interior colors and native alpha edges survive.
+	radius := max(1, min(4, min(bounds.Dx(), bounds.Dy())/256))
 	for y := foreground.Min.Y; y < foreground.Max.Y; y++ {
 		for x := foreground.Min.X; x < foreground.Max.X; x++ {
 			c := out.NRGBAAt(x, y)
@@ -182,9 +187,9 @@ func chromaCutout(data []byte) (image.Image, error) {
 				continue
 			}
 			touchesMatte := false
-			for dy := -1; dy <= 1 && !touchesMatte; dy++ {
-				for dx := -1; dx <= 1; dx++ {
-					if matte.AlphaAt(x+dx, y+dy).A == 0 {
+			for dy := -radius; dy <= radius && !touchesMatte; dy++ {
+				for dx := -radius; dx <= radius; dx++ {
+					if matte.AlphaAt(x+dx, y+dy).A != 0 {
 						touchesMatte = true
 						break
 					}

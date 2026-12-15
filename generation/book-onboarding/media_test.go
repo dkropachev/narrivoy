@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -57,6 +58,36 @@ func TestChromaCutoutKeepsMarginAndCleansOnlyEdgeSpill(t *testing.T) {
 	}
 	if pixel := cutout.At(6, 6).(color.NRGBA); pixel.R > pixel.G || pixel.B > pixel.G {
 		t.Fatalf("diagonal spill beside an interior hole was retained: %+v", pixel)
+	}
+}
+
+func TestChromaCutoutCleansWideFringeAndPreservesNativeAlpha(t *testing.T) {
+	bounds := image.Rect(0, 0, 1024, 1024)
+	subject := image.Rect(96, 96, 512, 512)
+	purple := color.NRGBA{R: 120, G: 60, B: 110, A: 255}
+	key := color.NRGBA{R: 255, B: 255, A: 255}
+	for _, background := range []color.NRGBA{key, {}} {
+		input := image.NewNRGBA(bounds)
+		draw.Draw(input, bounds, image.NewUniform(background), image.Point{}, draw.Src)
+		draw.Draw(input, subject, image.NewUniform(purple), image.Point{}, draw.Src)
+		var encoded bytes.Buffer
+		if err := png.Encode(&encoded, input); err != nil {
+			t.Fatal(err)
+		}
+		cutout, err := chromaCutout(encoded.Bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		fringe := cutout.At(subject.Min.X+3, 300).(color.NRGBA)
+		if background == key && (fringe.B > fringe.G || fringe.A == 0) {
+			t.Fatalf("wide keyed fringe remained: %+v", fringe)
+		}
+		if background != key && fringe != purple {
+			t.Fatalf("native alpha edge changed: %+v", fringe)
+		}
+		if pixel := cutout.At(subject.Min.X+4, 300); pixel != purple {
+			t.Fatalf("interior color changed: %v", pixel)
+		}
 	}
 }
 
