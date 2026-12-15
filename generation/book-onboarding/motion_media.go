@@ -183,7 +183,10 @@ func chromaCutout(data []byte) (image.Image, error) {
 		for x := foreground.Min.X; x < foreground.Max.X; x++ {
 			c := out.NRGBAAt(x, y)
 			spill := min(int(c.R), int(c.B)) - int(c.G)
-			if c.A == 0 || spill <= 8 {
+			// Magenta mixed into warm fur or ink can look salmon even
+			// when its blue channel is slightly below green.
+			warmFringe := int(c.R)-int(c.G) > 35 && int(c.B)+16 > int(c.G)
+			if c.A == 0 || (spill <= 8 && !warmFringe) {
 				continue
 			}
 			touchesMatte := false
@@ -198,9 +201,15 @@ func chromaCutout(data []byte) (image.Image, error) {
 			if !touchesMatte {
 				continue
 			}
-			c.R -= uint8(spill)
-			c.B -= uint8(spill)
-			c.A = uint8(int(c.A) * (255 - min(192, 2*spill)) / 255)
+			if spill > 8 {
+				c.R -= uint8(spill)
+				c.B -= uint8(spill)
+				c.A = uint8(int(c.A) * (255 - min(192, 2*spill)) / 255)
+			}
+			if warmFringe {
+				blueLimit := max(0, int(c.G)-min(36, (int(c.R)-int(c.G))/2))
+				c.B = uint8(min(int(c.B), blueLimit))
+			}
 			out.SetNRGBA(x, y, c)
 		}
 	}

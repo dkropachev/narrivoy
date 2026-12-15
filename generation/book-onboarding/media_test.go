@@ -65,11 +65,13 @@ func TestChromaCutoutCleansWideFringeAndPreservesNativeAlpha(t *testing.T) {
 	bounds := image.Rect(0, 0, 1024, 1024)
 	subject := image.Rect(96, 96, 512, 512)
 	purple := color.NRGBA{R: 120, G: 60, B: 110, A: 255}
+	salmon := color.NRGBA{R: 253, G: 165, B: 162, A: 255}
 	key := color.NRGBA{R: 255, B: 255, A: 255}
 	for _, background := range []color.NRGBA{key, {}} {
 		input := image.NewNRGBA(bounds)
 		draw.Draw(input, bounds, image.NewUniform(background), image.Point{}, draw.Src)
 		draw.Draw(input, subject, image.NewUniform(purple), image.Point{}, draw.Src)
+		input.SetNRGBA(subject.Min.X+3, 301, salmon)
 		var encoded bytes.Buffer
 		if err := png.Encode(&encoded, input); err != nil {
 			t.Fatal(err)
@@ -82,8 +84,12 @@ func TestChromaCutoutCleansWideFringeAndPreservesNativeAlpha(t *testing.T) {
 		if background == key && (fringe.B > fringe.G || fringe.A == 0) {
 			t.Fatalf("wide keyed fringe remained: %+v", fringe)
 		}
-		if background != key && fringe != purple {
-			t.Fatalf("native alpha edge changed: %+v", fringe)
+		warmEdge := cutout.At(subject.Min.X+3, 301).(color.NRGBA)
+		if background == key && (warmEdge.B >= salmon.B || warmEdge.A != salmon.A) {
+			t.Fatalf("blended key spill remained: %+v", warmEdge)
+		}
+		if background != key && (fringe != purple || warmEdge != salmon) {
+			t.Fatalf("native alpha edges changed: %+v, %+v", fringe, warmEdge)
 		}
 		if pixel := cutout.At(subject.Min.X+4, 300); pixel != purple {
 			t.Fatalf("interior color changed: %v", pixel)
