@@ -41,6 +41,7 @@ type stage struct {
 	RuleContext      *[]string         `json:"ruleContext,omitempty"`
 	Approval         *downloadApproval `json:"downloadApproval,omitempty"`
 	PendingDownloads []string          `json:"pendingSunoDownloadIds,omitempty"`
+	SunoReviewPolicy string            `json:"sunoReviewPolicy,omitempty"`
 	Error            string            `json:"error,omitempty"`
 	Updated          time.Time         `json:"updatedAt"`
 }
@@ -78,6 +79,7 @@ type stepResult[T any] struct {
 	RuleContext      *[]string
 	Approval         *downloadApproval
 	PendingDownloads []string
+	SunoReviewPolicy string
 }
 
 func fileHash(path string) (string, error) {
@@ -254,6 +256,7 @@ func checkpoint[T any](ctx context.Context, s *runState, name string, input any,
 	record := stage{Status: "running", InputHash: binding}
 	if old.InputHash == binding {
 		record.ProviderIDs, record.Approval, record.PendingDownloads = old.ProviderIDs, old.Approval, old.PendingDownloads
+		record.SunoReviewPolicy = old.SunoReviewPolicy
 	}
 	if err := s.update(name, record); err != nil {
 		return value, err
@@ -265,6 +268,7 @@ func checkpoint[T any](ctx context.Context, s *runState, name string, input any,
 		record.ProviderIDs = result.ProviderIDs
 	}
 	record.Approval, record.PendingDownloads = result.Approval, result.PendingDownloads
+	record.SunoReviewPolicy = result.SunoReviewPolicy
 	if err == nil {
 		for _, path := range result.Paths {
 			file, hashErr := s.artifact(path)
@@ -322,6 +326,17 @@ func running(dir string) (bool, error) {
 	return false, err
 }
 
+type commandError struct {
+	name string
+	exit *exec.ExitError
+}
+
+func (e *commandError) Error() string {
+	return fmt.Sprintf("%s: %s", e.name, strings.TrimSpace(string(e.exit.Stderr)))
+}
+
+func (e *commandError) Unwrap() error { return e.exit }
+
 func command(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM, Setpgid: true}
@@ -331,7 +346,7 @@ func command(ctx context.Context, name string, args ...string) ([]byte, error) {
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
-			return data, fmt.Errorf("%s: %s", name, strings.TrimSpace(string(exit.Stderr)))
+			return data, &commandError{name, exit}
 		}
 		return data, fmt.Errorf("%s: %w", name, err)
 	}

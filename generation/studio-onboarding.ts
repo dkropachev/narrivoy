@@ -14,6 +14,7 @@ import {readPackage,references,validateContents} from '../shared/package.js';
 import {bundleIndex,packageOnboarding,publicationInput,sectionIllustration} from './onboarding-package.js';
 import {registerPublication} from './catalog-preview.js';
 import {onboardingMilestones,runPhase} from './onboarding-progress.js';
+import {sunoReviewPolicy} from './suno-narration-review.js';
 import {availableReviewTakes,humanReviewMilestone,lockReview,registerOnboardingReview,reviewBundleBinding} from './onboarding-review.js';
 
 const exec=promisify(execFile);
@@ -28,8 +29,7 @@ const previewRemark=z.object({id:clipId,atMs:z.number().int().nonnegative(),note
 const previewRemarks=z.array(previewRemark.extend({passageId:z.string()}));
 const upload=z.object({
  bookId:slug,sourceLanguage:readerLanguage,
- narrations:z.array(z.object({language:readerLanguage,persona:slug,reference:z.string().regex(/^https:\/\/suno\.com\/song\/[a-f\d-]{36}$/i)
-  .refine(value=>clipId.safeParse(value.slice(-36)).success,'Enter an approved Suno song URL')})).min(1).max(12),
+ narrations:z.array(z.object({language:readerLanguage,persona:slug})).min(1).max(12),
  name:z.string().min(1).max(160).refine(name=>name===basename(name)&&!/[/\\\x00-\x1f\x7f]/.test(name),'Invalid manuscript filename'),
  manuscript:z.base64().max(Math.ceil(uploadLimit/3)*4),
 }).superRefine(({narrations,sourceLanguage},ctx)=>{
@@ -41,11 +41,44 @@ const upload=z.object({
  }
 });
 const recordedStage=z.object({status:z.string(),inputSha256:z.string().optional(),findings:z.array(z.string()).optional(),error:z.string().optional(),
- pendingSunoDownloadIds:z.array(clipId).optional(),providerIds:z.array(z.string()).optional(),
+ pendingSunoDownloadIds:z.array(clipId).optional(),providerIds:z.array(z.string()).optional(),sunoReviewPolicy:z.string().optional(),
  artifacts:z.array(artifact).optional(),output:artifact.optional(),
- downloadApproval:z.object({clipId,reason:z.string()}).optional()});
-const manifest=z.object({runId,bundleRevision:artifact.shape.sha256.optional(),sourceName:z.string(),config:z.object({bookId:slug,sourceLanguage:language,narrations:z.array(z.object({language,persona:slug})).optional()}),stages:z.record(z.string(),recordedStage)});
+ downloadApproval:z.object({clipId,reason:z.string()}).optional()}).transform(stage=>{
+ if(stage.sunoReviewPolicy!==sunoReviewPolicy){
+  if(stage.downloadApproval||stage.pendingSunoDownloadIds?.length){
+   stage.error='Resume onboarding to check Suno takes before approving downloads.';
+  }
+  delete stage.pendingSunoDownloadIds;
+  delete stage.downloadApproval;
+ }
+ return stage;
+});
+const manifest=z.object({runId,bundleRevision:artifact.shape.sha256.optional(),sourceName:z.string(),config:z.object({
+ bookId:slug,sourceLanguage:language,narrationProvider:z.string().optional(),
+ narrations:z.array(z.object({language,persona:slug,reference:z.string().optional()})).optional(),
+}),stages:z.record(z.string(),recordedStage)});
+
+function bundleReviewIssue({config,stages,bundleRevision}:z.infer<typeof manifest>){
+ if(stages.bundle?.sunoReviewPolicy===sunoReviewPolicy||!config.narrations?.length)return;
+ // Older Codex presets were saved without a provider name or reference.
+ if(config.narrationProvider==='codex'||(!config.narrationProvider&&
+  config.narrations.every(pair=>pair.persona==='codex-subscription'&&!pair.reference)))return;
+ return bundleRevision?'Start a new run to verify the Suno narration under the current listening checks.'
+  :'Resume onboarding to verify the Suno narration under the current listening checks.';
+}
+function studioStages(state:z.infer<typeof manifest>){
+ const bundle=state.stages.bundle;
+ const issue=bundle?.status==='complete'&&bundleReviewIssue(state);
+ return issue?{...state.stages,bundle:{...bundle,status:'blocked',error:issue}}:state.stages;
+}
+
 const animationRequest=z.object({base:artifact.shape.sha256,state:z.enum(['queued','failed','done']),editorial:artifact.shape.sha256.optional()});
+
+function queuedEditorialAnimation(state:z.infer<typeof manifest>,job:z.infer<typeof animationRequest>|undefined){
+ return job?.state==='queued'&&!!job.editorial&&job.base===state.stages.bundle?.output?.sha256&&
+  job.editorial===reviewBundleBinding(state.stages)&&!bundleReviewIssue(state);
+}
+
 const pictureAnimations=z.object({base:artifact.shape.sha256,pictures:z.record(z.string(),animationRequest.shape.state)});
 const animationPlan=z.object({sections:z.array(z.object({
  animation:z.array(z.object({illustrationId:slug.optional(),layers:z.array(z.unknown()).nullish(),still:z.boolean().optional()})).nullish(),
@@ -147,7 +180,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
 
  async function onboardingRunning(id:string,dir:string,state:z.infer<typeof manifest>) {
   const job=await animationJob(dir);
-  if(animationWorkers.has(id)||(job?.editorial&&job.state==='queued'&&job.base===state.stages.bundle?.output?.sha256))return false;
+  if(animationWorkers.has(id)||queuedEditorialAnimation(state,job))return false;
   return isRunning(id,dir);
  }
 
@@ -180,6 +213,8 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   if(state.stages.bundle?.status!=='complete'||(!(readVerifiedRevision&&state.bundleRevision)&&await onboardingRunning(id,dir,state))){
    throw new HttpError(409,'Wait for all stories to finish');
   }
+  const reviewIssue=bundleReviewIssue(state);
+  if(reviewIssue)throw new HttpError(409,reviewIssue);
   const file=await readFile(join(bundleRoot(dir,state),'index.json'));
   const indexHash=hash(file);
   if(state.stages.bundle.output?.sha256!==indexHash||(state.bundleRevision&&state.bundleRevision!==indexHash))throw new HttpError(409,'The bundle index changed. Resume onboarding to restore the verified files.');
@@ -279,8 +314,8 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
 
  async function milestones(dir:string,state:z.infer<typeof manifest>,running:boolean,index?:z.infer<typeof bundleIndex>){
   const revision=state.bundleRevision?{directory:bundleRoot(dir,state),artifacts:state.stages.bundle?.artifacts??[]}:undefined;
-  const checks=await onboardingMilestones(dir,state.config,state.stages,running,revision);
-  if(!index&&!running&&state.stages.bundle?.status==='complete'){
+  const checks=await onboardingMilestones(dir,state.config,studioStages(state),running,revision);
+  if(!index&&!running&&!bundleReviewIssue(state)&&state.stages.bundle?.status==='complete'){
    const parsed=bundleIndex.safeParse(await optionalJSON(join(bundleRoot(dir,state),'index.json')));
    if(parsed.success)index=parsed.data;
   }
@@ -361,6 +396,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
     if(!entry.isDirectory()||!runId.safeParse(entry.name).success||workers.has(entry.name)||animationStarts.has(entry.name))continue;
     try{
      const {dir,state}=await load(entry.name);
+     if(bundleReviewIssue(state))continue;
      const binding=reviewBundleBinding(state.stages);
      if(!binding)continue;
      if(await access(join(dir,`studio-editorial-${binding}.json`)).then(()=>true,()=>false)){
@@ -411,7 +447,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    const dir=join(runs,entry.name);
    const running=await onboardingRunning(entry.name,dir,state);
    options.push({id:entry.name,name:state.sourceName,bookId:state.config.bookId,
-    stage:runPhase(state.stages,running),milestones:await milestones(dir,state,running),
+    stage:runPhase(studioStages(state),running),milestones:await milestones(dir,state,running),
     modified:(await stat(file)).mtimeMs});
   }
   return {runs:options.sort((a,b)=>b.modified-a.modified).map(({id,name,bookId,stage,milestones})=>({id,name,bookId,stage,milestones}))};
@@ -433,7 +469,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    const cachedPython=join(project,'.runtime','asr','bin','python');
    const cachedModel=join(project,'.runtime','asr-model-medium');
    const exists=(file:string)=>access(file).then(()=>true,()=>false);
-   await writeFile(config,JSON.stringify({bookId:data.bookId,sourceLanguage:data.sourceLanguage,narrations:data.narrations,animatedScenes:true,
+   await writeFile(config,JSON.stringify({bookId:data.bookId,sourceLanguage:data.sourceLanguage,narrations:data.narrations,narrationProvider:'suno',animatedScenes:true,
     asrPython:process.env.BOOK_ONBOARD_ASR_PYTHON||(await exists(cachedPython)?cachedPython:'python3'),
     asrModel:process.env.BOOK_ONBOARD_ASR_MODEL||(await exists(cachedModel)?cachedModel:'medium'),
    }),{mode:0o600});
@@ -452,14 +488,16 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   const {id}=idParam.parse(req.params);
   const {dir,state}=await load(id);
   const running=await onboardingRunning(id,dir,state);
-  const index=bundleIndex.safeParse(await optionalJSON(join(bundleRoot(dir,state),'index.json')));
-  const stages=Object.entries(state.stages).map(([name,stage])=>({name,...stage,status:!running&&stage.status==='running'?'interrupted':stage.status}));
-  const complete=!running&&state.stages.bundle?.status==='complete'&&index.success&&index.data.incompleteStories.length===0;
+  const parsed=bundleIndex.safeParse(await optionalJSON(join(bundleRoot(dir,state),'index.json')));
+  const reviewIssue=parsed.success?bundleReviewIssue(state):undefined;
+  const index=parsed.success&&!reviewIssue?parsed.data:undefined;
+  const stages=Object.entries(studioStages(state)).map(([name,stage])=>({name,...stage,status:!running&&stage.status==='running'?'interrupted':stage.status}));
+  const complete=!running&&state.stages.bundle?.status==='complete'&&!!index&&index.incompleteStories.length===0;
   const publication=await optionalJSON(join(dir,'studio-publication.json'));
   return {id,sourceName:state.sourceName,bookId:state.config.bookId,sourceLanguage:state.config.sourceLanguage,running,complete,stages,
    revised:!!state.bundleRevision,
-   stage:runPhase(state.stages,running),milestones:await milestones(dir,state,running,index.success?index.data:undefined),
-   reviewBinding:complete?reviewBundleBinding(state.stages):undefined,bundle:index.success?index.data:null,
+   stage:runPhase(studioStages(state),running),milestones:await milestones(dir,state,running,index),
+   reviewBinding:complete?reviewBundleBinding(state.stages):undefined,bundle:index??null,bundleReviewIssue:reviewIssue,
    publication,log:running?'':await logTail(dir)};
  });
 
@@ -487,7 +525,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   const {clip}=z.object({clip:clipId.optional()}).parse(req.body??{});
   const {dir,state}=await load(id);
   const job=await animationJob(dir);
-  if(job?.editorial&&job.state==='queued')throw new HttpError(409,'Animation is already queued for this run');
+  if(queuedEditorialAnimation(state,job))throw new HttpError(409,'Animation is already queued for this run');
   if(state.bundleRevision)throw new HttpError(409,'This run uses a verified bundle revision. Open Review Studio to review it.');
   if(clip&&!Object.values(state.stages).some(stage=>stage.pendingSunoDownloadIds?.includes(clip)||stage.downloadApproval?.clipId===clip)) {
    throw new HttpError(409,'This Suno clip is not waiting for approval');
@@ -522,6 +560,8 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   }
   const index=bundleIndex.safeParse(await optionalJSON(join(root,'index.json')));
   if(!index.success||!bundleFiles(index.data).has(path))throw new HttpError(404,'This file is unavailable in the onboarding bundle');
+  const reviewIssue=bundleReviewIssue(state);
+  if(reviewIssue)throw new HttpError(409,reviewIssue);
   return reply.type(contentTypes[extname(path)]??'application/octet-stream').send(createReadStream(await bundleFile(dir,root,path)));
  });
 

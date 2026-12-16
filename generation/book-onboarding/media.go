@@ -12,6 +12,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -32,16 +33,38 @@ type renderCue struct {
 	SpeechRelative bool    `json:"speechRelative,omitempty"`
 }
 
+var errSunoListeningQuota = errors.New("Suno listening quota exhausted")
+
 type bridge struct {
-	project string
+	project        string
+	sunoSlot       chan struct{}
+	listeningQuota bool
 }
 
-func (b bridge) call(ctx context.Context, action, request string) error {
+func (b *bridge) call(ctx context.Context, action, request string) error {
+	sunoNarration := action == "narrate" && b.sunoSlot != nil
+	if sunoNarration {
+		// A later Suno passage must observe quota failure before it can submit a take.
+		select {
+		case b.sunoSlot <- struct{}{}:
+			defer func() { <-b.sunoSlot }()
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		if b.listeningQuota {
+			return errSunoListeningQuota
+		}
+	}
 	_, err := command(ctx, "node", "--import", "tsx", filepath.Join(b.project, "generation", "book-onboarding-bridge.ts"), action, request)
+	var exit *exec.ExitError
+	if sunoNarration && errors.As(err, &exit) && exit.ExitCode() == 75 {
+		b.listeningQuota = true
+		return fmt.Errorf("%w: %v", errSunoListeningQuota, err)
+	}
 	return err
 }
 
-func (b bridge) mix(ctx context.Context, request, output string, duration int, cues []renderCue, narration string) error {
+func (b *bridge) mix(ctx context.Context, request, output string, duration int, cues []renderCue, narration string) error {
 	if cues == nil {
 		cues = []renderCue{}
 	}
@@ -541,16 +564,22 @@ func createNarration(ctx context.Context, s *runState, e engine, p providers, so
 			path := key + "/" + id
 			notes := passageDirection(section, pair, i+1)
 			input := map[string]any{"title": fmt.Sprintf("%s · %s · %s · %s", story.Title, pair.Language, pair.Persona, id),
-				"language": pair.Language, "persona": pair.Persona, "reference": pair.Reference, "passage": id, "script": script,
+				"language": pair.Language, "persona": pair.Persona, "passage": id, "script": script,
 				"submissionScope": s.data.RunID + "/" + story.ID,
 				"deliveryNotes":   notes, "asrPython": s.data.Config.ASRPython, "asrModel": s.data.Config.ASRModel}
+			checkpointInput := input
 			if s.data.Config.NarrationProvider == "codex" {
 				input["narrationProvider"] = "codex"
+				input["reference"] = pair.Reference
+			} else {
+				// Reverify Suno narration when the listening policy changes.
+				checkpointInput = maps.Clone(input)
+				checkpointInput["sunoReviewPolicy"] = sunoReviewPolicy
 			}
 			var value take
 			err := e.worker(ctx, func() error {
 				var err error
-				value, err = checkpoint(ctx, s, path, input, func() (stepResult[take], error) {
+				value, err = checkpoint(ctx, s, path, checkpointInput, func() (stepResult[take], error) {
 					var out stepResult[take]
 					encoded, _ := json.Marshal(input)
 					directory := filepath.Join(s.root, "provider", filepath.FromSlash(path), digest(encoded))
@@ -572,10 +601,12 @@ func createNarration(ctx context.Context, s *runState, e engine, p providers, so
 						IDs      []string `json:"providerIds"`
 						Findings []string `json:"findings"`
 						Pending  []string `json:"pending"`
+						Policy   string   `json:"sunoReviewPolicy"`
 					}
 					if readErr := readJSON(filepath.Join(directory, "journal.json"), &journal); readErr == nil {
 						out.ProviderIDs, out.Findings = journal.IDs, journal.Findings
-						if len(journal.Pending) > 0 {
+						if journal.Policy == sunoReviewPolicy && len(journal.Pending) > 0 {
+							out.SunoReviewPolicy = journal.Policy
 							out.PendingDownloads = journal.Pending
 							out.Approval = &downloadApproval{journal.Pending[0], "Suno requires a download credit for this take"}
 						}
@@ -604,6 +635,9 @@ func createNarration(ctx context.Context, s *runState, e engine, p providers, so
 					return narrationResult{}, ctx.Err()
 				}
 				passageErrors = append(passageErrors, fmt.Errorf("%s: %w", id, err))
+				if errors.Is(err, errSunoListeningQuota) {
+					return narrationResult{}, errors.Join(passageErrors...)
+				}
 				previousScript = ""
 				continue
 			}

@@ -44,6 +44,12 @@ func animateBundle(ctx context.Context, project string, original *runState, base
 	if !revisionHash.MatchString(base) || record.Status != "complete" || record.Output == nil || record.Output.SHA256 != base {
 		return fmt.Errorf("animation needs the current verified bundle")
 	}
+	if cfg := original.data.Config; len(cfg.Narrations) > 0 && cfg.NarrationProvider != "codex" && record.SunoReviewPolicy != sunoReviewPolicy {
+		if original.data.BundleRevision != "" {
+			return fmt.Errorf("start a new run to verify the Suno narration under the current listening checks before generating animation")
+		}
+		return fmt.Errorf("resume onboarding to verify the Suno narration under the current listening checks before generating animation")
+	}
 	if picture == "" {
 		var approval struct{ Base, State, Editorial string }
 		if err := readJSON(filepath.Join(original.root, "studio-animation.json"), &approval); err != nil ||

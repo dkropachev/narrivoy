@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -30,6 +31,11 @@ const usage = `Usage:
 
 const runtimeDirectory = ".runtime/book-onboarding"
 
+//go:embed suno-review-policy.txt
+var sunoReviewPolicySource string
+
+var sunoReviewPolicy = strings.TrimSpace(sunoReviewPolicySource)
+
 var (
 	slug     = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	language = regexp.MustCompile(`^[a-z]{2,3}(-[a-z0-9]{2,8})*$`)
@@ -39,7 +45,7 @@ var (
 type narrationPair struct {
 	Language  string `json:"language"`
 	Persona   string `json:"persona"`
-	Reference string `json:"reference"`
+	Reference string `json:"reference"` // Retain the prior manifest and checkpoint format.
 }
 
 func (p narrationPair) key() string { return p.Language + "/" + p.Persona }
@@ -81,17 +87,16 @@ func readConfig(path string) (configuration, error) {
 	if len(config.Narrations) == 0 || config.MaxConcurrentAgents <= 0 {
 		return config, fmt.Errorf("config requires narration pairs and a positive maxConcurrentAgents")
 	}
-	if config.NarrationProvider != "" && config.NarrationProvider != "suno" && config.NarrationProvider != "codex" {
+	if config.NarrationProvider == "" {
+		config.NarrationProvider = "suno"
+	}
+	if config.NarrationProvider != "suno" && config.NarrationProvider != "codex" {
 		return config, fmt.Errorf("narrationProvider must be codex or suno")
 	}
 	seen := map[string]bool{}
 	for _, pair := range config.Narrations {
-		id, hasPrefix := strings.CutPrefix(pair.Reference, "https://suno.com/song/")
 		if !language.MatchString(pair.Language) || !slug.MatchString(pair.Persona) || seen[pair.key()] {
 			return config, fmt.Errorf("invalid or duplicate narration pair %s", pair.key())
-		}
-		if config.NarrationProvider != "codex" && (!hasPrefix || !clipID.MatchString(id)) {
-			return config, fmt.Errorf("narration pair %s requires an approved Suno song URL", pair.key())
 		}
 		seen[pair.key()] = true
 	}
@@ -214,6 +219,12 @@ func loadRun(root string) (*runState, error) {
 	}) {
 		config.NarrationProvider = "codex"
 		config.AnimatedScenes = true
+	}
+	for name, item := range state.data.Stages {
+		if item.SunoReviewPolicy != sunoReviewPolicy && (item.Approval != nil || len(item.PendingDownloads) > 0) {
+			item.Approval, item.PendingDownloads = nil, nil
+			state.data.Stages[name] = item
+		}
 	}
 	return state, nil
 }
@@ -371,7 +382,10 @@ func cli(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, team.Close()) }()
-	b := bridge{project}
+	b := &bridge{project: project}
+	if state.data.Config.NarrationProvider != "codex" {
+		b.sunoSlot = make(chan struct{}, 1)
+	}
 	p := providers{media: media, mix: b.mix, narrate: func(ctx context.Context, request, _ string) error {
 		return b.call(ctx, "narrate", request)
 	}}

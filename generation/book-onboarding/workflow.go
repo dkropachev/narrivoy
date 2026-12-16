@@ -518,7 +518,11 @@ func workflow(ctx context.Context, s *runState, e engine, p providers, approvals
 			state = "interrupted"
 		}
 	}
-	return errors.Join(err, s.update("bundle", stage{Status: state, InputHash: s.data.Source.SHA256, Output: &artifact}))
+	record := stage{Status: state, InputHash: s.data.Source.SHA256, Output: &artifact}
+	if s.data.Config.NarrationProvider != "codex" {
+		record.SunoReviewPolicy = sunoReviewPolicy
+	}
+	return errors.Join(err, s.update("bundle", record))
 }
 
 func copyInput(from, to string) error {

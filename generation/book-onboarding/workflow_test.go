@@ -324,6 +324,7 @@ func (f *fixture) narrate(ctx context.Context, file, dir string) error {
 		}
 		if len(input.Approvals) == 0 {
 			journal["pending"] = []string{sampleClip}
+			journal["sunoReviewPolicy"] = sunoReviewPolicy
 			if err := writeJSON(filepath.Join(dir, "journal.json"), journal); err != nil {
 				return err
 			}
@@ -385,7 +386,7 @@ func setupFixture(t *testing.T, text string) (*fixture, *sdk.Orchestrator, engin
 			t.Error(err)
 		}
 	})
-	return f, team, e, providers{f, bridge{project}.mix, f.narrate}
+	return f, team, e, providers{f, (&bridge{project: project}).mix, f.narrate}
 }
 
 func TestSpanningNovelAndAnthology(t *testing.T) {
@@ -476,6 +477,9 @@ func TestOfflineBundleInterruptedResume(t *testing.T) {
 	}
 	if f.narratorCalls != afterFirst+2 {
 		t.Fatal("completed narration recontacted the provider")
+	}
+	if saved.data.Stages["bundle"].SunoReviewPolicy != sunoReviewPolicy {
+		t.Fatal("completed Suno bundle did not retain its listening policy")
 	}
 	var index struct {
 		Stories []storyBundle `json:"stories"`

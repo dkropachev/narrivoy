@@ -11,6 +11,7 @@ import {join} from 'node:path';
 import {promisify} from 'node:util';
 import {Client} from 'pg';
 import {wav} from '../generation/narration.js';
+import {sunoReviewPolicy} from '../generation/suno-narration-review.js';
 import {readPackage,validateContents} from '../shared/package.js';
 import {hash} from '../shared/io.js';
 
@@ -30,6 +31,7 @@ test('studio sends a manuscript to the local workflow and publishes a package th
  url.searchParams.set('options',`-c search_path=${schema}`);
  process.env.DATABASE_URL=url.href;
  const {pool}=await import('../generation/db.js');
+ const {reviewBundleBinding}=await import('../generation/onboarding-review.js');
  t.after(()=>pool.end());
  for(const file of ['../server/schema.sql','../generation/schema.sql'])await pool.query(await readFile(new URL(file,import.meta.url),'utf8'));
  const dir=await mkdtemp(join(tmpdir(),'narrivoy-onboarding-'));
@@ -68,7 +70,7 @@ test('studio sends a manuscript to the local workflow and publishes a package th
   const clip='11111111-2222-4333-8444-555555555555';
   const manuscript='Campana\n\nSonó la campana.';
   const onboarding={bookId,sourceLanguage:'es',name:'campana.txt',manuscript:Buffer.from(manuscript).toString('base64')};
-  const take={language:'es',persona:'fixture-voice',reference:`https://suno.com/song/${clip}`};
+  const take={language:'es',persona:'codex-subscription'};
   assert.equal((await request('POST','',{...onboarding,narrations:[{...take,language:'ru'}]})).statusCode,400);
   const launched=await request('POST','',{...onboarding,narrations:[take]});
   assert.equal(launched.statusCode,202,launched.body);
@@ -84,6 +86,24 @@ test('studio sends a manuscript to the local workflow and publishes a package th
   assert.equal(live?.running,false);
   assert.equal(live?.stages.find((stage:{name:string})=>stage.name==='extract')?.status,'complete');
   assert.equal(await readFile(join(dir,'runs',launchedId,'input','manuscript.txt'),'utf8'),manuscript);
+  const manifestPath=join(dir,'runs',launchedId,'manifest.json');
+  const recorded=JSON.parse(await readFile(manifestPath,'utf8'));
+  assert.equal(recorded.config.narrationProvider,'suno');
+  const pendingPassage='story-001/narration/es/codex-subscription/section-0001-passage-001';
+  const pending={status:'blocked',error:'Suno requires explicit approval',pendingSunoDownloadIds:[clip],downloadApproval:{clipId:clip,reason:'Suno requires a download credit for this take'}};
+  recorded.stages[pendingPassage]=pending;
+  await writeFile(manifestPath,JSON.stringify(recorded));
+  const staleStatus=await request('GET',`/${launchedId}`);
+  assert.equal(staleStatus.statusCode,200,staleStatus.body);
+  const stalePassage=staleStatus.json().stages.find((stage:{name:string})=>stage.name===pendingPassage);
+  assert.equal(stalePassage.pendingSunoDownloadIds,undefined);
+  assert.match(stalePassage.error,/Resume onboarding/);
+  assert.equal((await request('POST',`/${launchedId}/resume`,{clip})).statusCode,409);
+  recorded.stages[pendingPassage]={...pending,sunoReviewPolicy};
+  await writeFile(manifestPath,JSON.stringify(recorded));
+  const freshStatus=await request('GET',`/${launchedId}`);
+  assert.equal(freshStatus.statusCode,200,freshStatus.body);
+  assert.deepEqual(freshStatus.json().stages.find((stage:{name:string})=>stage.name===pendingPassage).pendingSunoDownloadIds,[clip]);
   const wrongClip='99999999-2222-4333-8444-555555555555';
   assert.equal((await request('POST',`/${launchedId}/resume`,{clip:wrongClip})).statusCode,409);
 
@@ -113,13 +133,52 @@ test('studio sends a manuscript to the local workflow and publishes a package th
     narrations:[{language:'es',persona:'fixture-voice',narration:'narration.wav',sound:'sound.wav',music:'music.wav',timeline:'timeline.json'}],
    }],
   });
-  await writeFile(join(folder,'manifest.json'),JSON.stringify({runId:id,sourceName:'campana.txt',config:{bookId,sourceLanguage:'es'},stages:{
+  const completedManifest={runId:id,sourceName:'campana.txt',config:{bookId,sourceLanguage:'es',
+   narrations:[{language:'es',persona:'fixture-voice'}]},stages:{
    bundle:{status:'complete',output:{path:'bundle/index.json',sha256:hash(bundleIndex)},
     artifacts:Object.entries(previewFiles).map(([path,body])=>({path:`bundle/${path}`,sha256:hash(body)})),
    },
-  }}));
+  }};
+  const completedPath=join(folder,'manifest.json');
+  await writeFile(completedPath,JSON.stringify(completedManifest));
   await writeFile(join(bundle,'index.json'),bundleIndex);
   await Promise.all(Object.entries(previewFiles).map(([path,body])=>writeFile(join(bundle,path),body)));
+  await writeFile(completedPath,JSON.stringify({...completedManifest,stages:{}}));
+  const interruptedBundle=(await request('GET',`/${id}`)).json();
+  assert.equal(interruptedBundle.bundle,null);
+  assert.equal((await request('GET',`/${id}/asset?path=narration.wav`)).statusCode,409);
+  await writeFile(completedPath,JSON.stringify(completedManifest));
+  const staleBundle=(await request('GET',`/${id}`)).json();
+  assert.equal(staleBundle.complete,false);
+  assert.equal(staleBundle.stage,'blocked');
+  assert.equal(staleBundle.milestones.bundle.state,'blocked');
+  assert.equal(staleBundle.bundle,null);
+  assert.match(staleBundle.bundleReviewIssue,/Resume onboarding/);
+  assert.equal((await request('GET',`/${id}/asset?path=narration.wav`)).statusCode,409);
+  assert.equal((await request('GET',`/${id}/bundle`)).statusCode,409);
+  assert.equal((await request('POST',`/${id}/reader-preview`,{})).statusCode,409);
+  const animationPath=join(folder,'studio-animation.json');
+  await writeFile(animationPath,JSON.stringify({state:'queued',base:hash(bundleIndex),
+   editorial:reviewBundleBinding(completedManifest.stages),
+  }));
+  const resumed=await request('POST',`/${id}/resume`,{});
+  assert.equal(resumed.statusCode,202,resumed.body);
+  let resumedStatus;
+  for(let attempt=0;attempt<100;attempt++){
+   const response=await request('GET',`/${id}`);
+   assert.equal(response.statusCode,200,response.body);
+   resumedStatus=response.json();
+   if(!resumedStatus.running)break;
+   await delay(100);
+  }
+  assert.equal(resumedStatus?.running,false);
+  await writeFile(completedPath,JSON.stringify({...completedManifest,stages:{
+   bundle:{...completedManifest.stages.bundle,sunoReviewPolicy},
+  }}));
+  const queued=(await request('POST',`/${id}/resume`,{}));
+  assert.equal(queued.statusCode,409,queued.body);
+  assert.match(queued.json().error,/Animation is already queued/);
+  await rm(animationPath);
   assert.equal((await request('GET',`/${id}/asset?path=source.txt`)).body,manuscript);
   assert.equal((await request('GET',`/${id}/asset?path=..%2Fmanifest.json`)).statusCode,404);
   const archive=await request('GET',`/${id}/bundle`);

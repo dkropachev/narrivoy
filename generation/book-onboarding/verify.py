@@ -143,6 +143,40 @@ def decode_pcm(source, channels, start_ms=0):
     return np.frombuffer(pcm, dtype="<f4")
 
 
+def repeated_echo_delay(samples):
+    """Find a coherent delayed copy across separate stretches of speech."""
+    audio = np.diff(samples.astype(np.float64, copy=False))
+    minimum = int(ASR_RATE * 0.035)
+    maximum = int(ASR_RATE * 0.75)
+    window = min(2 * ASR_RATE, len(audio) // 2)
+    minimum_overlap = ASR_RATE // 4
+    if window < minimum + minimum_overlap:
+        return None
+    tolerance = int(ASR_RATE * 0.001)
+    votes = []
+    for offset in range(0, len(audio), window):
+        frame = audio[offset:offset + window]
+        if len(frame) < min(window, ASR_RATE):
+            break
+        last_lag = min(maximum, len(frame) - minimum_overlap)
+        squares = np.concatenate(([0.0], np.cumsum(frame ** 2)))
+        if squares[-1] < len(frame) * 1e-8:
+            continue
+        size = 1 << (2 * len(frame) - 1).bit_length()
+        spectrum = np.fft.rfft(frame, size)
+        correlation = np.fft.irfft(np.abs(spectrum) ** 2, size)[:last_lag + 1]
+        lags = np.arange(len(correlation))
+        energy = np.sqrt((squares[len(frame) - lags]) * (squares[-1] - squares[lags]))
+        correlation = np.divide(correlation, energy, out=np.zeros_like(correlation), where=energy > 1e-10)
+        peak = minimum + int(np.argmax(correlation[minimum:]))
+        if correlation[peak] >= 0.18:
+            votes.append(peak)
+    for lag in votes:
+        if sum(abs(lag - other) <= tolerance for other in votes) >= 2:
+            return round(lag * 1000 / ASR_RATE)
+    return None
+
+
 def verify(request, source, audio, context=None):
     language = request["language"].split("-")[0]
     model = WhisperModel(request["asrModel"], device="cpu", compute_type="int8")
@@ -231,7 +265,13 @@ def verify(request, source, audio, context=None):
     return {**answer, "accepted": True, "durationMs": duration_ms, "timings": timings}
 
 
-def verify_with_fallback(request, source, audio):
+def verify_with_fallback(request, source, audio, reject_echo=False):
+    if reject_echo:
+        delay = repeated_echo_delay(decode_pcm(source, 1))
+        if delay is not None:
+            return {"accepted": False, "findings": [
+                f"Repeated waveform consistent with an echo at about {delay} ms."
+            ], "echoDelayMs": delay}
     primary_model = request["asrModel"]
     primary = {**verify(request, source, audio), "recognizer": primary_model}
     fallback_model = os.environ.get("BOOK_ONBOARD_ASR_FALLBACK_MODEL")
@@ -261,8 +301,12 @@ def verify_with_fallback(request, source, audio):
 
 
 def main():
-    request, source, audio, output = map(Path, sys.argv[1:])
-    answer = verify_with_fallback(json.loads(request.read_text(encoding="utf-8")), source, audio)
+    request, source, audio, output = map(Path, sys.argv[1:5])
+    options = sys.argv[5:]
+    if options not in ([], ["--reject-echo"]):
+        raise SystemExit("Expected only the optional --reject-echo flag")
+    reject_echo = bool(options)
+    answer = verify_with_fallback(json.loads(request.read_text(encoding="utf-8")), source, audio, reject_echo)
     fd, staged = tempfile.mkstemp(dir=output.parent, suffix=".json")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:

@@ -134,8 +134,8 @@ The stages are retained from the last successful run refresh.
 
 For manuscript processing, keep the studio worker running and connect Codex if
 prompted. Upload the
-manuscript, select the source language, and enter the target languages,
-personas, and approved Suno references. The run starts on the studio machine.
+manuscript, select the source language, and enter the target languages and
+persona IDs. The run starts on the studio machine.
 You can return to it from **Onboarding runs** to check progress, stop or resume
 it, and approve a specific Suno download after listening to the take.
 
@@ -171,9 +171,9 @@ metadata defines scene ranges, performance directions, selected score briefs,
 deliberate silence and visual continuity. Exact phrase anchors in each approved
 translation drive cues inside scenes without changing recording passages.
 Metadata also guides illustration layers, synthesized sound effects,
-instrumental scores, and Suno v6 Cover narration. Faster Whisper verifies every downloaded passage
-against its approved script before the command assembles the complete narration
-and times the separate sound and music tracks.
+instrumental scores, and text-only Suno v6 narration. Both listening checks
+must clear a take before Faster Whisper verifies it against the approved script.
+The command assembles the narration and times the separate sound and music tracks.
 
 Run from the repository root on Linux with Go 1.23 or newer, Node.js, Python
 3.10 or newer, Poppler (`pdftotext` and `pdfimages`), and FFmpeg. Set up the
@@ -190,7 +190,7 @@ python3 -m venv .runtime/book-onboarding/asr
 
 Add `-headless` to SDK setup for native device sign-in. Set
 `BOOK_ONBOARD_SDK_DIR` if using an already prepared SDK directory. An example
-`config.json` at the repository root is shown below. Replace both sample Suno URLs with approved voice references.
+`config.json` at the repository root is shown below.
 
 ```json
 {
@@ -199,13 +199,11 @@ Add `-headless` to SDK setup for native device sign-in. Set
   "narrations": [
     {
       "language": "es",
-      "persona": "darya",
-      "reference": "https://suno.com/song/00000000-0000-4000-8000-000000000001"
+      "persona": "darya"
     },
     {
       "language": "ru",
-      "persona": "anton",
-      "reference": "https://suno.com/song/00000000-0000-4000-8000-000000000002"
+      "persona": "anton"
     }
   ],
   "asrPython": ".runtime/book-onboarding/asr/bin/python",
@@ -224,8 +222,7 @@ the same full-script and timing checks. `codexModel`, `imageModel`, and
 `audioReviewModel` are optional model overrides.
 
 Set `narrationProvider` to `codex` to use the workstation's signed-in Codex
-voice through Google Chrome. Omit the Suno references for those narration
-pairs. Each take is independently transcribed and timed against the whole
+voice through Google Chrome. Each take is independently transcribed and timed against the whole
 approved passage. After repeated rejection of a long passage, a later attempt
 can record its phrases separately and verify the assembled narration against
 the same approved passage. Set `animatedScenes` to `true` to include reviewed motion
@@ -327,18 +324,20 @@ The bundle identifies the audio review as waveform, spectrogram, and peak-level
 inspection. Listen to the stems to judge audible seams and musical fit.
 Faster Whisper still checks every Suno passage against the full approved script.
 
-## Generate narration from an approved recording locally
+## Generate Suno narration from text locally
 
-Run `book:narration` after the book's edition text is ready in `reader-draft.json` or `book.json`. It reads each book’s persona catalog from `audio/samples/personas.json` (override with `--catalog`) and uses your signed-in local [Suno MCP connection](https://help.suno.com/en/articles/14551361) to send the approved audio reference and exact passage text to Suno v6 Cover. The style is `Spoken-word narration`. The reference supplies the delivery, and the script supplies the words.
+Suno narration uses the exact script and written delivery directions only. Never use an audio reference, saved voice, or Cover for narration. The prompt asks for native pronunciation, connected phrasing with brief breaths, and a silent background throughout. Onboarding applies the same rule to resumed work and generates fresh takes when an older checkpoint used a reference.
+
+Run `book:narration` once the edition is ready in `reader-draft.json` or `book.json`. It uses the signed-in local Suno MCP connection. The command optionally reads persona names and written `deliveryNotes` from `audio/samples/personas.json`. Use `--catalog` for a different catalog or `--delivery` to supply written directions directly.
 
 ```sh
-# Preview one English passage using an approved Russian recording.
-npm run book:narration -- books/example-book --language en --reference-language ru --persona darya --passage s1
+# Preview the request for one Russian passage.
+npm run book:narration -- books/example-book --language ru --persona darya --passage s1
 # Submit that passage to Suno.
-npm run book:narration -- books/example-book --language en --reference-language ru --persona darya --passage s1 --generate
+npm run book:narration -- books/example-book --language ru --persona darya --passage s1 --generate
 ```
 
-Omit `--passage` to process every passage in the selected edition. The default is the persona's preferred recording. Use `--reference quiet-backing` to select a saved reference with music. Each remote submission and take list is recorded under the book's ignored `work/suno-reference/` directory. Rerunning the same command resumes the saved submission. Use `--attempt NAME` for a fresh batch, `--target-seconds N` to give a clipped passage more room, or `--audio-influence N` to adjust the strength of the reference on a scale from 0 to 1. Review the words, ending, and delivery before downloading and aligning a take for the book. This command stages candidates only. Suno hosts the audio, while the command runs locally and writes candidates outside the book package.
+Omit `--passage` to process every passage in the selected edition. The default model is `v6`. Use `--model v6.1` for an audition on that model, `--attempt NAME` for a fresh batch, or `--target-seconds N` to give a clipped passage more room. The command records submissions under the book's ignored `work/suno-narration/` directory and resumes the same submission when rerun. Both listening checks must clear the pacing, sound effects and ambience, music, echo, reverb, and doubled vocals before the CLI offers a take for playback. Onboarding also verifies the downloaded waveform and full script.
 
 ## Generate book ambience locally
 

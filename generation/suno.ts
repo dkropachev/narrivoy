@@ -2,13 +2,14 @@ import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {z} from 'zod';
 
-export type SunoCall = (tool: 'account-usage' | 'audio-covers-create' | 'audio-wait' | 'audio-download', args: object) => Promise<unknown>;
+export type SunoCall = (tool: 'account-usage' | 'audio-create' | 'audio-wait' | 'audio-download' |
+ 'audio-listen' | 'audio-listen-wait', args: object) => Promise<unknown>;
 
 export class SunoToolError extends Error {
  readonly reason?: string;
  readonly retryAfterSeconds?: number;
 
- constructor(tool: string, message?: string) {
+ constructor(readonly tool: string, message?: string) {
   super(`Suno ${tool}: ${message?.slice(0, 500) || 'request failed'}`);
   if (!message) return;
   let detail: unknown;
@@ -20,6 +21,8 @@ export class SunoToolError extends Error {
   }
  }
 }
+
+export class SunoToolResponseError extends Error {}
 
 const response = z.object({
  id: z.number(),
@@ -95,7 +98,7 @@ export async function withSuno<T>(cwd: string, signal: AbortSignal, work: (call:
    const message = result.content?.find(item => item.type === 'text')?.text;
    if (result.isError) throw new SunoToolError(tool, message);
    if (result.structuredContent != null) return result.structuredContent;
-   if (!message) throw new Error(`Suno ${tool} returned no result.`);
+   if (!message) throw new SunoToolResponseError(`Suno ${tool} returned no result.`);
    return JSON.parse(message);
   });
  } finally {
