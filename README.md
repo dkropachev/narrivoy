@@ -337,7 +337,7 @@ npm run book:narration -- books/example-book --language ru --persona darya --pas
 npm run book:narration -- books/example-book --language ru --persona darya --passage s1 --generate
 ```
 
-Omit `--passage` to process every passage in the selected edition. The default model is `v6`. Use `--model v6.1` for an audition on that model, `--attempt NAME` for a fresh batch, or `--target-seconds N` to give a clipped passage more room. The command records submissions under the book's ignored `work/suno-narration/` directory and resumes the same submission when rerun. Playback candidates must clear both listening checks. Onboarding also verifies the downloaded waveform and full script.
+Omit `--passage` to process every passage in the selected edition. The default model is `v6`. Use `--model v6.1` for an audition on that model, `--attempt NAME` for a fresh batch, or `--target-seconds N` to give a clipped passage more room. The command records submissions under the book's ignored `work/suno-narration/` directory and resumes the same submission when rerun. Both listening checks must clear the pacing, sound effects and ambience, music, echo, reverb, and doubled vocals before the CLI offers a take for playback. Onboarding also verifies the downloaded waveform and full script.
 
 ## Generate book ambience locally
 

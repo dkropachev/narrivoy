@@ -552,7 +552,7 @@ func createNarration(ctx context.Context, s *runState, e engine, p providers, so
 			if s.data.Config.NarrationProvider != "codex" {
 				// Recreate narration checkpoints made before prompt-only generation.
 				checkpointInput = maps.Clone(input)
-				checkpointInput["sunoReviewPolicy"] = "prompt-only-two-listening-passes-v1"
+				checkpointInput["sunoReviewPolicy"] = "prompt-only-pacing-and-background-v4"
 			}
 			var value take
 			err := e.worker(ctx, func() error {

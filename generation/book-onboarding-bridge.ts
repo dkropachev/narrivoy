@@ -370,7 +370,7 @@ async function narrate(file: string) {
     }
     if (pending.size) throw Error(pendingMessage);
    }
-   throw Error('No Suno take passed both the voice-effects and full-script checks in two batches.');
+   throw Error('No Suno take passed the listening and full-script checks in two batches.');
   });
  } finally {
   await save();

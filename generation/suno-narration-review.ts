@@ -2,27 +2,36 @@ import {z} from 'zod';
 import {atomicJson, readJson} from '../shared/io.js';
 import type {SunoCall} from './suno.js';
 
-const detectionInstructions = 'For each effect use "none" only when absent, "audible" when present, or "uncertain" when you cannot tell.';
+const detectionInstructions = 'Use "none" only when the issue is absent, "audible" when present, or "uncertain" when you cannot tell.';
+const backgroundCheck = 'Listen under the voice and between phrases. Check for music and tonal beds separately from other background sound or sound effects, including chimes, clicks, footsteps, or room ambience. Natural breaths are fine.';
+const pauseCheck = 'Assess the flow across the entire take. Flag drawn-out gaps that split a phrase, repeated long breaks at sentence boundaries, or leading or trailing silence that interrupts the reading. Brief breaths and natural sentence breaks are fine.';
+const verdictKeys = 'echo, reverb, doubledVoice, backgroundMusic, soundEffects, distractingPauses';
 
 const screeningQuestion = [
  'Listen to the entire audiobook recording, especially the pauses and the end.',
  'Check for audible delayed repeats of the narrator (echo), room or effect tails on their words (reverb), and a second layered copy of the voice (doubling or chorus).',
- 'Check separately for any music or tonal sound underneath the voice, including faint instrumental beds, musical pads, drones, and chimes. Count tonal sound effects as backgroundMusic.',
+ backgroundCheck,
+ pauseCheck,
  'Mark a defect audible even if the words are intelligible or the effect is brief. Natural breaths and intentional spoken repetition are not echo.',
  detectionInstructions,
- 'Return only JSON with keys echo, reverb, doubledVoice, and backgroundMusic.',
+ `Return only JSON with keys ${verdictKeys}.`,
 ].join(' ');
 
 const targetedQuestion = [
  'Listen again for the quietest audible sounds in the narration. Focus on spaces between words, sentence ends, the opening before speech, and the tail after the last word.',
- 'First describe the acoustic evidence briefly in a JSON note field. Does a faint chime, sustained pitch, instrument, pad, or music continue under the narrator or across pauses? Count any such sound as backgroundMusic, even if it is subtle or may be a sound effect.',
- 'Separately detect a delayed copy of the voice (echo), reflections or tails (reverb), or a simultaneous layered voice (doubledVoice). A dry voice should stop cleanly. Flag even a single audible occurrence.',
+ backgroundCheck,
+ 'Check for a faint chime, sustained pitch, or other effect during a pause or while the speaker is talking. Separately detect a delayed copy of the voice (echo), reflections or tails (reverb), or a simultaneous layered voice (doubledVoice).',
+ pauseCheck,
+ 'In the note field, describe the evidence for the pacing judgment and any background sound. If you hear an awkward gap, give the adjacent words or an approximate time when you can locate it.',
  detectionInstructions,
- 'Return only JSON with keys note, echo, reverb, doubledVoice, and backgroundMusic.',
+ `Return only JSON with keys note, ${verdictKeys}.`,
 ].join(' ');
 
 const detection = z.enum(['none', 'audible', 'uncertain']);
-const verdict = z.object({echo: detection, reverb: detection, doubledVoice: detection, backgroundMusic: detection});
+const verdict = z.object({
+ echo: detection, reverb: detection, doubledVoice: detection, backgroundMusic: detection,
+ soundEffects: detection, distractingPauses: detection,
+});
 const listen = z.object({
  id: z.string().min(1),
  audio_id: z.uuid(),
@@ -47,16 +56,20 @@ function reviewFindings(answer: string | undefined) {
  catch { return ['Suno returned an unreadable voice-effects verdict.']; }
  const result = verdict.safeParse(parsed);
  if (!result.success) return ['Suno returned an incomplete voice-effects verdict.'];
- const effects = {echo: 'echo', reverb: 'reverb', doubledVoice: 'vocal doubling', backgroundMusic: 'background music'} as const;
- return (Object.keys(effects) as (keyof typeof effects)[]).flatMap(effect => {
+ const effects = {echo: 'echo', reverb: 'reverb', doubledVoice: 'vocal doubling', backgroundMusic: 'background music',
+  soundEffects: 'sound effects or background ambience'} as const;
+ const findings = (Object.keys(effects) as (keyof typeof effects)[]).flatMap(effect => {
   if (result.data[effect] === 'none') return [];
   return [result.data[effect] === 'audible'
    ? `Audible ${effects[effect]} in narration.`
    : `Could not rule out ${effects[effect]} in narration.`];
  });
+ if (result.data.distractingPauses === 'audible') findings.push('Distracting pauses in narration.');
+ if (result.data.distractingPauses === 'uncertain') findings.push('Could not verify that narration pauses flow naturally.');
+ return findings;
 }
 
-const reviewVersion = 3;
+const reviewVersion = 4;
 
 async function reviewPass(call: SunoCall, clipId: string, path: string, question: string) {
  let saved: z.infer<typeof receipt> | undefined;
@@ -88,7 +101,7 @@ async function reviewPass(call: SunoCall, clipId: string, path: string, question
  return {listenId: saved.listenId, findings};
 }
 
-/** Require both listening passes to clear every effect before accepting a take for further verification. */
+/** Require both listening passes to clear pacing and background sound before offering a take. */
 export async function reviewSunoNarrationAudio(call: SunoCall, clipId: string, path: string) {
  const first = await reviewPass(call, clipId, path, screeningQuestion);
  if (first.findings.length) return first.findings;

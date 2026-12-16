@@ -176,7 +176,7 @@ const help = `Usage: npm run book:narration -- BOOK --language es|en|ru --person
   --passage ID                       Process one passage (default: all passages)
   --target-seconds N                 Override the estimated clip length (15–360)
   --attempt NAME                     Give a fresh batch a name so it can be resumed separately
-  --generate                         Submit text to Suno and screen for voice effects
+  --generate                         Submit text to Suno and screen the pacing and background audio
 
 Without --generate, prints the plan without contacting Suno.`;
 
@@ -224,7 +224,7 @@ async function main() {
    if (!usage.allowed_models.includes(model)) throw new Error(`Suno ${model} is unavailable on this account.`);
    for (const passage of plan) {
     const clips = await generateSunoPassage(passage, call);
-    console.log(`${passage.targetLanguage}/${passage.passage}: ${join(passage.output, 'takes.json')}`);
+    console.log(`${passage.targetLanguage}/${passage.passage}`);
     let clear = 0;
     for (const clip of clips) {
      const findings = await reviewSunoNarrationAudio(call, clip.id, join(passage.output, `voice-review-${clip.id}.json`));
@@ -235,7 +235,7 @@ async function main() {
      clear++;
      console.log(`  ${clip.song_url} (${clip.metadata.duration}s, waveform and script checks pending)`);
     }
-    if (!clear) throw Error(`No Suno take passed the voice-effects check for ${passage.passage}.`);
+    if (!clear) throw Error(`No Suno take cleared both listening checks for ${passage.passage}.`);
    }
   });
  } finally {

@@ -11,6 +11,7 @@ import {reviewSunoNarrationAudio} from '../generation/suno-narration-review.js';
 const source = '00000000-0000-4000-8000-000000000011';
 const take = '00000000-0000-4000-8000-000000000012';
 const song = (id: string) => `https://suno.com/song/${id}`;
+const clearedListening = {echo: 'none', reverb: 'none', doubledVoice: 'none', backgroundMusic: 'none', soundEffects: 'none', distractingPauses: 'none'};
 
 async function plan(t: TestContext) {
  const book = await mkdtemp(join(tmpdir(), 'narrivoy-reference-test-'));
@@ -117,7 +118,7 @@ test('resumes the listening request and rejects echo, reverb, and uncertain doub
   return {id: listenId, audio_id: take, status: 'complete', answer: [
    'The report follows.',
    '```json',
-   '{"echo":"audible","reverb":"audible","doubledVoice":"uncertain","backgroundMusic":"none"}',
+   JSON.stringify({...clearedListening, echo: 'audible', reverb: 'audible', doubledVoice: 'uncertain'}),
    '```',
   ].join('\n')};
  };
@@ -128,12 +129,16 @@ test('resumes the listening request and rejects echo, reverb, and uncertain doub
  assert.deepEqual(calls, ['audio-listen', 'audio-listen-wait', 'audio-listen-wait']);
 });
 
-test('only accepts explicit clearance of voice effects and background music for the right clip', async t => {
+test('requires clearance for pacing and background sound on the right clip', async t => {
  const {English} = await plan(t);
  for (const [key, answer, expected] of [
-  ['clean', '{"echo":"none","reverb":"none","doubledVoice":"none","backgroundMusic":"none"}', []],
-  ['music', '{"echo":"none","reverb":"none","doubledVoice":"none","backgroundMusic":"audible"}', ['Audible background music in narration.']],
-  ['partial', '{"echo":"none","reverb":"none","doubledVoice":"none"}', ['Suno returned an incomplete voice-effects verdict.']],
+  ['clean', JSON.stringify(clearedListening), []],
+  ['music', JSON.stringify({...clearedListening, backgroundMusic: 'audible'}), ['Audible background music in narration.']],
+  ['effects', JSON.stringify({...clearedListening, soundEffects: 'audible'}), ['Audible sound effects or background ambience in narration.']],
+  ['pacing', JSON.stringify({...clearedListening, distractingPauses: 'audible'}), ['Distracting pauses in narration.']],
+  ['uncertain', JSON.stringify({...clearedListening, distractingPauses: 'uncertain'}), ['Could not verify that narration pauses flow naturally.']],
+  ['without-pacing', JSON.stringify({...clearedListening, distractingPauses: undefined}), ['Suno returned an incomplete voice-effects verdict.']],
+  ['without-effects', JSON.stringify({...clearedListening, soundEffects: undefined}), ['Suno returned an incomplete voice-effects verdict.']],
   ['unknown', 'The voice sounds fine.', ['Suno returned an unreadable voice-effects verdict.']],
  ] as const) {
   let request = 0;
@@ -141,32 +146,31 @@ test('only accepts explicit clearance of voice effects and background music for 
   assert.deepEqual(await reviewSunoNarrationAudio(call, take, join(English.output, key+'.json')), expected);
  }
  const wrongClip: SunoCall = async () => ({
-  id: 'wrong', audio_id: source, status: 'complete', answer: '{"echo":"none","reverb":"none","doubledVoice":"none","backgroundMusic":"none"}',
+  id: 'wrong', audio_id: source, status: 'complete', answer: JSON.stringify(clearedListening),
  });
  await assert.rejects(reviewSunoNarrationAudio(wrongClip, take, join(English.output, 'wrong.json')), /different clip/);
 });
 
-test('rechecks old reviews and blocks a faint tonal bed found by the second pass', async t => {
+test('rechecks old reviews and blocks defects found by the second pass', async t => {
  const {English} = await plan(t);
  const path = join(English.output, 'rechecked.json');
- await atomicJson(path, {clipId: take, listenId: 'old', startedAt: Date.now(), version: 2, findings: []});
- const clean = {echo: 'none', reverb: 'none', doubledVoice: 'none', backgroundMusic: 'none'};
+ await atomicJson(path, {clipId: take, listenId: 'old', startedAt: Date.now(), version: 3, findings: []});
  const questions: string[] = [];
  const call: SunoCall = async (tool, args) => {
   assert.equal(tool, 'audio-listen');
   questions.push((args as {question: string}).question);
   if (questions.length === 1) {
-   return {id: 'screen', audio_id: take, status: 'complete', answer: JSON.stringify(clean)};
+   return {id: 'screen', audio_id: take, status: 'complete', answer: JSON.stringify(clearedListening)};
   }
-  assert.match(questions[1], /faint chime.*backgroundMusic/);
-  return {id: 'quiet', audio_id: take, status: 'complete', answer: JSON.stringify({...clean, backgroundMusic: 'uncertain'})};
+  assert.match(questions[1], /faint chime.*drawn-out gaps.*backgroundMusic, soundEffects, distractingPauses/);
+  return {id: 'quiet', audio_id: take, status: 'complete', answer: JSON.stringify({...clearedListening, soundEffects: 'uncertain', distractingPauses: 'audible'})};
  };
- const expected = ['Could not rule out background music in narration.'];
+ const expected = ['Could not rule out sound effects or background ambience in narration.', 'Distracting pauses in narration.'];
  assert.deepEqual(await reviewSunoNarrationAudio(call, take, path), expected);
  assert.deepEqual(await reviewSunoNarrationAudio(call, take, path), expected);
  assert.equal(questions.length, 2);
 
- const duplicate: SunoCall = async () => ({id: 'same', audio_id: take, status: 'complete', answer: JSON.stringify(clean)});
+ const duplicate: SunoCall = async () => ({id: 'same', audio_id: take, status: 'complete', answer: JSON.stringify(clearedListening)});
  assert.deepEqual(await reviewSunoNarrationAudio(duplicate, take, join(English.output, 'duplicate.json')),
   ['Suno did not supply a separate quiet-background review.']);
 });
