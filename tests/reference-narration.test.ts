@@ -234,16 +234,19 @@ test('rechecks only the listening pass that returned an unusable verdict', async
  assert.equal(requests, 3);
 });
 
-test('resuming after a missing listening request starts a new review', async t => {
+for (const malformed of [false, true]) test(malformed
+ ? 'resuming after a malformed wait response starts a new review'
+ : 'resuming after a missing listening request starts a new review', async t => {
  const {English} = await plan(t);
  const path = join(English.output, 'lost-listen.json');
  const missing: SunoCall = async (tool, args) => {
   if (tool === 'audio-listen') return {id: 'lost', audio_id: take, status: 'processing'};
   assert.deepEqual(args, {id: 'lost'});
+  if (malformed) return {id: 'lost', audio_id: take, status: 'complete', answer: {}};
   throw new SunoToolError(tool, JSON.stringify({reason: 'not_found'}));
  };
  assert.deepEqual(await reviewSunoNarrationAudio(missing, take, path),
-  ['Suno could not find the clip or its listening request.']);
+  [malformed ? 'Suno supplied an invalid listening response.' : 'Suno could not find the clip or its listening request.']);
  let requests = 0;
  const recovered: SunoCall = async tool => {
   assert.equal(tool, 'audio-listen');

@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestChromaCutoutKeepsMarginAndCleansOnlyEdgeSpill(t *testing.T) {
@@ -440,7 +441,7 @@ func TestNarrationStopsAfterSunoListeningQuota(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "node"), []byte("#!/bin/sh\necho 'audio-listen: quota_exceeded' >&2\nexit 75\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	b := &bridge{project: bin}
+	b := &bridge{project: bin, sunoSlot: make(chan struct{}, 1)}
 	calls := 0
 	media.narrate = func(ctx context.Context, request, _ string) error {
 		calls++
@@ -456,5 +457,54 @@ func TestNarrationStopsAfterSunoListeningQuota(t *testing.T) {
 	}
 	if err := b.call(context.Background(), "narrate", ""); err != errSunoListeningQuota {
 		t.Fatalf("another narration started after the quota response: %v", err)
+	}
+}
+
+func TestConcurrentSunoNarrationWaitsForTheQuotaResult(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("NARRIVOY_TEST_BRIDGE_DIR", bin)
+	script := `#!/bin/sh
+if [ "$5" != first ]; then
+ touch "$NARRIVOY_TEST_BRIDGE_DIR/started-later"
+ exit 0
+fi
+touch "$NARRIVOY_TEST_BRIDGE_DIR/started-first"
+while [ ! -e "$NARRIVOY_TEST_BRIDGE_DIR/release" ]; do sleep 0.01; done
+echo 'audio-listen: quota_exceeded' >&2
+exit 75
+`
+	if err := os.WriteFile(filepath.Join(bin, "node"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	b := &bridge{project: bin, sunoSlot: make(chan struct{}, 1)}
+	first, later := make(chan error, 1), make(chan error, 1)
+	go func() { first <- b.call(ctx, "narrate", "first") }()
+	for {
+		if _, err := os.Stat(filepath.Join(bin, "started-first")); err == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("first bridge did not start")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	go func() { later <- b.call(ctx, "narrate", "later") }()
+	select {
+	case err := <-later:
+		t.Fatalf("later bridge finished while the first was still waiting: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if err := os.WriteFile(filepath.Join(bin, "release"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if firstErr, laterErr := <-first, <-later; !errors.Is(firstErr, errSunoListeningQuota) || laterErr != errSunoListeningQuota {
+		t.Fatalf("first and later errors = %v, %v", firstErr, laterErr)
+	}
+	if _, err := os.Stat(filepath.Join(bin, "started-later")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("later narration reached the subprocess: %v", err)
 	}
 }

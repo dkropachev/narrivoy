@@ -383,6 +383,9 @@ func cli(ctx context.Context, args []string) (err error) {
 	}
 	defer func() { err = errors.Join(err, team.Close()) }()
 	b := &bridge{project: project}
+	if state.data.Config.NarrationProvider != "codex" {
+		b.sunoSlot = make(chan struct{}, 1)
+	}
 	p := providers{media: media, mix: b.mix, narrate: func(ctx context.Context, request, _ string) error {
 		return b.call(ctx, "narrate", request)
 	}}

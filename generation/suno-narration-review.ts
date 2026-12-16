@@ -1,4 +1,5 @@
 import {readFileSync} from 'node:fs';
+import {rm} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import {z} from 'zod';
 import {atomicJson, readJson} from '../shared/io.js';
@@ -88,9 +89,7 @@ async function startListening(call: SunoCall, id: string, question: string, sign
  }
 }
 
-class ClipReviewError extends Error {
- constructor(message: string, readonly missing = false) { super(message); }
-}
+class ClipReviewError extends Error {}
 
 async function listenObservation(request: Promise<unknown>) {
  try { return listen.parse(await request); }
@@ -99,7 +98,7 @@ async function listenObservation(request: Promise<unknown>) {
    throw new ClipReviewError('Suno supplied an invalid listening response.');
   }
   if (error instanceof SunoToolError && ['not_found', 'audio_not_found'].includes(error.reason ?? '')) {
-   throw new ClipReviewError('Suno could not find the clip or its listening request.', true);
+   throw new ClipReviewError('Suno could not find the clip or its listening request.');
   }
   throw error;
  }
@@ -128,11 +127,11 @@ async function reviewPass(call: SunoCall, clipId: string, path: string, question
   for (let poll = 0; poll < 3 && (!observation || observation.status === 'processing'); poll++) {
    try {
     observation = await listenObservation(call('audio-listen-wait', {id: saved.listenId}));
+    if (observation.id !== saved.listenId || observation.audio_id !== clipId) throw new ClipReviewError('Suno returned a different audio review.');
    } catch (error) {
-    if (error instanceof ClipReviewError && error.missing) await atomicJson(path, {...saved, startedAt: 0});
+    if (error instanceof ClipReviewError) await atomicJson(path, {...saved, startedAt: 0});
     throw error;
    }
-   if (observation.id !== saved.listenId || observation.audio_id !== clipId) throw new ClipReviewError('Suno returned a different audio review.');
   }
   if (observation?.status === 'error') {
    const failures = (saved.failures ?? 0) + 1;
@@ -164,8 +163,12 @@ export async function reviewSunoNarrationAudio(call: SunoCall, clipId: string, p
  try {
   const first = await reviewPass(call, clipId, path, screeningQuestion, signal);
   if (first.findings.length) return first.findings;
-  const second = await reviewPass(call, clipId, `${path}.quiet`, targetedQuestion, signal);
-  if (first.listenId === second.listenId) return ['Suno did not supply a separate quiet-background review.'];
+  const quiet = `${path}.quiet`;
+  const second = await reviewPass(call, clipId, quiet, targetedQuestion, signal);
+  if (first.listenId === second.listenId) {
+   await rm(quiet, {force: true});
+   return ['Suno did not supply a separate quiet-background review.'];
+  }
   return second.findings;
  } catch (error) {
   if (error instanceof ClipReviewError) return [error.message];

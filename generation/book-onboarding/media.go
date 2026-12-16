@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 
 	sdk "github.com/dkropachev/universal-ai-sdk"
 )
@@ -38,17 +37,28 @@ var errSunoListeningQuota = errors.New("Suno listening quota exhausted")
 
 type bridge struct {
 	project        string
-	listeningQuota atomic.Bool
+	sunoSlot       chan struct{}
+	listeningQuota bool
 }
 
 func (b *bridge) call(ctx context.Context, action, request string) error {
-	if action == "narrate" && b.listeningQuota.Load() {
-		return errSunoListeningQuota
+	sunoNarration := action == "narrate" && b.sunoSlot != nil
+	if sunoNarration {
+		// A later Suno passage must observe quota failure before it can submit a take.
+		select {
+		case b.sunoSlot <- struct{}{}:
+			defer func() { <-b.sunoSlot }()
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		if b.listeningQuota {
+			return errSunoListeningQuota
+		}
 	}
 	_, err := command(ctx, "node", "--import", "tsx", filepath.Join(b.project, "generation", "book-onboarding-bridge.ts"), action, request)
 	var exit *exec.ExitError
-	if action == "narrate" && errors.As(err, &exit) && exit.ExitCode() == 75 {
-		b.listeningQuota.Store(true)
+	if sunoNarration && errors.As(err, &exit) && exit.ExitCode() == 75 {
+		b.listeningQuota = true
 		return fmt.Errorf("%w: %v", errSunoListeningQuota, err)
 	}
 	return err
