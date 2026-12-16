@@ -368,7 +368,7 @@ async function narrate(file: string) {
      for (const note of checked.findings) rejected.add(`${clip.id}: ${note}`);
      await save();
     }
-    if (pending.size) throw Error(pendingMessage);
+    if (clips.some(clip => pending.has(clip.id))) throw Error(pendingMessage);
    }
    throw Error('No Suno take passed the listening and full-script checks in two batches.');
   });

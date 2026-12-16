@@ -200,6 +200,7 @@ async function mockSuno(book: string) {
 const {createInterface} = require('node:readline');
 const early = ${JSON.stringify(take)}, later = ${JSON.stringify(source)};
 const clear = ${JSON.stringify(clearedListening)};
+let batch = 0;
 createInterface({input: process.stdin}).on('line', line => {
  const {id, method, params} = JSON.parse(line);
  if (id === undefined) return;
@@ -212,11 +213,25 @@ createInterface({input: process.stdin}).on('line', line => {
    let value;
    switch (params.tool) {
     case 'account-usage': value = {allowed_models: ['v6']}; break;
-    case 'audio-create': value = {clip_ids: [args.lyrics.startsWith('First') ? early : later]}; break;
+    case 'audio-create': {
+     if (process.env.NARRIVOY_TEST_SUNO_RESUMING) throw Error('Resume created a new batch');
+     const first = process.env.NARRIVOY_TEST_SUNO_BATCHES ? ++batch === 1 : args.lyrics.startsWith('First');
+     value = {clip_ids: [first ? early : later]};
+     break;
+    }
     case 'audio-wait': value = {clips: args.ids.map(id => ({id, song_url: 'https://suno.com/song/'+id,
      status: 'complete', metadata: {model: 'v6', duration: 20}}))}; break;
     case 'audio-listen': value = {id: args.question.includes('Listen again') ? 'second' : 'first',
      audio_id: args.id, status: 'complete', answer: JSON.stringify({...clear, echo: args.id === early ? 'audible' : 'none'})}; break;
+    case 'audio-download':
+     if (args.id !== later) throw Error('Attempted to download the rejected take');
+     if (args.confirm) {
+      process.stdout.write(JSON.stringify({id, result: {isError: true,
+       content: [{type: 'text', text: 'Reached second batch confirmation'}]}})+'\\n');
+      return;
+     }
+     value = {status: 'requires_credit'};
+     break;
     default: throw Error('Unexpected call: '+params.tool);
    }
    result = {structuredContent: value};
@@ -263,4 +278,21 @@ test('a failed onboarding resume preserves only current pending download approva
   assert.deepEqual(actual.pending, pending);
   assert.equal(actual.sunoReviewPolicy, sunoReviewPolicy);
  }
+});
+
+test('resuming a second-batch approval passes the rejected first batch', async t => {
+ const {settings} = await plan(t);
+ const env = {...await mockSuno(settings.book), NARRIVOY_TEST_SUNO_BATCHES: '1'};
+ const bridge = fileURLToPath(new URL('../generation/book-onboarding-bridge.ts', import.meta.url));
+ const payload = {title: 'Story', language: 'en', persona: 'darya', script: 'First passage.',
+  passage: 'first', asrPython: '/usr/bin/true'};
+ const request = join(settings.book, 'request.json');
+ const invoke = (env: NodeJS.ProcessEnv) =>
+  execute(process.execPath, ['--import', 'tsx', bridge, 'narrate', request], {env, timeout: 15_000});
+ await atomicJson(request, payload);
+ await assert.rejects(invoke(env), /Suno requires explicit approval/);
+ const journal = join(settings.book, 'journal.json');
+ assert.deepEqual(JSON.parse(await readFile(journal, 'utf8')).pending, [source]);
+ await atomicJson(request, {...payload, approvedDownloads: [source]});
+ await assert.rejects(invoke({...env, NARRIVOY_TEST_SUNO_RESUMING: '1'}), /Reached second batch confirmation/);
 });
