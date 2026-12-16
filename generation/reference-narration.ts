@@ -5,21 +5,31 @@ import {language, tokenize} from '../shared/book.js';
 import {atomicJson, hash, readJson} from '../shared/io.js';
 import {runLocked} from './lock.js';
 import {withSuno, type SunoCall} from './suno.js';
+import {reviewSunoNarrationAudio} from './suno-narration-review.js';
 
 const projectRoot = resolve(import.meta.dirname, '..');
-const model = 'v6';
-const style = 'Spoken-word narration';
+const defaultModel = 'v6';
+const sunoModel = z.enum(['v6', 'v6.1']);
+type SunoModel = z.infer<typeof sunoModel>;
+const names = new Intl.DisplayNames(['en'], {type: 'language'});
+const directions: Record<string, string> = {
+ vale: 'Warm, engaging bedtime storyteller with gentle shifts in emphasis.',
+ ember: 'Warm, lightly expressive storyteller. Read in connected phrases with a conversational rhythm.',
+ darya: 'Gentle, close female storyteller with natural phrasing and brief breaths.',
+ anton: 'Warm, resonant male storyteller with a relaxed baritone and clear, measured phrasing.',
+};
+const negativeStyle = 'background music, instruments, ambient pads, sound effects, echo, reverb, vocal doubling, singing, long pauses';
 const slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 const clipId = z.uuid();
 const songUrl = z.string().refine(value => {
  const prefix = 'https://suno.com/song/';
  return value.startsWith(prefix) && clipId.safeParse(value.slice(prefix.length)).success;
 }, 'Expected an HTTPS Suno song URL');
-const referenceSchema = z.object({sourceUrl: songUrl, backingMusic: z.boolean().optional()});
-const personaSchema = referenceSchema.extend({
- name: z.string().min(1),
- pauseBaselineFile: z.string().optional(),
- alternateReferences: z.array(referenceSchema).optional(),
+const personaSchema = z.object({name: z.string().min(1), deliveryNotes: z.string().trim().max(1000).optional()});
+const promptRequest = z.strictObject({
+ model: sunoModel, lyrics: z.string().min(1), style: z.string().min(1), negative_style: z.string().min(1),
+ duration: z.number().int().min(15).max(360), duration_strict: z.literal(false), title: z.string().min(1).max(256),
+ idempotency_key: z.string().min(1).max(255),
 });
 const bookSchema = z.object({
  id: slug,
@@ -34,19 +44,18 @@ const clipsSchema = z.object({clips: z.array(z.object({
  id: clipId,
  status: z.string(),
  song_url: songUrl,
- metadata: z.object({model: z.literal(model), duration: z.number().positive()}),
+ metadata: z.object({model: sunoModel, duration: z.number().positive()}),
 }))});
 
 type Settings = {
  book: string;
  language: string;
- referenceLanguage?: string;
  persona: string;
  catalog?: string;
  passage?: string;
- reference?: 'voice-only' | 'quiet-backing';
  targetSeconds?: number;
- audioInfluence?: number;
+ model?: string;
+ deliveryNotes?: string;
  attempt?: string;
 };
 
@@ -55,26 +64,18 @@ async function readOptional(path: string): Promise<unknown> {
  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
 }
 
-export async function planReferenceNarration(settings: Settings) {
+export async function planSunoNarration(settings: Settings) {
  const bookDirectory = resolve(settings.book);
  const targetLanguage = language.parse(settings.language);
- const referenceLanguage = language.parse(settings.referenceLanguage ?? targetLanguage);
  const personaId = slug.parse(settings.persona);
  const attempt = settings.attempt === undefined ? undefined : slug.parse(settings.attempt);
  const targetSeconds = settings.targetSeconds === undefined ? undefined : z.number().int().min(15).max(360).parse(settings.targetSeconds);
- const audioInfluence = z.number().min(0).max(1).parse(settings.audioInfluence ?? 0.95);
- const catalog = z.partialRecord(language, z.record(slug, z.unknown())).parse(
-  await readJson(resolve(settings.catalog ?? join(bookDirectory, 'audio/samples/personas.json'))),
- );
- const candidate = catalog[referenceLanguage]?.[personaId];
- if (!candidate) throw new Error(`Persona ${personaId} is missing from the ${referenceLanguage} catalog.`);
- const persona = personaSchema.safeParse(candidate);
- if (!persona.success) throw new Error(`Persona ${personaId} needs an approved Suno audio reference.`);
- if (persona.data.pauseBaselineFile) throw new Error(`Upload the approved edit for ${persona.data.name} to Suno and add that clip to a local persona catalog before using it as a reference.`);
- const references = [persona.data, ...(persona.data.alternateReferences ?? [])];
- const reference = settings.reference === undefined ? references[0] :
-  references.find(item => item.backingMusic === (settings.reference === 'quiet-backing'));
- if (!reference) throw new Error(`${persona.data.name} has no ${settings.reference} reference.`);
+ const model = sunoModel.parse(settings.model ?? defaultModel);
+ const rawCatalog = settings.catalog ? await readJson(resolve(settings.catalog)) :
+  await readOptional(join(bookDirectory, 'audio/samples/personas.json'));
+ const catalog = z.partialRecord(language, z.record(slug, z.unknown())).parse(rawCatalog ?? {});
+ const candidate = catalog[targetLanguage]?.[personaId];
+ const persona = candidate === undefined ? undefined : personaSchema.parse(candidate);
  const draft = await readOptional(join(bookDirectory, 'reader-draft.json'));
  const book = bookSchema.parse(draft ?? await readJson(join(bookDirectory, 'book.json')));
  const edition = book.editions[targetLanguage];
@@ -85,51 +86,70 @@ export async function planReferenceNarration(settings: Settings) {
  return passages.map(passage => {
   // Allow headroom for a finished reading. Suno can still stop before this target.
   const estimatedDuration = Math.max(40, Math.ceil(tokenize(passage.text).length * 60 / 90) + 8);
-  if (estimatedDuration > 360) throw new Error(`Passage ${passage.id} is too long for one Suno cover. Split it into shorter passages first.`);
+  if (estimatedDuration > 360) throw new Error(`Passage ${passage.id} is too long for one Suno generation. Split it into shorter passages first.`);
   const duration = targetSeconds ?? estimatedDuration;
-  const request = referenceCoverRequest(reference.sourceUrl, passage.text,
-   [book.id, targetLanguage, persona.data.name, passage.id].join(' · '), duration, audioInfluence);
-  const binding = {book: book.id, version: book.version, targetLanguage, referenceLanguage, persona: personaId, passage: passage.id, attempt, request};
+  const request = promptNarrationRequest(targetLanguage, personaId, passage.text,
+   [book.id, targetLanguage, persona?.name ?? personaId, passage.id].join(' · '), duration,
+   settings.deliveryNotes ?? persona?.deliveryNotes, model);
+  const binding = {book: book.id, version: book.version, targetLanguage, persona: personaId, passage: passage.id, attempt, request};
   const fingerprint = hash(binding);
   return {
    ...binding,
-   sourceUrl: reference.sourceUrl,
-   output: join(bookDirectory, 'work/suno-reference', targetLanguage, personaId, passage.id, fingerprint),
-   request: {...request, idempotency_key: `narrivoy-reference-${fingerprint}`},
+   output: join(bookDirectory, 'work/suno-narration', targetLanguage, personaId, passage.id, fingerprint),
+   request: {...request, idempotency_key: `narrivoy-narration-${fingerprint}`},
   };
  });
 }
 
-export function referenceCoverRequest(sourceUrl: string, text: string, title: string, duration: number, audioInfluence = 0.95) {
+export function promptNarrationRequest(targetLanguage: string, persona: string, text: string, title: string, duration: number,
+ deliveryNotes?: string, model: SunoModel = defaultModel) {
+ const languageName = names.of(targetLanguage) ?? targetLanguage;
+ const tone = Object.hasOwn(directions, persona) ? directions[persona] : '';
+ const delivery = deliveryNotes?.trim().slice(0, 1000);
  return {
-  id: songUrl.parse(sourceUrl).slice('https://suno.com/song/'.length),
-  model, lyrics: text, style, controls: {audio_influence: audioInfluence}, duration,
+  model, lyrics: text, style: [
+   `Spoken audiobook narration by a native ${languageName} speaker, with natural word stress.`, tone,
+   'Read every word in connected phrases at a steady conversational pace, with brief breaths as needed.',
+   'One close-miked voice. Keep the background silent throughout, including under the voice.',
+   delivery ? `Performance direction for pacing and expression only: ${delivery}` : '',
+  ].filter(Boolean).join(' '), negative_style: negativeStyle, duration, duration_strict: false as const,
   title: title.slice(0, 256),
  };
 }
 
-type PassagePlan = Pick<Awaited<ReturnType<typeof planReferenceNarration>>[number],
- 'output' | 'passage' | 'request' | 'sourceUrl' | 'persona'> & {targetLanguage: string};
+type PassagePlan = Pick<Awaited<ReturnType<typeof planSunoNarration>>[number],
+ 'output' | 'passage' | 'request' | 'persona'> & {targetLanguage: string};
 
-export async function generateReferencePassage(plan: PassagePlan, call: SunoCall) {
+export async function generateSunoPassage(plan: PassagePlan, call: SunoCall) {
+ const planned = promptRequest.parse(plan.request);
+ const checkModel = (clip: z.infer<typeof clipsSchema>['clips'][number]) => {
+  if (clip.metadata.model !== planned.model) throw Error(`Expected Suno ${planned.model} for ${clip.id}.`);
+  return clip;
+ };
  const requestPath = join(plan.output, 'request.json');
  const submittedPath = join(plan.output, 'submission.json');
  const outputPath = join(plan.output, 'takes.json');
  const saved = await readOptional(outputPath);
- if (saved !== undefined) return clipsSchema.parse(saved).clips;
+ if (saved !== undefined) return clipsSchema.parse(saved).clips.map(checkModel);
 
  let submission = await readOptional(submittedPath);
  if (submission === undefined) {
   const prior = await readOptional(requestPath);
+  let request = planned;
   if (prior === undefined) {
    await atomicJson(requestPath, {...plan, startedAt: Date.now()});
   } else {
-   const {startedAt} = z.object({startedAt: z.number().int().nonnegative()}).parse(prior);
+   const {startedAt, request: retained} = z.object({
+    startedAt: z.number().int().nonnegative(), request: z.unknown().optional(),
+   }).parse(prior);
    if (Date.now() - startedAt >= 24 * 60 * 60 * 1000) {
     throw new Error(`The previous submission for ${plan.passage} is unconfirmed and its retry key has expired. Check Suno for the original take before resubmitting.`);
    }
+   // A prompt update must not change the request behind an unconfirmed idempotency key.
+   request = promptRequest.parse(retained);
+   if (request.model !== planned.model) throw Error('The retained narration request has a different Suno model.');
   }
-  submission = submitSchema.parse(await call('audio-covers-create', plan.request));
+  submission = submitSchema.parse(await call('audio-create', request));
   await atomicJson(submittedPath, submission);
  }
  const {clip_ids: ids} = submitSchema.parse(submission);
@@ -137,12 +157,12 @@ export async function generateReferencePassage(plan: PassagePlan, call: SunoCall
  const ordered = ids.map(id => {
   const clip = clips.find(take => take.id === id);
   if (!clip || clip.status !== 'complete' || !clip.song_url.endsWith(`/${id}`)) {
-   throw new Error(`Suno did not return a completed v6 take for ${id}.`);
+   throw new Error(`Suno did not return a completed take for ${id}.`);
   }
-  return clip;
+  return checkModel(clip);
  });
  await atomicJson(outputPath, {
-  passage: plan.passage, language: plan.targetLanguage, reference: plan.sourceUrl,
+  passage: plan.passage, language: plan.targetLanguage,
   persona: plan.persona, reviewStatus: 'pending', clips: ordered,
  });
  return ordered;
@@ -150,27 +170,25 @@ export async function generateReferencePassage(plan: PassagePlan, call: SunoCall
 
 const help = `Usage: npm run book:narration -- BOOK --language es|en|ru --persona ID [options]
 
-  --reference-language es|en|ru     Language of the approved source audio (default: --language)
-  --reference voice-only|quiet-backing  Use a specific saved reference (default: preferred)
   --catalog PATH                     Local persona catalog (default: BOOK/audio/samples/personas.json)
+  --delivery NOTES                   Written delivery directions for the narrator
+  --model v6|v6.1                    Suno model (default: v6)
   --passage ID                       Process one passage (default: all passages)
   --target-seconds N                 Override the estimated clip length (15–360)
-  --audio-influence N                Set reference audio strength (default: 0.95)
   --attempt NAME                     Give a fresh batch a name so it can be resumed separately
-  --generate                         Submit to Suno v6 and save take links under BOOK/work/
+  --generate                         Submit text to Suno and screen for voice effects
 
 Without --generate, prints the plan without contacting Suno.`;
 
 async function main() {
  const args = parseArgs({allowPositionals: true, options: {
   language: {type: 'string'},
-  'reference-language': {type: 'string'},
   persona: {type: 'string'},
   catalog: {type: 'string'},
   passage: {type: 'string'},
-  reference: {type: 'string'},
+  delivery: {type: 'string'},
+  model: {type: 'string'},
   'target-seconds': {type: 'string'},
-  'audio-influence': {type: 'string'},
   attempt: {type: 'string'},
   generate: {type: 'boolean'},
   'lock-held': {type: 'boolean'},
@@ -180,12 +198,10 @@ async function main() {
  if (options.help) { console.log(help); return; }
  const [book] = args.positionals;
  if (args.positionals.length !== 1 || !options.language || !options.persona) throw new Error(help);
- const reference = options.reference === undefined ? undefined : z.enum(['voice-only', 'quiet-backing']).parse(options.reference);
- const plan = await planReferenceNarration({
-  book, language: options.language, referenceLanguage: options['reference-language'],
-  persona: options.persona, catalog: options.catalog, passage: options.passage, reference,
+ const plan = await planSunoNarration({
+  book, language: options.language, persona: options.persona, catalog: options.catalog, passage: options.passage,
+  model: options.model, deliveryNotes: options.delivery,
   targetSeconds: options['target-seconds'] === undefined ? undefined : Number(options['target-seconds']),
-  audioInfluence: options['audio-influence'] === undefined ? undefined : Number(options['audio-influence']),
   attempt: options.attempt,
  });
  if (!options.generate) { console.log(JSON.stringify(plan, null, 2)); return; }
@@ -196,7 +212,7 @@ async function main() {
  try {
   if (!options['lock-held']) {
    const {targetLanguage, persona} = plan[0];
-   const lock = join(resolve(book), 'work/suno-reference', targetLanguage, persona, 'generation.lock');
+   const lock = join(resolve(book), 'work/suno-narration', targetLanguage, persona, 'generation.lock');
    const child = await runLocked(lock,
     process.execPath, ['--import', 'tsx', import.meta.filename, ...process.argv.slice(2), '--lock-held'], controller.signal);
    process.stdout.write(child.stdout);
@@ -204,11 +220,22 @@ async function main() {
   }
   await withSuno(projectRoot, controller.signal, async call => {
    const usage = z.object({allowed_models: z.array(z.string())}).parse(await call('account-usage', {}));
-   if (!usage.allowed_models.includes(model)) throw new Error('Suno v6 is unavailable on this account.');
+   const model = plan[0].request.model;
+   if (!usage.allowed_models.includes(model)) throw new Error(`Suno ${model} is unavailable on this account.`);
    for (const passage of plan) {
-    const clips = await generateReferencePassage(passage, call);
+    const clips = await generateSunoPassage(passage, call);
     console.log(`${passage.targetLanguage}/${passage.passage}: ${join(passage.output, 'takes.json')}`);
-    for (const clip of clips) console.log(`  ${clip.song_url} (${clip.metadata.duration}s)`);
+    let clear = 0;
+    for (const clip of clips) {
+     const findings = await reviewSunoNarrationAudio(call, clip.id, join(passage.output, `voice-review-${clip.id}.json`));
+     if (findings.length) {
+      console.error(`  Rejected ${clip.id}: ${findings.join(' ')}`);
+      continue;
+     }
+     clear++;
+     console.log(`  ${clip.song_url} (${clip.metadata.duration}s, waveform and script checks pending)`);
+    }
+    if (!clear) throw Error(`No Suno take passed the voice-effects check for ${passage.passage}.`);
    }
   });
  } finally {

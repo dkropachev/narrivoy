@@ -541,16 +541,23 @@ func createNarration(ctx context.Context, s *runState, e engine, p providers, so
 			path := key + "/" + id
 			notes := passageDirection(section, pair, i+1)
 			input := map[string]any{"title": fmt.Sprintf("%s · %s · %s · %s", story.Title, pair.Language, pair.Persona, id),
-				"language": pair.Language, "persona": pair.Persona, "reference": pair.Reference, "passage": id, "script": script,
+				"language": pair.Language, "persona": pair.Persona, "passage": id, "script": script,
 				"submissionScope": s.data.RunID + "/" + story.ID,
 				"deliveryNotes":   notes, "asrPython": s.data.Config.ASRPython, "asrModel": s.data.Config.ASRModel}
 			if s.data.Config.NarrationProvider == "codex" {
 				input["narrationProvider"] = "codex"
+				input["reference"] = pair.Reference
+			}
+			checkpointInput := input
+			if s.data.Config.NarrationProvider != "codex" {
+				// Recreate narration checkpoints made before prompt-only generation.
+				checkpointInput = maps.Clone(input)
+				checkpointInput["sunoReviewPolicy"] = "prompt-only-two-listening-passes-v1"
 			}
 			var value take
 			err := e.worker(ctx, func() error {
 				var err error
-				value, err = checkpoint(ctx, s, path, input, func() (stepResult[take], error) {
+				value, err = checkpoint(ctx, s, path, checkpointInput, func() (stepResult[take], error) {
 					var out stepResult[take]
 					encoded, _ := json.Marshal(input)
 					directory := filepath.Join(s.root, "provider", filepath.FromSlash(path), digest(encoded))

@@ -28,8 +28,7 @@ const previewRemark=z.object({id:clipId,atMs:z.number().int().nonnegative(),note
 const previewRemarks=z.array(previewRemark.extend({passageId:z.string()}));
 const upload=z.object({
  bookId:slug,sourceLanguage:readerLanguage,
- narrations:z.array(z.object({language:readerLanguage,persona:slug,reference:z.string().regex(/^https:\/\/suno\.com\/song\/[a-f\d-]{36}$/i)
-  .refine(value=>clipId.safeParse(value.slice(-36)).success,'Enter an approved Suno song URL')})).min(1).max(12),
+ narrations:z.array(z.object({language:readerLanguage,persona:slug})).min(1).max(12),
  name:z.string().min(1).max(160).refine(name=>name===basename(name)&&!/[/\\\x00-\x1f\x7f]/.test(name),'Invalid manuscript filename'),
  manuscript:z.base64().max(Math.ceil(uploadLimit/3)*4),
 }).superRefine(({narrations,sourceLanguage},ctx)=>{

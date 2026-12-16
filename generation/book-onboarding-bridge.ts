@@ -11,14 +11,14 @@ import {z} from 'zod';
 import {atomicJson, hash, readJson} from '../shared/io.js';
 import {renderAmbience, type RenderCue} from './ambience-audio.js';
 import {recordSubscriptionPassageWithRetry} from './onboarding-speech.js';
-import {generateReferencePassage, referenceCoverRequest} from './reference-narration.js';
+import {generateSunoPassage, promptNarrationRequest} from './reference-narration.js';
 import {SunoToolError, withSuno, type SunoCall} from './suno.js';
+import {reviewSunoNarrationAudio} from './suno-narration-review.js';
 
 type PassageRequest = {
  title: string;
  language: string;
  persona: string;
- reference: string;
  narrationProvider?: 'codex' | 'suno';
  deliveryNotes?: string;
  passage: string;
@@ -144,24 +144,27 @@ export async function downloadSunoTake(call: SunoCall, id: string, out: string, 
 type Verification = {
  accepted: boolean; findings: string[]; durationMs?: number; timings?: unknown[];
  inputSha256?: string; audioSha256?: string; verifierSha256?: string; fallbackModel?: string;
- contextSha256?: string;
+ contextSha256?: string; echoChecked?: boolean;
 };
 
 async function verifyTake(input: PassageRequest, file: string, original: string, wav: string, report: string,
- verifyPath: string, verifierSha256: string) {
+ verifyPath: string, verifierSha256: string, rejectEcho = false) {
  const previous = await optional(report) as Verification | undefined;
  const inputSha256 = await sha256(original);
  const fallbackModel = process.env.BOOK_ONBOARD_ASR_FALLBACK_MODEL || undefined;
  const contextSha256 = input.spokenContext ? hash(input.spokenContext) : undefined;
  if (inputSha256 && previous?.inputSha256 === inputSha256 && previous.verifierSha256 === verifierSha256 &&
      previous.fallbackModel === fallbackModel && previous.contextSha256 === contextSha256 &&
+     (!rejectEcho || previous.echoChecked === true) &&
      (!previous.accepted || previous.audioSha256 && previous.audioSha256 === await sha256(wav))) return previous;
- await exec(input.asrPython, [verifyPath, file, original, wav, report], {signal, maxBuffer: 1024 * 1024});
+ await exec(input.asrPython, [verifyPath, file, original, wav, report, ...(rejectEcho ? ['--reject-echo'] : [])],
+  {signal, maxBuffer: 1024 * 1024});
  const result = await readJson(report) as Verification;
  result.inputSha256 = inputSha256;
  result.verifierSha256 = verifierSha256;
  result.fallbackModel = fallbackModel;
  result.contextSha256 = contextSha256;
+ if (rejectEcho) result.echoChecked = true;
  if (result.accepted) result.audioSha256 = await sha256(wav);
  await atomicJson(report, result);
  return result;
@@ -300,26 +303,25 @@ async function narrate(file: string) {
  if (!verifierSha256) throw Error('The local Faster Whisper verifier is missing.');
  if (input.narrationProvider === 'codex') return narrateCodex(input, file, verifyPath, verifierSha256);
  const directory = dirname(file);
- const base = referenceCoverRequest(input.reference, input.script, input.title,
-  Math.max(40, Math.min(180, Math.ceil(input.script.length / 8) + 8)));
- if (input.deliveryNotes?.trim()) base.style += `. Performance direction (spoken words are only in lyrics): ${input.deliveryNotes}`.slice(0, 900);
+ const base = promptNarrationRequest(input.language, input.persona, input.script, input.title,
+  Math.max(40, Math.min(180, Math.ceil(input.script.length / 8) + 8)), input.deliveryNotes);
  const journal = join(directory, 'journal.json');
- const earlier = await optional(journal) as {providerIds?: string[]; findings?: string[]; pending?: string[]} | undefined;
+ const earlier = await optional(journal) as {providerIds?: string[]; findings?: string[]} | undefined;
  const ids = new Set(earlier?.providerIds);
  const rejected = new Set(earlier?.findings);
- const pending = new Set(earlier?.pending);
+ const pending = new Set<string>();
  const save = () => atomicJson(journal, {providerIds: [...ids], findings: [...rejected], pending: [...pending]});
  try {
   await withSuno(root, signal, async call => {
    const usage = z.object({allowed_models: z.array(z.string())}).parse(await call('account-usage', {}));
-   if (!usage.allowed_models.includes('v6')) throw Error('Suno v6 is unavailable on this account.');
+   if (!usage.allowed_models.includes(base.model)) throw Error(`Suno ${base.model} is unavailable on this account.`);
    for (let attempt = 1; attempt <= 2; attempt++) {
-    const output = join(directory, `batch-${attempt}`);
+    const output = join(directory, `prompt-batch-${attempt}`);
     const key = hash({scope: input.submissionScope, language: input.language, persona: input.persona, passage: input.passage, attempt, request: base});
-    let clips: Awaited<ReturnType<typeof generateReferencePassage>>;
+    let clips: Awaited<ReturnType<typeof generateSunoPassage>>;
     try {
-     clips = await generateReferencePassage({
-      output, passage: input.passage, targetLanguage: input.language, sourceUrl: input.reference,
+     clips = await generateSunoPassage({
+      output, passage: input.passage, targetLanguage: input.language,
       persona: input.persona, request: {...base, idempotency_key: `narrivoy-onboard-${key}`},
      }, call);
     } finally {
@@ -336,6 +338,13 @@ async function narrate(file: string) {
     for (const clip of ordered) {
      const take = join(output, clip.id);
      await mkdir(take, {recursive: true, mode: 0o700});
+     const audioFindings = await reviewSunoNarrationAudio(call, clip.id, join(take, 'voice-review.json'));
+     if (audioFindings.length) {
+      pending.delete(clip.id);
+      for (const note of audioFindings) rejected.add(`${clip.id}: ${note}`);
+      await save();
+      continue;
+     }
      const original = join(take, 'take.mp3');
      const wav = join(take, 'passage.wav');
      const verifier = join(take, 'verification.json');
@@ -347,7 +356,7 @@ async function narrate(file: string) {
      }
      pending.delete(clip.id);
      await save();
-     const checked = await verifyTake(input, file, original, wav, verifier, verifyPath, verifierSha256);
+     const checked = await verifyTake(input, file, original, wav, verifier, verifyPath, verifierSha256, true);
      if (checked.accepted) {
       pending.clear();
       await save();
@@ -361,7 +370,7 @@ async function narrate(file: string) {
     }
     if (pending.size) throw Error(pendingMessage);
    }
-   throw Error('Suno did not produce a verified full-script take in two batches.');
+   throw Error('No Suno take passed both the voice-effects and full-script checks in two batches.');
   });
  } finally {
   await save();

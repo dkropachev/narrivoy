@@ -39,7 +39,7 @@ var (
 type narrationPair struct {
 	Language  string `json:"language"`
 	Persona   string `json:"persona"`
-	Reference string `json:"reference"`
+	Reference string `json:"reference,omitempty"` // Retained for older manifests.
 }
 
 func (p narrationPair) key() string { return p.Language + "/" + p.Persona }
@@ -86,12 +86,8 @@ func readConfig(path string) (configuration, error) {
 	}
 	seen := map[string]bool{}
 	for _, pair := range config.Narrations {
-		id, hasPrefix := strings.CutPrefix(pair.Reference, "https://suno.com/song/")
 		if !language.MatchString(pair.Language) || !slug.MatchString(pair.Persona) || seen[pair.key()] {
 			return config, fmt.Errorf("invalid or duplicate narration pair %s", pair.key())
-		}
-		if config.NarrationProvider != "codex" && (!hasPrefix || !clipID.MatchString(id)) {
-			return config, fmt.Errorf("narration pair %s requires an approved Suno song URL", pair.key())
 		}
 		seen[pair.key()] = true
 	}

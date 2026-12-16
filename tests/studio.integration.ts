@@ -68,7 +68,7 @@ test('studio sends a manuscript to the local workflow and publishes a package th
   const clip='11111111-2222-4333-8444-555555555555';
   const manuscript='Campana\n\nSonó la campana.';
   const onboarding={bookId,sourceLanguage:'es',name:'campana.txt',manuscript:Buffer.from(manuscript).toString('base64')};
-  const take={language:'es',persona:'fixture-voice',reference:`https://suno.com/song/${clip}`};
+  const take={language:'es',persona:'fixture-voice'};
   assert.equal((await request('POST','',{...onboarding,narrations:[{...take,language:'ru'}]})).statusCode,400);
   const launched=await request('POST','',{...onboarding,narrations:[take]});
   assert.equal(launched.statusCode,202,launched.body);

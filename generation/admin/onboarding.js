@@ -258,7 +258,7 @@ export function setupOnboarding(session){
   row.innerHTML=`<div class="form-grid">
    <label class="field">Narration language <select name="language" required><option value="">Choose a language</option><option value="es">Spanish</option><option value="en">English</option><option value="ru">Russian</option></select></label>
    <label class="field">Persona ID <input name="persona" required pattern="[a-z0-9]+(?:\\x2d[a-z0-9]+)*" maxlength="96" placeholder="darya"></label>
-  </div><label class="field">Approved Suno song URL <input name="reference" type="url" required pattern="https://suno[.]com/song/[a-fA-F0-9]{8}\\x2d[a-fA-F0-9]{4}\\x2d[a-fA-F0-9]{4}\\x2d[a-fA-F0-9]{4}\\x2d[a-fA-F0-9]{12}" maxlength="120" placeholder="https://suno.com/song/…"></label>
+  </div>
   <button type="button" class="remove-narration">Remove narration</button>`;
   row.querySelector('button').onclick=()=>{row.remove();updateNarrationRows();};
   $('narrations').append(row);

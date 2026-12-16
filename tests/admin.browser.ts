@@ -78,7 +78,7 @@ try {
   if(route.request().method()==='GET')return route.fulfill({json:{runs:uploaded?[{id:runId,bookId:'campana',name:'campana.txt',stage:'awaiting-approval'}]:[]}});
   assert.deepEqual(route.request().postDataJSON(),{
    name:'campana.txt',bookId:'campana',sourceLanguage:'es',manuscript:Buffer.from(manuscript).toString('base64'),
-   narrations:[{language:'es',persona:'darya',reference:`https://suno.com/song/${clip}`}],
+   narrations:[{language:'es',persona:'darya'}],
    metadata:{title:'La campana',author:'',age:'',readers:'',subject:''},
   });
   uploaded=true;
@@ -118,7 +118,6 @@ try {
  await page.getByRole('button',{name:'Continue to narration'}).click();
  await page.getByLabel('Narration language').selectOption('es');
  await page.getByLabel('Persona ID').fill('darya');
- await page.getByLabel('Approved Suno song URL').fill(`https://suno.com/song/${clip}`);
  await page.getByRole('button',{name:'Review submission'}).click();
  await page.getByRole('button',{name:'Submit manuscript'}).click();
  await page.getByText('Checkpoint details',{exact:true}).click();
