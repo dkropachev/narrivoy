@@ -156,7 +156,13 @@ test('requires clearance for pacing and background sound on the right clip', asy
  const wrongClip: SunoCall = async () => ({
   id: 'wrong', audio_id: source, status: 'complete', answer: JSON.stringify(clearedListening),
  });
- await assert.rejects(reviewSunoNarrationAudio(wrongClip, take, join(English.output, 'wrong.json')), /different clip/);
+ assert.deepEqual(await reviewSunoNarrationAudio(wrongClip, take, join(English.output, 'wrong.json')),
+  ['Suno listened to a different clip.']);
+ const wrongReview: SunoCall = async (tool) => tool === 'audio-listen'
+  ? {id: 'original', audio_id: take, status: 'processing'}
+  : {id: 'unrelated', audio_id: take, status: 'complete', answer: JSON.stringify(clearedListening)};
+ assert.deepEqual(await reviewSunoNarrationAudio(wrongReview, take, join(English.output, 'wrong-review.json')),
+  ['Suno returned a different audio review.']);
 });
 
 test('rechecks old reviews and blocks defects found by the second pass', async t => {
@@ -211,6 +217,25 @@ test('withholds a malformed per-clip analysis and surfaces account-wide failures
  }, take, path), /quota_exceeded/);
 });
 
+test('resuming after a missing listening request starts a new review', async t => {
+ const {English} = await plan(t);
+ const path = join(English.output, 'lost-listen.json');
+ const missing: SunoCall = async (tool, args) => {
+  if (tool === 'audio-listen') return {id: 'lost', audio_id: take, status: 'processing'};
+  assert.deepEqual(args, {id: 'lost'});
+  throw new SunoToolError(tool, JSON.stringify({reason: 'not_found'}));
+ };
+ assert.deepEqual(await reviewSunoNarrationAudio(missing, take, path),
+  ['Suno could not find the clip or its listening request.']);
+ let requests = 0;
+ const recovered: SunoCall = async tool => {
+  assert.equal(tool, 'audio-listen');
+  return {id: `replacement-${++requests}`, audio_id: take, status: 'complete', answer: JSON.stringify(clearedListening)};
+ };
+ assert.deepEqual(await reviewSunoNarrationAudio(recovered, take, path), []);
+ assert.equal(requests, 2);
+});
+
 test('retries a listening request when Suno has too many questions pending', async t => {
  const {English} = await plan(t);
  let requests = 0;
@@ -258,10 +283,14 @@ createInterface({input: process.stdin}).on('line', line => {
      value = args.id === early && process.env.NARRIVOY_TEST_SUNO_LISTEN_ERROR
       ? {id: 'error-'+id, audio_id: args.id, status: 'error', error: 'analysis failed'}
       : {id: args.question.includes('Listen again') ? 'second' : 'first', audio_id: args.id, status: 'complete',
-        answer: JSON.stringify({...clear, echo: args.id === early ? 'audible' : 'none'})};
+        answer: JSON.stringify({...clear, echo: args.id === early && !process.env.NARRIVOY_TEST_SUNO_EARLY_READY ? 'audible' : 'none'})};
      break;
     case 'audio-download':
-     if (args.id !== later) throw Error('Attempted to download the rejected take');
+     if (args.id !== later) {
+      if (!process.env.NARRIVOY_TEST_SUNO_EARLY_READY || args.confirm) throw Error('Attempted to download the rejected take');
+      value = {status: 'requires_credit'};
+      break;
+     }
      if (args.confirm) {
       process.stdout.write(JSON.stringify({id, result: {isError: true,
        content: [{type: 'text', text: 'Reached second batch confirmation'}]}})+'\\n');
@@ -320,7 +349,9 @@ test('a failed onboarding resume preserves only current pending download approva
  }
 });
 
-test('resuming a second-batch approval passes the rejected first batch', bridgePrerequisites, async t => {
+for (const outage of [false, true]) test(outage
+ ? 'prioritizes second-batch approval after the first batch recovers'
+ : 'resuming a second-batch approval passes the rejected first batch', bridgePrerequisites, async t => {
  const {settings} = await plan(t);
  const env = {...await mockSuno(settings.book), NARRIVOY_TEST_SUNO_BATCHES: '1'};
  const bridge = fileURLToPath(new URL('../generation/book-onboarding-bridge.ts', import.meta.url));
@@ -330,9 +361,10 @@ test('resuming a second-batch approval passes the rejected first batch', bridgeP
  const invoke = (env: NodeJS.ProcessEnv) =>
   execute(process.execPath, ['--import', 'tsx', bridge, 'narrate', request], {env, timeout: 15_000});
  await atomicJson(request, payload);
- await assert.rejects(invoke(env), /Suno requires explicit approval/);
+ await assert.rejects(invoke(outage?{...env, NARRIVOY_TEST_SUNO_LISTEN_ERROR: '1'}:env), /Suno requires explicit approval/);
  const journal = join(settings.book, 'journal.json');
  assert.deepEqual(JSON.parse(await readFile(journal, 'utf8')).pending, [source]);
  await atomicJson(request, {...payload, approvedDownloads: [source]});
- await assert.rejects(invoke({...env, NARRIVOY_TEST_SUNO_RESUMING: '1'}), /Reached second batch confirmation/);
+ await assert.rejects(invoke({...env, NARRIVOY_TEST_SUNO_RESUMING: '1',
+  ...(outage?{NARRIVOY_TEST_SUNO_EARLY_READY: '1'}:{})}), /Reached second batch confirmation/);
 });

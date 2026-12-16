@@ -310,12 +310,19 @@ async function narrate(file: string) {
  const ids = new Set(earlier?.providerIds);
  const rejected = new Set(earlier?.findings);
  const pending = new Set(earlier?.sunoReviewPolicy === sunoReviewPolicy ? earlier.pending : undefined);
+ const submission = z.object({clip_ids: z.array(uuid)});
  const save = () => atomicJson(journal, {providerIds: [...ids], findings: [...rejected], pending: [...pending], sunoReviewPolicy});
  try {
   await withSuno(root, signal, async call => {
    const usage = z.object({allowed_models: z.array(z.string())}).parse(await call('account-usage', {}));
    if (!usage.allowed_models.includes(base.model)) throw Error(`Suno ${base.model} is unavailable on this account.`);
-   for (let attempt = 1; attempt <= 2; attempt++) {
+   const attempts = [1, 2];
+   if (approvals.some(id => pending.has(id))) {
+    const later = await optional(join(directory, 'prompt-batch-2', 'submission.json'));
+    // Try the approved batch first even if an earlier take is ready on resume.
+    if (later && submission.parse(later).clip_ids.some(id => approvals.includes(id))) attempts.reverse();
+   }
+   for (const attempt of attempts) {
     const output = join(directory, `prompt-batch-${attempt}`);
     const key = hash({scope: input.submissionScope, language: input.language, persona: input.persona, passage: input.passage, attempt, request: base});
     let clips: Awaited<ReturnType<typeof generateSunoPassage>>;
@@ -327,7 +334,7 @@ async function narrate(file: string) {
     } finally {
      const recorded = await optional(join(output, 'submission.json'));
      if (recorded) {
-      for (const id of z.object({clip_ids: z.array(uuid)}).parse(recorded).clip_ids) ids.add(id);
+      for (const id of submission.parse(recorded).clip_ids) ids.add(id);
      }
      await save();
     }

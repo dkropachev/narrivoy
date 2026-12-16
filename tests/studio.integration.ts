@@ -12,7 +12,6 @@ import {promisify} from 'node:util';
 import {Client} from 'pg';
 import {wav} from '../generation/narration.js';
 import {sunoReviewPolicy} from '../generation/suno-narration-review.js';
-import {reviewBundleBinding} from '../generation/onboarding-review.js';
 import {readPackage,validateContents} from '../shared/package.js';
 import {hash} from '../shared/io.js';
 
@@ -32,6 +31,7 @@ test('studio sends a manuscript to the local workflow and publishes a package th
  url.searchParams.set('options',`-c search_path=${schema}`);
  process.env.DATABASE_URL=url.href;
  const {pool}=await import('../generation/db.js');
+ const {reviewBundleBinding}=await import('../generation/onboarding-review.js');
  t.after(()=>pool.end());
  for(const file of ['../server/schema.sql','../generation/schema.sql'])await pool.query(await readFile(new URL(file,import.meta.url),'utf8'));
  const dir=await mkdtemp(join(tmpdir(),'narrivoy-onboarding-'));

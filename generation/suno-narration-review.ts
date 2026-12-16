@@ -88,7 +88,9 @@ async function startListening(call: SunoCall, id: string, question: string, sign
  }
 }
 
-class ClipReviewError extends Error {}
+class ClipReviewError extends Error {
+ constructor(message: string, readonly missing = false) { super(message); }
+}
 
 async function listenObservation(request: Promise<unknown>) {
  try { return listen.parse(await request); }
@@ -97,7 +99,7 @@ async function listenObservation(request: Promise<unknown>) {
    throw new ClipReviewError('Suno supplied an invalid listening response.');
   }
   if (error instanceof SunoToolError && ['not_found', 'audio_not_found'].includes(error.reason ?? '')) {
-   throw new ClipReviewError('Suno could not find the clip or its listening request.');
+   throw new ClipReviewError('Suno could not find the clip or its listening request.', true);
   }
   throw error;
  }
@@ -116,13 +118,18 @@ async function reviewPass(call: SunoCall, clipId: string, path: string, question
   // Suno only retains listening requests for one day.
   if (!saved || Date.now() - saved.startedAt >= 24 * 60 * 60 * 1000) {
    observation = await listenObservation(startListening(call, clipId, question, signal));
-   if (observation.audio_id !== clipId) throw Error('Suno listened to a different clip.');
+   if (observation.audio_id !== clipId) throw new ClipReviewError('Suno listened to a different clip.');
    saved = {clipId, listenId: observation.id, startedAt: Date.now(), policy: sunoReviewPolicy, failures: saved?.failures};
    await atomicJson(path, saved);
   }
   for (let poll = 0; poll < 3 && (!observation || observation.status === 'processing'); poll++) {
-   observation = await listenObservation(call('audio-listen-wait', {id: saved.listenId}));
-   if (observation.id !== saved.listenId || observation.audio_id !== clipId) throw Error('Suno returned a different audio review.');
+   try {
+    observation = await listenObservation(call('audio-listen-wait', {id: saved.listenId}));
+   } catch (error) {
+    if (error instanceof ClipReviewError && error.missing) await atomicJson(path, {...saved, startedAt: 0});
+    throw error;
+   }
+   if (observation.id !== saved.listenId || observation.audio_id !== clipId) throw new ClipReviewError('Suno returned a different audio review.');
   }
   if (observation?.status === 'error') {
    const failures = (saved.failures ?? 0) + 1;

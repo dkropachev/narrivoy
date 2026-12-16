@@ -37,6 +37,12 @@ func TestMotionBundleRetainsVerifiedAudioAndUsesEachTakeClock(t *testing.T) {
 	receipt, err := run.artifact("bundle/index.json")
 	must(err)
 	record.Output = &receipt
+	run.data.Config.Narrations = []narrationPair{{Language: "en", Persona: "native"}}
+	must(run.update("bundle", record))
+	if err := animateBundle(context.Background(), root, run, receipt.SHA256, "", true); err == nil || !strings.Contains(err.Error(), "resume onboarding to verify the Suno narration") {
+		t.Fatalf("animation with unchecked Suno audio: %v", err)
+	}
+	record.SunoReviewPolicy = sunoReviewPolicy
 	must(run.update("bundle", record))
 	if err := animateBundle(context.Background(), root, run, receipt.SHA256, "", true); err == nil || !strings.Contains(err.Error(), "approve the text and illustrations") {
 		t.Fatalf("animation without studio approval: %v", err)
