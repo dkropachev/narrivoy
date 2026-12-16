@@ -595,7 +595,7 @@ export function setupOnboarding(session){
   const focused=document.activeElement;
   const awaitsApproval=stage==='awaiting-approval';
   $('approval-shortcut').hidden=!awaitsApproval;
-  $('resume-run').hidden=run.complete||run.running||awaitsApproval;
+  $('resume-run').hidden=run.complete||run.running||awaitsApproval||run.revised;
   $('recheck-bundle').hidden=!run.complete||!!run.revised||['queued','running'].includes(run.milestones?.animation?.state);
   $('stop-run').hidden=!run.running;
   if(focused?.hidden&&['resume-run','recheck-bundle','stop-run','approval-shortcut'].includes(focused.id))$('run-state').focus({preventScroll:true});
@@ -609,12 +609,12 @@ export function setupOnboarding(session){
    animationState&&!['done','skipped'].includes(animationState)?'animation-'+(animationState==='blocked'?'blocked':'pending'):'final';
   $('run-review-tab').hidden=!reviewReady;
   if(reviewReady)$('run-reader-preview').href=readerPreviewLink({runId:id,id:book?.id,title:book?.title??'',author:book?.author});
-  $('review-unavailable').textContent='Review Studio opens when the bundle has been verified.';
+  $('review-unavailable').textContent=run.bundleReviewIssue??'Review Studio opens when the bundle has been verified.';
   if(!reviewReady)pauseReviewStudio();
   showReviewStudio();
   $('run-stages').hidden=!run.stages.length;
   $('approval-empty').textContent='No take is awaiting approval.';
-  $('bundle-empty').textContent='The bundle will appear after manuscript, audio, and timing checks finish.';
+  $('bundle-empty').textContent=run.bundleReviewIssue??'The bundle will appear after manuscript, audio, and timing checks finish.';
   $('catalog-title').required=(run.bundle?.stories.length??0)>1;
   if(!$('publish-run').open){
    if(!$('book-author').value)$('book-author').value=book?.author??'';

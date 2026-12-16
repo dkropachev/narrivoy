@@ -47,6 +47,7 @@ const receipt = z.object({
  clipId: z.uuid(),
  listenId: z.string().min(1),
  startedAt: z.number(),
+ failures: z.number().int().nonnegative().optional(),
  policy: z.string().optional(),
  findings: z.array(z.string()).optional(),
  answer: z.string().optional(),
@@ -95,26 +96,35 @@ async function reviewPass(call: SunoCall, clipId: string, path: string, question
  if (saved?.policy !== sunoReviewPolicy) saved = undefined;
  if (saved?.findings) return {listenId: saved.listenId, findings: saved.findings};
 
- let observation: z.infer<typeof listen> | undefined;
- // Suno only retains listening requests for one day.
- if (!saved || Date.now() - saved.startedAt >= 24 * 60 * 60 * 1000) {
-  observation = await startListening(call, clipId, question, signal);
-  if (observation.audio_id !== clipId) throw Error('Suno listened to a different clip.');
-  saved = {clipId, listenId: observation.id, startedAt: Date.now(), policy: sunoReviewPolicy};
-  await atomicJson(path, saved);
+ for (;;) {
+  let observation: z.infer<typeof listen> | undefined;
+  // Suno only retains listening requests for one day.
+  if (!saved || Date.now() - saved.startedAt >= 24 * 60 * 60 * 1000) {
+   observation = await startListening(call, clipId, question, signal);
+   if (observation.audio_id !== clipId) throw Error('Suno listened to a different clip.');
+   saved = {clipId, listenId: observation.id, startedAt: Date.now(), policy: sunoReviewPolicy, failures: saved?.failures};
+   await atomicJson(path, saved);
+  }
+  for (let poll = 0; poll < 3 && (!observation || observation.status === 'processing'); poll++) {
+   observation = listen.parse(await call('audio-listen-wait', {id: saved.listenId}));
+   if (observation.id !== saved.listenId || observation.audio_id !== clipId) throw Error('Suno returned a different audio review.');
+  }
+  if (observation?.status === 'error') {
+   const failures = (saved.failures ?? 0) + 1;
+   if (failures < 2) {
+    saved = {...saved, startedAt: 0, failures};
+    await atomicJson(path, saved);
+    continue;
+   }
+   const findings = [`Suno voice-effects review failed after retry: ${observation.error ?? 'no reason given'}.`];
+   await atomicJson(path, {...saved, failures, findings});
+   return {listenId: saved.listenId, findings};
+  }
+  if (observation?.status !== 'complete') throw Error(`Suno voice-effects review is pending for ${clipId}. Resume to continue the same check.`);
+  const findings = reviewFindings(observation.answer);
+  await atomicJson(path, {...saved, answer: observation.answer, findings});
+  return {listenId: saved.listenId, findings};
  }
- for (let poll = 0; poll < 3 && (!observation || observation.status === 'processing'); poll++) {
-  observation = listen.parse(await call('audio-listen-wait', {id: saved.listenId}));
-  if (observation.id !== saved.listenId || observation.audio_id !== clipId) throw Error('Suno returned a different audio review.');
- }
- if (observation?.status === 'error') {
-  await atomicJson(path, {...saved, startedAt: 0});
-  throw Error(`Suno voice-effects review failed for ${clipId}: ${observation.error ?? 'no reason given'}. Resume to retry.`);
- }
- if (observation?.status !== 'complete') throw Error(`Suno voice-effects review is pending for ${clipId}. Resume to continue the same check.`);
- const findings = reviewFindings(observation.answer);
- await atomicJson(path, {...saved, answer: observation.answer, findings});
- return {listenId: saved.listenId, findings};
 }
 
 /** Require both listening passes to clear pacing and background sound before offering a take. */

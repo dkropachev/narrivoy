@@ -103,7 +103,9 @@ export async function planSunoNarration(settings: Settings) {
 
 export function promptNarrationRequest(targetLanguage: string, persona: string, text: string, title: string, duration: number,
  deliveryNotes?: string, model: SunoModel = defaultModel) {
- const languageName = names.of(targetLanguage) ?? targetLanguage;
+ let languageName = targetLanguage;
+ try { languageName = names.of(targetLanguage) ?? targetLanguage; }
+ catch (error) { if (!(error instanceof RangeError)) throw error; }
  const tone = Object.hasOwn(directions, persona) ? directions[persona] : '';
  const delivery = deliveryNotes?.trim().slice(0, 1000);
  return {

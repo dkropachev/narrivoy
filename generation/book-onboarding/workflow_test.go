@@ -478,6 +478,9 @@ func TestOfflineBundleInterruptedResume(t *testing.T) {
 	if f.narratorCalls != afterFirst+2 {
 		t.Fatal("completed narration recontacted the provider")
 	}
+	if saved.data.Stages["bundle"].SunoReviewPolicy != sunoReviewPolicy {
+		t.Fatal("completed Suno bundle did not retain its listening policy")
+	}
 	var index struct {
 		Stories []storyBundle `json:"stories"`
 	}

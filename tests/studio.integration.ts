@@ -89,12 +89,14 @@ test('studio sends a manuscript to the local workflow and publishes a package th
   const recorded=JSON.parse(await readFile(manifestPath,'utf8'));
   assert.equal(recorded.config.narrationProvider,'suno');
   const pendingPassage='story-001/narration/es/codex-subscription/section-0001-passage-001';
-  const pending={status:'blocked',pendingSunoDownloadIds:[clip],downloadApproval:{clipId:clip,reason:'Suno requires a download credit for this take'}};
+  const pending={status:'blocked',error:'Suno requires explicit approval',pendingSunoDownloadIds:[clip],downloadApproval:{clipId:clip,reason:'Suno requires a download credit for this take'}};
   recorded.stages[pendingPassage]=pending;
   await writeFile(manifestPath,JSON.stringify(recorded));
   const staleStatus=await request('GET',`/${launchedId}`);
   assert.equal(staleStatus.statusCode,200,staleStatus.body);
-  assert.equal(staleStatus.json().stages.find((stage:{name:string})=>stage.name===pendingPassage).pendingSunoDownloadIds,undefined);
+  const stalePassage=staleStatus.json().stages.find((stage:{name:string})=>stage.name===pendingPassage);
+  assert.equal(stalePassage.pendingSunoDownloadIds,undefined);
+  assert.match(stalePassage.error,/Resume onboarding/);
   assert.equal((await request('POST',`/${launchedId}/resume`,{clip})).statusCode,409);
   recorded.stages[pendingPassage]={...pending,sunoReviewPolicy};
   await writeFile(manifestPath,JSON.stringify(recorded));
@@ -130,13 +132,26 @@ test('studio sends a manuscript to the local workflow and publishes a package th
     narrations:[{language:'es',persona:'fixture-voice',narration:'narration.wav',sound:'sound.wav',music:'music.wav',timeline:'timeline.json'}],
    }],
   });
-  await writeFile(join(folder,'manifest.json'),JSON.stringify({runId:id,sourceName:'campana.txt',config:{bookId,sourceLanguage:'es'},stages:{
+  const completedManifest={runId:id,sourceName:'campana.txt',config:{bookId,sourceLanguage:'es',
+   narrations:[{language:'es',persona:'fixture-voice'}]},stages:{
    bundle:{status:'complete',output:{path:'bundle/index.json',sha256:hash(bundleIndex)},
     artifacts:Object.entries(previewFiles).map(([path,body])=>({path:`bundle/${path}`,sha256:hash(body)})),
    },
-  }}));
+  }};
+  const completedPath=join(folder,'manifest.json');
+  await writeFile(completedPath,JSON.stringify(completedManifest));
   await writeFile(join(bundle,'index.json'),bundleIndex);
   await Promise.all(Object.entries(previewFiles).map(([path,body])=>writeFile(join(bundle,path),body)));
+  const staleBundle=(await request('GET',`/${id}`)).json();
+  assert.equal(staleBundle.complete,false);
+  assert.equal(staleBundle.bundle,null);
+  assert.match(staleBundle.bundleReviewIssue,/Resume onboarding/);
+  assert.equal((await request('GET',`/${id}/asset?path=narration.wav`)).statusCode,409);
+  assert.equal((await request('GET',`/${id}/bundle`)).statusCode,409);
+  assert.equal((await request('POST',`/${id}/reader-preview`,{})).statusCode,409);
+  await writeFile(completedPath,JSON.stringify({...completedManifest,stages:{
+   bundle:{...completedManifest.stages.bundle,sunoReviewPolicy},
+  }}));
   assert.equal((await request('GET',`/${id}/asset?path=source.txt`)).body,manuscript);
   assert.equal((await request('GET',`/${id}/asset?path=..%2Fmanifest.json`)).statusCode,404);
   const archive=await request('GET',`/${id}/bundle`);

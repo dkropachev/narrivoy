@@ -45,12 +45,27 @@ const recordedStage=z.object({status:z.string(),inputSha256:z.string().optional(
  artifacts:z.array(artifact).optional(),output:artifact.optional(),
  downloadApproval:z.object({clipId,reason:z.string()}).optional()}).transform(stage=>{
  if(stage.sunoReviewPolicy!==sunoReviewPolicy){
+  if(stage.downloadApproval||stage.pendingSunoDownloadIds?.length){
+   stage.error='Resume onboarding to check Suno takes before approving downloads.';
+  }
   delete stage.pendingSunoDownloadIds;
   delete stage.downloadApproval;
  }
  return stage;
 });
-const manifest=z.object({runId,bundleRevision:artifact.shape.sha256.optional(),sourceName:z.string(),config:z.object({bookId:slug,sourceLanguage:language,narrations:z.array(z.object({language,persona:slug})).optional()}),stages:z.record(z.string(),recordedStage)});
+const manifest=z.object({runId,bundleRevision:artifact.shape.sha256.optional(),sourceName:z.string(),config:z.object({
+ bookId:slug,sourceLanguage:language,narrationProvider:z.string().optional(),
+ narrations:z.array(z.object({language,persona:slug,reference:z.string().optional()})).optional(),
+}),stages:z.record(z.string(),recordedStage)});
+
+function bundleReviewIssue({config,stages,bundleRevision}:z.infer<typeof manifest>){
+ if(!stages.bundle?.output||stages.bundle.sunoReviewPolicy===sunoReviewPolicy||!config.narrations?.length)return;
+ // Older Codex presets were saved without a provider name or reference.
+ if(config.narrationProvider==='codex'||(!config.narrationProvider&&
+  config.narrations.every(pair=>pair.persona==='codex-subscription'&&!pair.reference)))return;
+ return bundleRevision?'Start a new run to verify the Suno narration under the current listening checks.'
+  :'Resume onboarding to verify the Suno narration under the current listening checks.';
+}
 const animationRequest=z.object({base:artifact.shape.sha256,state:z.enum(['queued','failed','done']),editorial:artifact.shape.sha256.optional()});
 const pictureAnimations=z.object({base:artifact.shape.sha256,pictures:z.record(z.string(),animationRequest.shape.state)});
 const animationPlan=z.object({sections:z.array(z.object({
@@ -182,6 +197,8 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
 
  async function completedIndex(id:string,readVerifiedRevision=false) {
   const {dir,state}=await load(id);
+  const reviewIssue=bundleReviewIssue(state);
+  if(reviewIssue)throw new HttpError(409,reviewIssue);
   // Readers can serve immutable revisions during generation or backup.
   if(state.stages.bundle?.status!=='complete'||(!(readVerifiedRevision&&state.bundleRevision)&&await onboardingRunning(id,dir,state))){
    throw new HttpError(409,'Wait for all stories to finish');
@@ -286,7 +303,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
  async function milestones(dir:string,state:z.infer<typeof manifest>,running:boolean,index?:z.infer<typeof bundleIndex>){
   const revision=state.bundleRevision?{directory:bundleRoot(dir,state),artifacts:state.stages.bundle?.artifacts??[]}:undefined;
   const checks=await onboardingMilestones(dir,state.config,state.stages,running,revision);
-  if(!index&&!running&&state.stages.bundle?.status==='complete'){
+  if(!index&&!running&&!bundleReviewIssue(state)&&state.stages.bundle?.status==='complete'){
    const parsed=bundleIndex.safeParse(await optionalJSON(join(bundleRoot(dir,state),'index.json')));
    if(parsed.success)index=parsed.data;
   }
@@ -367,6 +384,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
     if(!entry.isDirectory()||!runId.safeParse(entry.name).success||workers.has(entry.name)||animationStarts.has(entry.name))continue;
     try{
      const {dir,state}=await load(entry.name);
+     if(bundleReviewIssue(state))continue;
      const binding=reviewBundleBinding(state.stages);
      if(!binding)continue;
      if(await access(join(dir,`studio-editorial-${binding}.json`)).then(()=>true,()=>false)){
@@ -458,14 +476,15 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
   const {id}=idParam.parse(req.params);
   const {dir,state}=await load(id);
   const running=await onboardingRunning(id,dir,state);
-  const index=bundleIndex.safeParse(await optionalJSON(join(bundleRoot(dir,state),'index.json')));
+  const reviewIssue=bundleReviewIssue(state);
+  const index=reviewIssue?undefined:bundleIndex.safeParse(await optionalJSON(join(bundleRoot(dir,state),'index.json')));
   const stages=Object.entries(state.stages).map(([name,stage])=>({name,...stage,status:!running&&stage.status==='running'?'interrupted':stage.status}));
-  const complete=!running&&state.stages.bundle?.status==='complete'&&index.success&&index.data.incompleteStories.length===0;
+  const complete=!running&&state.stages.bundle?.status==='complete'&&!!index?.success&&index.data.incompleteStories.length===0;
   const publication=await optionalJSON(join(dir,'studio-publication.json'));
   return {id,sourceName:state.sourceName,bookId:state.config.bookId,sourceLanguage:state.config.sourceLanguage,running,complete,stages,
    revised:!!state.bundleRevision,
-   stage:runPhase(state.stages,running),milestones:await milestones(dir,state,running,index.success?index.data:undefined),
-   reviewBinding:complete?reviewBundleBinding(state.stages):undefined,bundle:index.success?index.data:null,
+   stage:runPhase(state.stages,running),milestones:await milestones(dir,state,running,index?.success?index.data:undefined),
+   reviewBinding:complete?reviewBundleBinding(state.stages):undefined,bundle:index?.success?index.data:null,bundleReviewIssue:reviewIssue,
    publication,log:running?'':await logTail(dir)};
  });
 
@@ -521,6 +540,8 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    return reply.type(contentTypes[extname(path)]).send(createReadStream((await run.verifiedFile(path)).file));
   }
   const {dir,state}=await load(id);
+  const reviewIssue=bundleReviewIssue(state);
+  if(reviewIssue)throw new HttpError(409,reviewIssue);
   const root=bundleRoot(dir,state);
   if(state.bundleRevision){
    const run=await completedIndex(id);

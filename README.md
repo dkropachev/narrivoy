@@ -171,9 +171,9 @@ metadata defines scene ranges, performance directions, selected score briefs,
 deliberate silence and visual continuity. Exact phrase anchors in each approved
 translation drive cues inside scenes without changing recording passages.
 Metadata also guides illustration layers, synthesized sound effects,
-instrumental scores, and Suno v6 Cover narration. Faster Whisper verifies every downloaded passage
-against its approved script before the command assembles the complete narration
-and times the separate sound and music tracks.
+instrumental scores, and text-only Suno v6 narration. Both listening checks
+must clear a take before Faster Whisper verifies it against the approved script.
+The command assembles the narration and times the separate sound and music tracks.
 
 Run from the repository root on Linux with Go 1.23 or newer, Node.js, Python
 3.10 or newer, Poppler (`pdftotext` and `pdfimages`), and FFmpeg. Set up the

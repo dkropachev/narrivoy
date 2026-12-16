@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {execFile} from 'node:child_process';
+import {execFile, spawnSync} from 'node:child_process';
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -7,7 +7,7 @@ import {test, type TestContext} from 'node:test';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {atomicJson} from '../shared/io.js';
-import {generateSunoPassage, planSunoNarration} from '../generation/reference-narration.js';
+import {generateSunoPassage, planSunoNarration, promptNarrationRequest} from '../generation/reference-narration.js';
 import {SunoToolError,type SunoCall} from '../generation/suno.js';
 import {reviewSunoNarrationAudio, sunoReviewPolicy} from '../generation/suno-narration-review.js';
 
@@ -104,6 +104,11 @@ test('rejects reference and voice fields in fresh or retained Suno requests befo
 });
 
 
+test('keeps an onboarding language tag when display names do not support it', () => {
+ const request = promptNarrationRequest('en-gb-oed', 'darya', 'A sentence.', 'Story', 40);
+ assert.match(request.style, /native en-gb-oed speaker/);
+});
+
 test('resumes the listening request and rejects echo, reverb, and uncertain doubling', async t => {
  const {English} = await plan(t);
  const path = join(English.output, 'review.json');
@@ -166,9 +171,9 @@ test('rechecks old reviews and blocks defects found by the second pass', async t
    return {id: 'screen', audio_id: take, status: 'complete', answer: JSON.stringify(clearedListening)};
   }
   assert.match(questions[1], /faint chime.*drawn-out gaps.*backgroundMusic, soundEffects, distractingPauses/);
-  return {id: 'quiet', audio_id: take, status: 'complete', answer: JSON.stringify({...clearedListening, soundEffects: 'uncertain', distractingPauses: 'audible'})};
+  return {id: 'quiet', audio_id: take, status: 'complete', answer: JSON.stringify({...clearedListening, backgroundMusic: 'audible', soundEffects: 'uncertain', distractingPauses: 'audible'})};
  };
- const expected = ['Could not rule out sound effects or background ambience in narration.', 'Distracting pauses in narration.'];
+ const expected = ['Audible background music in narration.', 'Could not rule out sound effects or background ambience in narration.', 'Distracting pauses in narration.'];
  assert.deepEqual(await reviewSunoNarrationAudio(call, take, path), expected);
  assert.deepEqual(await reviewSunoNarrationAudio(call, take, path), expected);
  assert.equal(questions.length, 2);
@@ -221,8 +226,12 @@ createInterface({input: process.stdin}).on('line', line => {
     }
     case 'audio-wait': value = {clips: args.ids.map(id => ({id, song_url: 'https://suno.com/song/'+id,
      status: 'complete', metadata: {model: 'v6', duration: 20}}))}; break;
-    case 'audio-listen': value = {id: args.question.includes('Listen again') ? 'second' : 'first',
-     audio_id: args.id, status: 'complete', answer: JSON.stringify({...clear, echo: args.id === early ? 'audible' : 'none'})}; break;
+    case 'audio-listen':
+     value = args.id === early && process.env.NARRIVOY_TEST_SUNO_LISTEN_ERROR
+      ? {id: 'error-'+id, audio_id: args.id, status: 'error', error: 'analysis failed'}
+      : {id: args.question.includes('Listen again') ? 'second' : 'first', audio_id: args.id, status: 'complete',
+        answer: JSON.stringify({...clear, echo: args.id === early ? 'audible' : 'none'})};
+     break;
     case 'audio-download':
      if (args.id !== later) throw Error('Attempted to download the rejected take');
      if (args.confirm) {
@@ -244,24 +253,27 @@ createInterface({input: process.stdin}).on('line', line => {
 }
 
 const execute = promisify(execFile);
+const ffToolsAvailable = ['ffmpeg', 'ffprobe'].every(tool => spawnSync(tool, ['-version'], {stdio: 'ignore'}).status === 0);
+const bridgePrerequisites = {skip: !ffToolsAvailable && 'FFmpeg and FFprobe are required'};
 test('generation continues after a rejected passage and prints later cleared takes', async t => {
  const {settings} = await plan(t);
  await atomicJson(join(settings.book, 'reader-draft.json'), {id: 'book', version: 1, editions: {
   en: {passages: [{id: 'first', text: 'First passage.'}, {id: 'second', text: 'Second passage.'}]},
  }});
- const env = await mockSuno(settings.book);
+ const env = {...await mockSuno(settings.book), NARRIVOY_TEST_SUNO_LISTEN_ERROR: '1'};
  const cli = fileURLToPath(new URL('../generation/reference-narration.ts', import.meta.url));
  await assert.rejects(execute(process.execPath, ['--import', 'tsx', cli, settings.book,
   '--language', 'en', '--persona', 'darya', '--generate'], {env, timeout: 15_000}), (error: unknown) => {
   const {stdout, stderr} = error as {stdout: string; stderr: string};
   assert.ok(stdout.includes(song(source)), `stdout: ${stdout}; stderr: ${stderr}`);
   assert.ok(!stdout.includes(song(take)));
+  assert.match(stderr, /Suno voice-effects review failed after retry: analysis failed/);
   assert.match(stderr, /No Suno take cleared both listening checks for: first/);
   return true;
  });
 });
 
-test('a failed onboarding resume preserves only current pending download approvals', async t => {
+test('a failed onboarding resume preserves only current pending download approvals', bridgePrerequisites, async t => {
  const {settings} = await plan(t);
  const env = {...await mockSuno(settings.book), NARRIVOY_TEST_SUNO_UNAVAILABLE: '1'};
  const bridge = fileURLToPath(new URL('../generation/book-onboarding-bridge.ts', import.meta.url));
@@ -280,7 +292,7 @@ test('a failed onboarding resume preserves only current pending download approva
  }
 });
 
-test('resuming a second-batch approval passes the rejected first batch', async t => {
+test('resuming a second-batch approval passes the rejected first batch', bridgePrerequisites, async t => {
  const {settings} = await plan(t);
  const env = {...await mockSuno(settings.book), NARRIVOY_TEST_SUNO_BATCHES: '1'};
  const bridge = fileURLToPath(new URL('../generation/book-onboarding-bridge.ts', import.meta.url));
