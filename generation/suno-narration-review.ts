@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {z} from 'zod';
 import {atomicJson, readJson} from '../shared/io.js';
-import {SunoToolError,type SunoCall} from './suno.js';
+import {SunoToolError,SunoToolResponseError,type SunoCall} from './suno.js';
 
 export const sunoReviewPolicy = readFileSync(new URL('./book-onboarding/suno-review-policy.txt', import.meta.url), 'utf8').trim();
 
@@ -95,7 +95,7 @@ class ClipReviewError extends Error {
 async function listenObservation(request: Promise<unknown>) {
  try { return listen.parse(await request); }
  catch (error) {
-  if (error instanceof z.ZodError || error instanceof SyntaxError) {
+  if (error instanceof SunoToolResponseError || error instanceof z.ZodError || error instanceof SyntaxError) {
    throw new ClipReviewError('Suno supplied an invalid listening response.');
   }
   if (error instanceof SunoToolError && ['not_found', 'audio_not_found'].includes(error.reason ?? '')) {

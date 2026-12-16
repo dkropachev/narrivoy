@@ -22,6 +22,8 @@ export class SunoToolError extends Error {
  }
 }
 
+export class SunoToolResponseError extends Error {}
+
 const response = z.object({
  id: z.number(),
  result: z.unknown().optional(),
@@ -96,7 +98,7 @@ export async function withSuno<T>(cwd: string, signal: AbortSignal, work: (call:
    const message = result.content?.find(item => item.type === 'text')?.text;
    if (result.isError) throw new SunoToolError(tool, message);
    if (result.structuredContent != null) return result.structuredContent;
-   if (!message) throw new Error(`Suno ${tool} returned no result.`);
+   if (!message) throw new SunoToolResponseError(`Suno ${tool} returned no result.`);
    return JSON.parse(message);
   });
  } finally {

@@ -280,6 +280,10 @@ createInterface({input: process.stdin}).on('line', line => {
     case 'audio-wait': value = {clips: args.ids.map(id => ({id, song_url: 'https://suno.com/song/'+id,
      status: 'complete', metadata: {model: 'v6', duration: 20}}))}; break;
     case 'audio-listen':
+     if (args.id === early && process.env.NARRIVOY_TEST_SUNO_EMPTY_RESULT) {
+      process.stdout.write(JSON.stringify({id, result: {content: []}})+'\\n');
+      return;
+     }
      value = args.id === early && process.env.NARRIVOY_TEST_SUNO_LISTEN_ERROR
       ? {id: 'error-'+id, audio_id: args.id, status: 'error', error: 'analysis failed'}
       : {id: args.question.includes('Listen again') ? 'second' : 'first', audio_id: args.id, status: 'complete',
@@ -312,19 +316,22 @@ createInterface({input: process.stdin}).on('line', line => {
 const execute = promisify(execFile);
 const ffToolsAvailable = ['ffmpeg', 'ffprobe'].every(tool => spawnSync(tool, ['-version'], {stdio: 'ignore'}).status === 0);
 const bridgePrerequisites = {skip: !ffToolsAvailable && 'FFmpeg and FFprobe are required'};
-test('generation continues after a rejected passage and prints later cleared takes', async t => {
+for (const emptyResult of [false, true]) test(emptyResult
+ ? 'generation continues after an empty listening result'
+ : 'generation continues after a rejected passage and prints later cleared takes', async t => {
  const {settings} = await plan(t);
  await atomicJson(join(settings.book, 'reader-draft.json'), {id: 'book', version: 1, editions: {
   en: {passages: [{id: 'first', text: 'First passage.'}, {id: 'second', text: 'Second passage.'}]},
  }});
- const env = {...await mockSuno(settings.book), NARRIVOY_TEST_SUNO_LISTEN_ERROR: '1'};
+ const env = {...await mockSuno(settings.book),
+  [emptyResult?'NARRIVOY_TEST_SUNO_EMPTY_RESULT':'NARRIVOY_TEST_SUNO_LISTEN_ERROR']: '1'};
  const cli = fileURLToPath(new URL('../generation/reference-narration.ts', import.meta.url));
  await assert.rejects(execute(process.execPath, ['--import', 'tsx', cli, settings.book,
   '--language', 'en', '--persona', 'darya', '--generate'], {env, timeout: 15_000}), (error: unknown) => {
   const {stdout, stderr} = error as {stdout: string; stderr: string};
   assert.ok(stdout.includes(song(source)), `stdout: ${stdout}; stderr: ${stderr}`);
   assert.ok(!stdout.includes(song(take)));
-  assert.match(stderr, /Suno voice-effects review failed after retry: analysis failed/);
+  assert.match(stderr, emptyResult?/invalid listening response/:/Suno voice-effects review failed after retry: analysis failed/);
   assert.match(stderr, /No Suno take cleared both listening checks for: first/);
   return true;
  });
