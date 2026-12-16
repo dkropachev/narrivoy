@@ -326,6 +326,17 @@ func running(dir string) (bool, error) {
 	return false, err
 }
 
+type commandError struct {
+	name string
+	exit *exec.ExitError
+}
+
+func (e *commandError) Error() string {
+	return fmt.Sprintf("%s: %s", e.name, strings.TrimSpace(string(e.exit.Stderr)))
+}
+
+func (e *commandError) Unwrap() error { return e.exit }
+
 func command(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM, Setpgid: true}
@@ -335,7 +346,7 @@ func command(ctx context.Context, name string, args ...string) ([]byte, error) {
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
-			return data, fmt.Errorf("%s: %s", name, strings.TrimSpace(string(exit.Stderr)))
+			return data, &commandError{name, exit}
 		}
 		return data, fmt.Errorf("%s: %w", name, err)
 	}

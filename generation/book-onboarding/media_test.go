@@ -429,3 +429,32 @@ func TestResumeNarrationRetainsPassagesAfterRejection(t *testing.T) {
 		t.Fatalf("assembled passages out of order: %v", takes)
 	}
 }
+
+func TestNarrationStopsAfterSunoListeningQuota(t *testing.T) {
+	f, _, editor, media := setupFixture(t, "The cat paused. The bell rang.")
+	story := storyPlan{ID: "story-001", Title: "The cat"}
+	metadata := approvedMetadata{Story: story, Sections: []sectionMetadata{{}}}
+	source := []sectionSource{{Passages: []string{"The cat paused.", "The bell rang."}}}
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := os.WriteFile(filepath.Join(bin, "node"), []byte("#!/bin/sh\necho 'audio-listen: quota_exceeded' >&2\nexit 75\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b := &bridge{project: bin}
+	calls := 0
+	media.narrate = func(ctx context.Context, request, _ string) error {
+		calls++
+		return b.call(ctx, "narrate", request)
+	}
+	pair := f.state.data.Config.Narrations[0]
+	_, err := createNarration(context.Background(), f.state, editor, media, source, metadata, pair, nil)
+	if !errors.Is(err, errSunoListeningQuota) || calls != 1 {
+		t.Fatalf("narration error = %v, bridge calls = %d", err, calls)
+	}
+	if err := os.Remove(filepath.Join(bin, "node")); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.call(context.Background(), "narrate", ""); err != errSunoListeningQuota {
+		t.Fatalf("another narration started after the quota response: %v", err)
+	}
+}

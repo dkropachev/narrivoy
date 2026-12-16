@@ -382,7 +382,7 @@ func cli(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, team.Close()) }()
-	b := bridge{project}
+	b := &bridge{project: project}
 	p := providers{media: media, mix: b.mix, narrate: func(ctx context.Context, request, _ string) error {
 		return b.call(ctx, "narrate", request)
 	}}

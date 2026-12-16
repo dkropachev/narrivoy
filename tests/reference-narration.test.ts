@@ -217,6 +217,23 @@ test('withholds a malformed per-clip analysis and surfaces account-wide failures
  }, take, path), /quota_exceeded/);
 });
 
+test('rechecks only the listening pass that returned an unusable verdict', async t => {
+ const {English} = await plan(t);
+ const path = join(English.output, 'bad-quiet-verdict.json');
+ let requests = 0;
+ const call: SunoCall = async tool => {
+  assert.equal(tool, 'audio-listen');
+  return {
+   id: `analysis-${++requests}`, audio_id: take, status: 'complete',
+   answer: requests === 2 ? 'The voice sounds fine.' : JSON.stringify(clearedListening),
+  };
+ };
+ assert.deepEqual(await reviewSunoNarrationAudio(call, take, path), ['Suno returned an unreadable voice-effects verdict.']);
+ assert.equal(requests, 2);
+ assert.deepEqual(await reviewSunoNarrationAudio(call, take, path), []);
+ assert.equal(requests, 3);
+});
+
 test('resuming after a missing listening request starts a new review', async t => {
  const {English} = await plan(t);
  const path = join(English.output, 'lost-listen.json');
@@ -274,12 +291,17 @@ createInterface({input: process.stdin}).on('line', line => {
     case 'audio-create': {
      if (process.env.NARRIVOY_TEST_SUNO_RESUMING) throw Error('Resume created a new batch');
      const first = process.env.NARRIVOY_TEST_SUNO_BATCHES ? ++batch === 1 : args.lyrics.startsWith('First');
-     value = {clip_ids: [first ? early : later]};
+     value = {clip_ids: first && process.env.NARRIVOY_TEST_SUNO_EMPTY_RESULT ? [early, later] : [first ? early : later]};
      break;
     }
     case 'audio-wait': value = {clips: args.ids.map(id => ({id, song_url: 'https://suno.com/song/'+id,
      status: 'complete', metadata: {model: 'v6', duration: 20}}))}; break;
     case 'audio-listen':
+     if (process.env.NARRIVOY_TEST_SUNO_LISTEN_QUOTA) {
+      process.stdout.write(JSON.stringify({id, result: {isError: true,
+       content: [{type: 'text', text: JSON.stringify({reason: 'quota_exceeded'})}]}})+'\\n');
+      return;
+     }
      if (args.id === early && process.env.NARRIVOY_TEST_SUNO_EMPTY_RESULT) {
       process.stdout.write(JSON.stringify({id, result: {content: []}})+'\\n');
       return;
@@ -316,25 +338,36 @@ createInterface({input: process.stdin}).on('line', line => {
 const execute = promisify(execFile);
 const ffToolsAvailable = ['ffmpeg', 'ffprobe'].every(tool => spawnSync(tool, ['-version'], {stdio: 'ignore'}).status === 0);
 const bridgePrerequisites = {skip: !ffToolsAvailable && 'FFmpeg and FFprobe are required'};
-for (const emptyResult of [false, true]) test(emptyResult
- ? 'generation continues after an empty listening result'
- : 'generation continues after a rejected passage and prints later cleared takes', async t => {
+test('generation continues after a rejected passage and prints later cleared takes', async t => {
  const {settings} = await plan(t);
  await atomicJson(join(settings.book, 'reader-draft.json'), {id: 'book', version: 1, editions: {
   en: {passages: [{id: 'first', text: 'First passage.'}, {id: 'second', text: 'Second passage.'}]},
  }});
- const env = {...await mockSuno(settings.book),
-  [emptyResult?'NARRIVOY_TEST_SUNO_EMPTY_RESULT':'NARRIVOY_TEST_SUNO_LISTEN_ERROR']: '1'};
+ const env = {...await mockSuno(settings.book), NARRIVOY_TEST_SUNO_LISTEN_ERROR: '1'};
  const cli = fileURLToPath(new URL('../generation/reference-narration.ts', import.meta.url));
  await assert.rejects(execute(process.execPath, ['--import', 'tsx', cli, settings.book,
   '--language', 'en', '--persona', 'darya', '--generate'], {env, timeout: 15_000}), (error: unknown) => {
   const {stdout, stderr} = error as {stdout: string; stderr: string};
   assert.ok(stdout.includes(song(source)), `stdout: ${stdout}; stderr: ${stderr}`);
   assert.ok(!stdout.includes(song(take)));
-  assert.match(stderr, emptyResult?/invalid listening response/:/Suno voice-effects review failed after retry: analysis failed/);
+  assert.match(stderr, /Suno voice-effects review failed after retry: analysis failed/);
   assert.match(stderr, /No Suno take cleared both listening checks for: first/);
   return true;
  });
+});
+
+test('generation checks the next take after an empty listening result', async t => {
+ const {settings} = await plan(t);
+ await atomicJson(join(settings.book, 'reader-draft.json'), {id: 'book', version: 1, editions: {
+  en: {passages: [{id: 'first', text: 'First passage.'}]},
+ }});
+ const env = {...await mockSuno(settings.book), NARRIVOY_TEST_SUNO_EMPTY_RESULT: '1'};
+ const cli = fileURLToPath(new URL('../generation/reference-narration.ts', import.meta.url));
+ const {stdout, stderr} = await execute(process.execPath, ['--import', 'tsx', cli, settings.book,
+  '--language', 'en', '--persona', 'darya', '--generate'], {env, timeout: 15_000});
+ assert.ok(stdout.includes(song(source)), `stdout: ${stdout}; stderr: ${stderr}`);
+ assert.ok(!stdout.includes(song(take)));
+ assert.match(stderr, /invalid listening response/);
 });
 
 test('a failed onboarding resume preserves only current pending download approvals', bridgePrerequisites, async t => {
@@ -354,6 +387,9 @@ test('a failed onboarding resume preserves only current pending download approva
   assert.deepEqual(actual.pending, pending);
   assert.equal(actual.sunoReviewPolicy, sunoReviewPolicy);
  }
+ await assert.rejects(execute(process.execPath, ['--import', 'tsx', bridge, 'narrate', request],
+  {env: {...env, NARRIVOY_TEST_SUNO_UNAVAILABLE: '', NARRIVOY_TEST_SUNO_LISTEN_QUOTA: '1'}, timeout: 15_000}),
+  {code: 75, message: /Suno audio-listen: .*quota_exceeded/});
 });
 
 for (const outage of [false, true]) test(outage

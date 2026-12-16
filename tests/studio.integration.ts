@@ -163,10 +163,15 @@ test('studio sends a manuscript to the local workflow and publishes a package th
   }));
   const resumed=await request('POST',`/${id}/resume`,{});
   assert.equal(resumed.statusCode,202,resumed.body);
+  let resumedStatus;
   for(let attempt=0;attempt<100;attempt++){
-   if(!(await request('GET',`/${id}`)).json().running)break;
+   const response=await request('GET',`/${id}`);
+   assert.equal(response.statusCode,200,response.body);
+   resumedStatus=response.json();
+   if(!resumedStatus.running)break;
    await delay(100);
   }
+  assert.equal(resumedStatus?.running,false);
   await writeFile(completedPath,JSON.stringify({...completedManifest,stages:{
    bundle:{...completedManifest.stages.bundle,sunoReviewPolicy},
   }}));

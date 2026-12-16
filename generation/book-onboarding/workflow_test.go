@@ -386,7 +386,7 @@ func setupFixture(t *testing.T, text string) (*fixture, *sdk.Orchestrator, engin
 			t.Error(err)
 		}
 	})
-	return f, team, e, providers{f, bridge{project}.mix, f.narrate}
+	return f, team, e, providers{f, (&bridge{project: project}).mix, f.narrate}
 }
 
 func TestSpanningNovelAndAnthology(t *testing.T) {

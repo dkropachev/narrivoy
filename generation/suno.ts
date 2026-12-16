@@ -9,7 +9,7 @@ export class SunoToolError extends Error {
  readonly reason?: string;
  readonly retryAfterSeconds?: number;
 
- constructor(tool: string, message?: string) {
+ constructor(readonly tool: string, message?: string) {
   super(`Suno ${tool}: ${message?.slice(0, 500) || 'request failed'}`);
   if (!message) return;
   let detail: unknown;

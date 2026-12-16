@@ -12,10 +12,12 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	sdk "github.com/dkropachev/universal-ai-sdk"
 )
@@ -32,16 +34,27 @@ type renderCue struct {
 	SpeechRelative bool    `json:"speechRelative,omitempty"`
 }
 
+var errSunoListeningQuota = errors.New("Suno listening quota exhausted")
+
 type bridge struct {
-	project string
+	project        string
+	listeningQuota atomic.Bool
 }
 
-func (b bridge) call(ctx context.Context, action, request string) error {
+func (b *bridge) call(ctx context.Context, action, request string) error {
+	if action == "narrate" && b.listeningQuota.Load() {
+		return errSunoListeningQuota
+	}
 	_, err := command(ctx, "node", "--import", "tsx", filepath.Join(b.project, "generation", "book-onboarding-bridge.ts"), action, request)
+	var exit *exec.ExitError
+	if action == "narrate" && errors.As(err, &exit) && exit.ExitCode() == 75 {
+		b.listeningQuota.Store(true)
+		return fmt.Errorf("%w: %v", errSunoListeningQuota, err)
+	}
 	return err
 }
 
-func (b bridge) mix(ctx context.Context, request, output string, duration int, cues []renderCue, narration string) error {
+func (b *bridge) mix(ctx context.Context, request, output string, duration int, cues []renderCue, narration string) error {
 	if cues == nil {
 		cues = []renderCue{}
 	}
@@ -612,6 +625,9 @@ func createNarration(ctx context.Context, s *runState, e engine, p providers, so
 					return narrationResult{}, ctx.Err()
 				}
 				passageErrors = append(passageErrors, fmt.Errorf("%s: %w", id, err))
+				if errors.Is(err, errSunoListeningQuota) {
+					return narrationResult{}, errors.Join(passageErrors...)
+				}
 				previousScript = ""
 				continue
 			}

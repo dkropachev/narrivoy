@@ -53,14 +53,14 @@ const receipt = z.object({
  answer: z.string().optional(),
 });
 
-function reviewFindings(answer: string | undefined) {
- if (!answer) return ['Suno supplied no voice-effects verdict.'];
+function reviewVerdict(answer: string | undefined): {findings: string[]} | {invalid: string} {
+ if (!answer) return {invalid: 'Suno supplied no voice-effects verdict.'};
  const json = answer.match(/```(?:json)?\s*([\s\S]*?)```/iu)?.[1] ?? answer;
  let parsed: unknown;
  try { parsed = JSON.parse(json); }
- catch { return ['Suno returned an unreadable voice-effects verdict.']; }
+ catch { return {invalid: 'Suno returned an unreadable voice-effects verdict.'}; }
  const result = verdict.safeParse(parsed);
- if (!result.success) return ['Suno returned an incomplete voice-effects verdict.'];
+ if (!result.success) return {invalid: 'Suno returned an incomplete voice-effects verdict.'};
  const effects = {echo: 'echo', reverb: 'reverb', doubledVoice: 'vocal doubling', backgroundMusic: 'background music',
   soundEffects: 'sound effects or background ambience'} as const;
  const findings = (Object.keys(effects) as (keyof typeof effects)[]).flatMap(effect => {
@@ -71,7 +71,7 @@ function reviewFindings(answer: string | undefined) {
  });
  if (result.data.distractingPauses === 'audible') findings.push('Distracting pauses in narration.');
  if (result.data.distractingPauses === 'uncertain') findings.push('Could not verify that narration pauses flow naturally.');
- return findings;
+ return {findings};
 }
 
 async function startListening(call: SunoCall, id: string, question: string, signal?: AbortSignal) {
@@ -111,7 +111,10 @@ async function reviewPass(call: SunoCall, clipId: string, path: string, question
  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
  if (saved && saved.clipId !== clipId) throw Error('The Suno audio review belongs to a different clip.');
  if (saved?.policy !== sunoReviewPolicy) saved = undefined;
- if (saved?.findings) return {listenId: saved.listenId, findings: saved.findings};
+ if (saved?.findings) {
+  if ('findings' in reviewVerdict(saved.answer)) return {listenId: saved.listenId, findings: saved.findings};
+  saved = undefined;
+ }
 
  for (;;) {
   let observation: z.infer<typeof listen> | undefined;
@@ -144,7 +147,13 @@ async function reviewPass(call: SunoCall, clipId: string, path: string, question
    return {listenId: saved.listenId, findings};
   }
   if (observation?.status !== 'complete') throw Error(`Suno voice-effects review is pending for ${clipId}. Resume to continue the same check.`);
-  const findings = reviewFindings(observation.answer);
+  const result = reviewVerdict(observation.answer);
+  if ('invalid' in result) {
+   // A bad verdict cannot clear the take. On resume, ask Suno to listen again.
+   await atomicJson(path, {...saved, startedAt: 0, failures: 0});
+   return {listenId: saved.listenId, findings: [result.invalid]};
+  }
+  const {findings} = result;
   await atomicJson(path, {...saved, answer: observation.answer, findings});
   return {listenId: saved.listenId, findings};
  }
