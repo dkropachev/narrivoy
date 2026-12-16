@@ -77,7 +77,7 @@ function reviewFindings(answer: string | undefined) {
 async function startListening(call: SunoCall, id: string, question: string, signal?: AbortSignal) {
  for (let attempt = 0; ; attempt++) {
   try {
-   return listen.parse(await call('audio-listen', {id, question}));
+   return await call('audio-listen', {id, question});
   } catch (error) {
    if (!(error instanceof SunoToolError) || error.reason !== 'concurrency_limit_exceeded' || attempt >= 6) throw error;
    const waitMs = error.retryAfterSeconds === undefined
@@ -85,6 +85,21 @@ async function startListening(call: SunoCall, id: string, question: string, sign
     : error.retryAfterSeconds * 1000;
    await delay(waitMs, undefined, {signal});
   }
+ }
+}
+
+class ClipReviewError extends Error {}
+
+async function listenObservation(request: Promise<unknown>) {
+ try { return listen.parse(await request); }
+ catch (error) {
+  if (error instanceof z.ZodError || error instanceof SyntaxError) {
+   throw new ClipReviewError('Suno supplied an invalid listening response.');
+  }
+  if (error instanceof SunoToolError && ['not_found', 'audio_not_found'].includes(error.reason ?? '')) {
+   throw new ClipReviewError('Suno could not find the clip or its listening request.');
+  }
+  throw error;
  }
 }
 
@@ -100,13 +115,13 @@ async function reviewPass(call: SunoCall, clipId: string, path: string, question
   let observation: z.infer<typeof listen> | undefined;
   // Suno only retains listening requests for one day.
   if (!saved || Date.now() - saved.startedAt >= 24 * 60 * 60 * 1000) {
-   observation = await startListening(call, clipId, question, signal);
+   observation = await listenObservation(startListening(call, clipId, question, signal));
    if (observation.audio_id !== clipId) throw Error('Suno listened to a different clip.');
    saved = {clipId, listenId: observation.id, startedAt: Date.now(), policy: sunoReviewPolicy, failures: saved?.failures};
    await atomicJson(path, saved);
   }
   for (let poll = 0; poll < 3 && (!observation || observation.status === 'processing'); poll++) {
-   observation = listen.parse(await call('audio-listen-wait', {id: saved.listenId}));
+   observation = await listenObservation(call('audio-listen-wait', {id: saved.listenId}));
    if (observation.id !== saved.listenId || observation.audio_id !== clipId) throw Error('Suno returned a different audio review.');
   }
   if (observation?.status === 'error') {
@@ -117,7 +132,8 @@ async function reviewPass(call: SunoCall, clipId: string, path: string, question
     continue;
    }
    const findings = [`Suno voice-effects review failed after retry: ${observation.error ?? 'no reason given'}.`];
-   await atomicJson(path, {...saved, failures, findings});
+   // A later invocation can try again after a provider-side outage.
+   await atomicJson(path, {...saved, startedAt: 0, failures: 0});
    return {listenId: saved.listenId, findings};
   }
   if (observation?.status !== 'complete') throw Error(`Suno voice-effects review is pending for ${clipId}. Resume to continue the same check.`);
@@ -129,9 +145,14 @@ async function reviewPass(call: SunoCall, clipId: string, path: string, question
 
 /** Require both listening passes to clear pacing and background sound before offering a take. */
 export async function reviewSunoNarrationAudio(call: SunoCall, clipId: string, path: string, signal?: AbortSignal) {
- const first = await reviewPass(call, clipId, path, screeningQuestion, signal);
- if (first.findings.length) return first.findings;
- const second = await reviewPass(call, clipId, `${path}.quiet`, targetedQuestion, signal);
- if (first.listenId === second.listenId) return ['Suno did not supply a separate quiet-background review.'];
- return second.findings;
+ try {
+  const first = await reviewPass(call, clipId, path, screeningQuestion, signal);
+  if (first.findings.length) return first.findings;
+  const second = await reviewPass(call, clipId, `${path}.quiet`, targetedQuestion, signal);
+  if (first.listenId === second.listenId) return ['Suno did not supply a separate quiet-background review.'];
+  return second.findings;
+ } catch (error) {
+  if (error instanceof ClipReviewError) return [error.message];
+  throw error;
+ }
 }

@@ -302,7 +302,10 @@ def verify_with_fallback(request, source, audio, reject_echo=False):
 
 def main():
     request, source, audio, output = map(Path, sys.argv[1:5])
-    reject_echo = sys.argv[5:] == ["--reject-echo"]
+    options = sys.argv[5:]
+    if options not in ([], ["--reject-echo"]):
+        raise SystemExit("Expected only the optional --reject-echo flag")
+    reject_echo = bool(options)
     answer = verify_with_fallback(json.loads(request.read_text(encoding="utf-8")), source, audio, reject_echo)
     fd, staged = tempfile.mkstemp(dir=output.parent, suffix=".json")
     try:

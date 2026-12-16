@@ -12,6 +12,7 @@ import {promisify} from 'node:util';
 import {Client} from 'pg';
 import {wav} from '../generation/narration.js';
 import {sunoReviewPolicy} from '../generation/suno-narration-review.js';
+import {reviewBundleBinding} from '../generation/onboarding-review.js';
 import {readPackage,validateContents} from '../shared/package.js';
 import {hash} from '../shared/io.js';
 
@@ -142,16 +143,37 @@ test('studio sends a manuscript to the local workflow and publishes a package th
   await writeFile(completedPath,JSON.stringify(completedManifest));
   await writeFile(join(bundle,'index.json'),bundleIndex);
   await Promise.all(Object.entries(previewFiles).map(([path,body])=>writeFile(join(bundle,path),body)));
+  await writeFile(completedPath,JSON.stringify({...completedManifest,stages:{}}));
+  const interruptedBundle=(await request('GET',`/${id}`)).json();
+  assert.equal(interruptedBundle.bundle,null);
+  assert.equal((await request('GET',`/${id}/asset?path=narration.wav`)).statusCode,409);
+  await writeFile(completedPath,JSON.stringify(completedManifest));
   const staleBundle=(await request('GET',`/${id}`)).json();
   assert.equal(staleBundle.complete,false);
+  assert.equal(staleBundle.stage,'blocked');
+  assert.equal(staleBundle.milestones.bundle.state,'blocked');
   assert.equal(staleBundle.bundle,null);
   assert.match(staleBundle.bundleReviewIssue,/Resume onboarding/);
   assert.equal((await request('GET',`/${id}/asset?path=narration.wav`)).statusCode,409);
   assert.equal((await request('GET',`/${id}/bundle`)).statusCode,409);
   assert.equal((await request('POST',`/${id}/reader-preview`,{})).statusCode,409);
+  const animationPath=join(folder,'studio-animation.json');
+  await writeFile(animationPath,JSON.stringify({state:'queued',base:hash(bundleIndex),
+   editorial:reviewBundleBinding(completedManifest.stages),
+  }));
+  const resumed=await request('POST',`/${id}/resume`,{});
+  assert.equal(resumed.statusCode,202,resumed.body);
+  for(let attempt=0;attempt<100;attempt++){
+   if(!(await request('GET',`/${id}`)).json().running)break;
+   await delay(100);
+  }
   await writeFile(completedPath,JSON.stringify({...completedManifest,stages:{
    bundle:{...completedManifest.stages.bundle,sunoReviewPolicy},
   }}));
+  const queued=(await request('POST',`/${id}/resume`,{}));
+  assert.equal(queued.statusCode,409,queued.body);
+  assert.match(queued.json().error,/Animation is already queued/);
+  await rm(animationPath);
   assert.equal((await request('GET',`/${id}/asset?path=source.txt`)).body,manuscript);
   assert.equal((await request('GET',`/${id}/asset?path=..%2Fmanifest.json`)).statusCode,404);
   const archive=await request('GET',`/${id}/bundle`);

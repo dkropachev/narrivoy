@@ -183,6 +183,34 @@ test('rechecks old reviews and blocks defects found by the second pass', async t
   ['Suno did not supply a separate quiet-background review.']);
 });
 
+test('a later run can review a take after repeated Suno analysis errors', async t => {
+ const {English} = await plan(t);
+ const path = join(English.output, 'analysis-outage.json');
+ let requests = 0;
+ const call: SunoCall = async (tool, args) => {
+  if (tool === 'audio-listen') return {id: `listen-${++requests}`, audio_id: take, status: 'processing'};
+  assert.equal(tool, 'audio-listen-wait');
+  assert.deepEqual(args, {id: `listen-${requests}`});
+  return requests <= 2
+   ? {id: `listen-${requests}`, audio_id: take, status: 'error', error: 'analysis unavailable'}
+   : {id: `listen-${requests}`, audio_id: take, status: 'complete', answer: JSON.stringify(clearedListening)};
+ };
+ assert.match((await reviewSunoNarrationAudio(call, take, path))[0], /failed after retry/);
+ assert.equal(requests, 2);
+ assert.deepEqual(await reviewSunoNarrationAudio(call, take, path), []);
+ assert.equal(requests, 4);
+});
+
+test('withholds a malformed per-clip analysis and surfaces account-wide failures', async t => {
+ const {English} = await plan(t);
+ const path = join(English.output, 'bad-envelope.json');
+ assert.deepEqual(await reviewSunoNarrationAudio(async () => ({status: 'unknown'}), take, path),
+  ['Suno supplied an invalid listening response.']);
+ await assert.rejects(reviewSunoNarrationAudio(async () => {
+  throw new SunoToolError('audio-listen', JSON.stringify({reason: 'quota_exceeded'}));
+ }, take, path), /quota_exceeded/);
+});
+
 test('retries a listening request when Suno has too many questions pending', async t => {
  const {English} = await plan(t);
  let requests = 0;
