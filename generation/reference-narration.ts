@@ -216,18 +216,20 @@ async function main() {
    const child = await runLocked(lock,
     process.execPath, ['--import', 'tsx', import.meta.filename, ...process.argv.slice(2), '--lock-held'], controller.signal);
    process.stdout.write(child.stdout);
+   process.stderr.write(child.stderr);
    return;
   }
   await withSuno(projectRoot, controller.signal, async call => {
    const usage = z.object({allowed_models: z.array(z.string())}).parse(await call('account-usage', {}));
    const model = plan[0].request.model;
    if (!usage.allowed_models.includes(model)) throw new Error(`Suno ${model} is unavailable on this account.`);
+   const emptyPassages: string[] = [];
    for (const passage of plan) {
     const clips = await generateSunoPassage(passage, call);
     console.log(`${passage.targetLanguage}/${passage.passage}`);
     let clear = 0;
     for (const clip of clips) {
-     const findings = await reviewSunoNarrationAudio(call, clip.id, join(passage.output, `voice-review-${clip.id}.json`));
+     const findings = await reviewSunoNarrationAudio(call, clip.id, join(passage.output, `voice-review-${clip.id}.json`), controller.signal);
      if (findings.length) {
       console.error(`  Rejected ${clip.id}: ${findings.join(' ')}`);
       continue;
@@ -235,8 +237,9 @@ async function main() {
      clear++;
      console.log(`  ${clip.song_url} (${clip.metadata.duration}s, waveform and script checks pending)`);
     }
-    if (!clear) throw Error(`No Suno take cleared both listening checks for ${passage.passage}.`);
+    if (!clear) emptyPassages.push(passage.passage);
    }
+   if (emptyPassages.length) throw Error(`No Suno take cleared both listening checks for: ${emptyPassages.join(', ')}.`);
   });
  } finally {
   process.off('SIGINT', abort);
@@ -247,7 +250,8 @@ async function main() {
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
  try { await main(); }
  catch (error) {
-  const failure = error as {stderr?: string; message?: string};
+  const failure = error as {stdout?: string; stderr?: string; message?: string};
+  if (failure.stdout) process.stdout.write(failure.stdout);
   console.error(failure.stderr?.trim() || failure.message || String(error));
   process.exitCode = 1;
  }

@@ -324,6 +324,7 @@ func (f *fixture) narrate(ctx context.Context, file, dir string) error {
 		}
 		if len(input.Approvals) == 0 {
 			journal["pending"] = []string{sampleClip}
+			journal["sunoReviewPolicy"] = sunoReviewPolicy
 			if err := writeJSON(filepath.Join(dir, "journal.json"), journal); err != nil {
 				return err
 			}

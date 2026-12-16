@@ -28,6 +28,15 @@ class SunoEchoTests(unittest.TestCase):
                 echo[lag:] += 0.48 * self.voice
                 self.assertEqual(verify.repeated_echo_delay(echo), milliseconds)
 
+    def test_checks_two_separate_frames_in_a_short_take(self):
+        rate = verify.ASR_RATE
+        dry = self.voice[:int(rate * 2.4)]
+        lag = int(rate * 0.28)
+        echo = dry.copy()
+        echo[lag:] += 0.48 * dry[:-lag]
+        self.assertEqual(verify.repeated_echo_delay(echo), 280)
+        self.assertIsNone(verify.repeated_echo_delay(dry))
+
     def test_does_not_flag_dry_audio_or_a_single_coincidental_repeat(self):
         self.assertIsNone(verify.repeated_echo_delay(self.voice))
         lag = verify.ASR_RATE * 280 // 1000

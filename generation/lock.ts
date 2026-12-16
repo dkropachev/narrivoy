@@ -14,7 +14,7 @@ export async function runLocked(path:string,command:string,args:string[],signal?
    if(killTimer)clearTimeout(killTimer);
    if(signal?.aborted)reject(signal.reason??new Error('Generation interrupted'));
    else if(error?.code===75)reject(new Error('Generation is already running for this book'));
-   else if(error)reject(error);
+   else if(error)reject(Object.assign(error,{stdout,stderr}));
    else resolve({stdout,stderr});
   });
   function abort(){

@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
-import {mkdtemp, rm} from 'node:fs/promises';
+import {execFile} from 'node:child_process';
+import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test, type TestContext} from 'node:test';
+import {promisify} from 'node:util';
+import {fileURLToPath} from 'node:url';
 import {atomicJson} from '../shared/io.js';
 import {generateSunoPassage, planSunoNarration} from '../generation/reference-narration.js';
-import type {SunoCall} from '../generation/suno.js';
-import {reviewSunoNarrationAudio} from '../generation/suno-narration-review.js';
+import {SunoToolError,type SunoCall} from '../generation/suno.js';
+import {reviewSunoNarrationAudio, sunoReviewPolicy} from '../generation/suno-narration-review.js';
 
 const source = '00000000-0000-4000-8000-000000000011';
 const take = '00000000-0000-4000-8000-000000000012';
@@ -61,7 +64,7 @@ test('resumes a known submission after a failed wait and caches only complete v6
   if (tool === 'audio-create') return {clip_ids: [take]};
   assert.deepEqual(args, {ids: [take], until: 'complete'});
   if (++waits === 1) throw new Error('connection lost');
-  if (waits === 2) return {clips: [{...complete, metadata: {...complete.metadata, model: 'v6-mini'}}]};
+  if (waits === 2) return {clips: [{...complete, metadata: {...complete.metadata, model: 'v6.1'}}]};
   return {clips: [complete]};
  };
  await assert.rejects(generateSunoPassage(English, call), /connection lost/);
@@ -71,22 +74,22 @@ test('resumes a known submission after a failed wait and caches only complete v6
  assert.deepEqual(tools, ['audio-create', 'audio-wait', 'audio-wait', 'audio-wait']);
 });
 
-test('reuses the stored request key after an uncertain submission', async t => {
+test('reuses the stored request after an uncertain submission', async t => {
  const {English} = await plan(t);
- const keys: string[] = [];
+ const requests: object[] = [];
  const call: SunoCall = async (tool, args) => {
   assert.equal(tool, 'audio-create');
-  keys.push((args as typeof English.request).idempotency_key);
+  requests.push(args);
   throw new Error('submission outcome unknown');
  };
  await assert.rejects(generateSunoPassage(English, call), /outcome unknown/);
  await assert.rejects(generateSunoPassage({...English, request: {
   ...English.request, style: 'An updated prompt', idempotency_key: 'new-key',
  }}, call), /outcome unknown/);
- assert.deepEqual(keys, [English.request.idempotency_key, English.request.idempotency_key]);
+ assert.deepEqual(requests, [English.request, English.request]);
  await atomicJson(join(English.output, 'request.json'), {startedAt: 0});
  await assert.rejects(generateSunoPassage(English, call), /retry key has expired/);
- assert.equal(keys.length, 2);
+ assert.equal(requests.length, 2);
 });
 
 test('rejects reference and voice fields in fresh or retained Suno requests before submitting', async t => {
@@ -173,4 +176,91 @@ test('rechecks old reviews and blocks defects found by the second pass', async t
  const duplicate: SunoCall = async () => ({id: 'same', audio_id: take, status: 'complete', answer: JSON.stringify(clearedListening)});
  assert.deepEqual(await reviewSunoNarrationAudio(duplicate, take, join(English.output, 'duplicate.json')),
   ['Suno did not supply a separate quiet-background review.']);
+});
+
+test('retries a listening request when Suno has too many questions pending', async t => {
+ const {English} = await plan(t);
+ let requests = 0;
+ const call: SunoCall = async (tool, args) => {
+  assert.equal(tool, 'audio-listen');
+  assert.equal((args as {id: string}).id, take);
+  if (++requests === 1) throw new SunoToolError(tool, JSON.stringify({
+   reason: 'concurrency_limit_exceeded', retry_after_seconds: 0.001,
+  }));
+  return {id: `listen-${requests}`, audio_id: take, status: 'complete', answer: JSON.stringify(clearedListening)};
+ };
+ assert.deepEqual(await reviewSunoNarrationAudio(call, take, join(English.output, 'busy.json')), []);
+ assert.equal(requests, 3);
+});
+
+async function mockSuno(book: string) {
+ const bin = join(book, 'bin');
+ await mkdir(bin);
+ await writeFile(join(bin, 'codex'), `#!/usr/bin/env node
+const {createInterface} = require('node:readline');
+const early = ${JSON.stringify(take)}, later = ${JSON.stringify(source)};
+const clear = ${JSON.stringify(clearedListening)};
+createInterface({input: process.stdin}).on('line', line => {
+ const {id, method, params} = JSON.parse(line);
+ if (id === undefined) return;
+ let result = method === 'thread/start' ? {thread: {id: 'fake'}} : {};
+ if (method === 'mcpServer/tool/call') {
+  const args = params.arguments;
+  if (params.tool === 'account-usage' && process.env.NARRIVOY_TEST_SUNO_UNAVAILABLE) {
+   result = {isError: true, content: [{type: 'text', text: 'Suno temporarily unavailable'}]};
+  } else {
+   let value;
+   switch (params.tool) {
+    case 'account-usage': value = {allowed_models: ['v6']}; break;
+    case 'audio-create': value = {clip_ids: [args.lyrics.startsWith('First') ? early : later]}; break;
+    case 'audio-wait': value = {clips: args.ids.map(id => ({id, song_url: 'https://suno.com/song/'+id,
+     status: 'complete', metadata: {model: 'v6', duration: 20}}))}; break;
+    case 'audio-listen': value = {id: args.question.includes('Listen again') ? 'second' : 'first',
+     audio_id: args.id, status: 'complete', answer: JSON.stringify({...clear, echo: args.id === early ? 'audible' : 'none'})}; break;
+    default: throw Error('Unexpected call: '+params.tool);
+   }
+   result = {structuredContent: value};
+  }
+ }
+ process.stdout.write(JSON.stringify({id, result})+'\\n');
+});
+`, {mode: 0o700});
+ return {...process.env, PATH: `${bin}:${process.env.PATH}`};
+}
+
+const execute = promisify(execFile);
+test('generation continues after a rejected passage and prints later cleared takes', async t => {
+ const {settings} = await plan(t);
+ await atomicJson(join(settings.book, 'reader-draft.json'), {id: 'book', version: 1, editions: {
+  en: {passages: [{id: 'first', text: 'First passage.'}, {id: 'second', text: 'Second passage.'}]},
+ }});
+ const env = await mockSuno(settings.book);
+ const cli = fileURLToPath(new URL('../generation/reference-narration.ts', import.meta.url));
+ await assert.rejects(execute(process.execPath, ['--import', 'tsx', cli, settings.book,
+  '--language', 'en', '--persona', 'darya', '--generate'], {env, timeout: 15_000}), (error: unknown) => {
+  const {stdout, stderr} = error as {stdout: string; stderr: string};
+  assert.ok(stdout.includes(song(source)), `stdout: ${stdout}; stderr: ${stderr}`);
+  assert.ok(!stdout.includes(song(take)));
+  assert.match(stderr, /No Suno take cleared both listening checks for: first/);
+  return true;
+ });
+});
+
+test('a failed onboarding resume preserves only current pending download approvals', async t => {
+ const {settings} = await plan(t);
+ const env = {...await mockSuno(settings.book), NARRIVOY_TEST_SUNO_UNAVAILABLE: '1'};
+ const bridge = fileURLToPath(new URL('../generation/book-onboarding-bridge.ts', import.meta.url));
+ const payload = {title: 'Story', language: 'en', persona: 'darya', script: 'First passage.',
+  passage: 'first', asrPython: '/usr/bin/true'};
+ const request = join(settings.book, 'request.json');
+ const journal = join(settings.book, 'journal.json');
+ await atomicJson(request, payload);
+ for (const [policy, pending] of [[sunoReviewPolicy, [take]], ['older', []]] as const) {
+  await atomicJson(journal, {sunoReviewPolicy: policy, pending: [take]});
+  await assert.rejects(execute(process.execPath, ['--import', 'tsx', bridge, 'narrate', request],
+   {env, timeout: 15_000}), /Suno temporarily unavailable/);
+  const actual = JSON.parse(await readFile(journal, 'utf8'));
+  assert.deepEqual(actual.pending, pending);
+  assert.equal(actual.sunoReviewPolicy, sunoReviewPolicy);
+ }
 });

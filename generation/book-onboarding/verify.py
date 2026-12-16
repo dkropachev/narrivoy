@@ -148,19 +148,23 @@ def repeated_echo_delay(samples):
     audio = np.diff(samples.astype(np.float64, copy=False))
     minimum = int(ASR_RATE * 0.035)
     maximum = int(ASR_RATE * 0.75)
-    window = 2 * ASR_RATE
+    window = min(2 * ASR_RATE, len(audio) // 2)
+    minimum_overlap = ASR_RATE // 4
+    if window < minimum + minimum_overlap:
+        return None
     tolerance = int(ASR_RATE * 0.001)
     votes = []
     for offset in range(0, len(audio), window):
         frame = audio[offset:offset + window]
-        if len(frame) < ASR_RATE:
+        if len(frame) < min(window, ASR_RATE):
             break
+        last_lag = min(maximum, len(frame) - minimum_overlap)
         squares = np.concatenate(([0.0], np.cumsum(frame ** 2)))
         if squares[-1] < len(frame) * 1e-8:
             continue
         size = 1 << (2 * len(frame) - 1).bit_length()
         spectrum = np.fft.rfft(frame, size)
-        correlation = np.fft.irfft(np.abs(spectrum) ** 2, size)[:maximum + 1]
+        correlation = np.fft.irfft(np.abs(spectrum) ** 2, size)[:last_lag + 1]
         lags = np.arange(len(correlation))
         energy = np.sqrt((squares[len(frame) - lags]) * (squares[-1] - squares[lags]))
         correlation = np.divide(correlation, energy, out=np.zeros_like(correlation), where=energy > 1e-10)

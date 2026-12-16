@@ -544,15 +544,14 @@ func createNarration(ctx context.Context, s *runState, e engine, p providers, so
 				"language": pair.Language, "persona": pair.Persona, "passage": id, "script": script,
 				"submissionScope": s.data.RunID + "/" + story.ID,
 				"deliveryNotes":   notes, "asrPython": s.data.Config.ASRPython, "asrModel": s.data.Config.ASRModel}
+			checkpointInput := input
 			if s.data.Config.NarrationProvider == "codex" {
 				input["narrationProvider"] = "codex"
 				input["reference"] = pair.Reference
-			}
-			checkpointInput := input
-			if s.data.Config.NarrationProvider != "codex" {
-				// Recreate narration checkpoints made before prompt-only generation.
+			} else {
+				// Reverify Suno narration when the listening policy changes.
 				checkpointInput = maps.Clone(input)
-				checkpointInput["sunoReviewPolicy"] = "prompt-only-pacing-and-background-v4"
+				checkpointInput["sunoReviewPolicy"] = sunoReviewPolicy
 			}
 			var value take
 			err := e.worker(ctx, func() error {
@@ -579,10 +578,12 @@ func createNarration(ctx context.Context, s *runState, e engine, p providers, so
 						IDs      []string `json:"providerIds"`
 						Findings []string `json:"findings"`
 						Pending  []string `json:"pending"`
+						Policy   string   `json:"sunoReviewPolicy"`
 					}
 					if readErr := readJSON(filepath.Join(directory, "journal.json"), &journal); readErr == nil {
 						out.ProviderIDs, out.Findings = journal.IDs, journal.Findings
-						if len(journal.Pending) > 0 {
+						if journal.Policy == sunoReviewPolicy && len(journal.Pending) > 0 {
+							out.SunoReviewPolicy = journal.Policy
 							out.PendingDownloads = journal.Pending
 							out.Approval = &downloadApproval{journal.Pending[0], "Suno requires a download credit for this take"}
 						}

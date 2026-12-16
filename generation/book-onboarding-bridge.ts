@@ -13,7 +13,7 @@ import {renderAmbience, type RenderCue} from './ambience-audio.js';
 import {recordSubscriptionPassageWithRetry} from './onboarding-speech.js';
 import {generateSunoPassage, promptNarrationRequest} from './reference-narration.js';
 import {SunoToolError, withSuno, type SunoCall} from './suno.js';
-import {reviewSunoNarrationAudio} from './suno-narration-review.js';
+import {reviewSunoNarrationAudio, sunoReviewPolicy} from './suno-narration-review.js';
 
 type PassageRequest = {
  title: string;
@@ -306,11 +306,11 @@ async function narrate(file: string) {
  const base = promptNarrationRequest(input.language, input.persona, input.script, input.title,
   Math.max(40, Math.min(180, Math.ceil(input.script.length / 8) + 8)), input.deliveryNotes);
  const journal = join(directory, 'journal.json');
- const earlier = await optional(journal) as {providerIds?: string[]; findings?: string[]} | undefined;
+ const earlier = await optional(journal) as {providerIds?: string[]; findings?: string[]; pending?: string[]; sunoReviewPolicy?: string} | undefined;
  const ids = new Set(earlier?.providerIds);
  const rejected = new Set(earlier?.findings);
- const pending = new Set<string>();
- const save = () => atomicJson(journal, {providerIds: [...ids], findings: [...rejected], pending: [...pending]});
+ const pending = new Set(earlier?.sunoReviewPolicy === sunoReviewPolicy ? earlier.pending : undefined);
+ const save = () => atomicJson(journal, {providerIds: [...ids], findings: [...rejected], pending: [...pending], sunoReviewPolicy});
  try {
   await withSuno(root, signal, async call => {
    const usage = z.object({allowed_models: z.array(z.string())}).parse(await call('account-usage', {}));
@@ -338,7 +338,7 @@ async function narrate(file: string) {
     for (const clip of ordered) {
      const take = join(output, clip.id);
      await mkdir(take, {recursive: true, mode: 0o700});
-     const audioFindings = await reviewSunoNarrationAudio(call, clip.id, join(take, 'voice-review.json'));
+     const audioFindings = await reviewSunoNarrationAudio(call, clip.id, join(take, 'voice-review.json'), signal);
      if (audioFindings.length) {
       pending.delete(clip.id);
       for (const note of audioFindings) rejected.add(`${clip.id}: ${note}`);

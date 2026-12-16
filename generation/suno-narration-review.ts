@@ -1,11 +1,20 @@
+import {readFileSync} from 'node:fs';
+import {setTimeout as delay} from 'node:timers/promises';
 import {z} from 'zod';
 import {atomicJson, readJson} from '../shared/io.js';
-import type {SunoCall} from './suno.js';
+import {SunoToolError,type SunoCall} from './suno.js';
+
+export const sunoReviewPolicy = readFileSync(new URL('./book-onboarding/suno-review-policy.txt', import.meta.url), 'utf8').trim();
 
 const detectionInstructions = 'Use "none" only when the issue is absent, "audible" when present, or "uncertain" when you cannot tell.';
 const backgroundCheck = 'Listen under the voice and between phrases. Check for music and tonal beds separately from other background sound or sound effects, including chimes, clicks, footsteps, or room ambience. Natural breaths are fine.';
 const pauseCheck = 'Assess the flow across the entire take. Flag drawn-out gaps that split a phrase, repeated long breaks at sentence boundaries, or leading or trailing silence that interrupts the reading. Brief breaths and natural sentence breaks are fine.';
-const verdictKeys = 'echo, reverb, doubledVoice, backgroundMusic, soundEffects, distractingPauses';
+const detection = z.enum(['none', 'audible', 'uncertain']);
+const verdict = z.object({
+ echo: detection, reverb: detection, doubledVoice: detection, backgroundMusic: detection,
+ soundEffects: detection, distractingPauses: detection,
+});
+const verdictKeys = Object.keys(verdict.shape).join(', ');
 
 const screeningQuestion = [
  'Listen to the entire audiobook recording, especially the pauses and the end.',
@@ -27,11 +36,6 @@ const targetedQuestion = [
  `Return only JSON with keys note, ${verdictKeys}.`,
 ].join(' ');
 
-const detection = z.enum(['none', 'audible', 'uncertain']);
-const verdict = z.object({
- echo: detection, reverb: detection, doubledVoice: detection, backgroundMusic: detection,
- soundEffects: detection, distractingPauses: detection,
-});
 const listen = z.object({
  id: z.string().min(1),
  audio_id: z.uuid(),
@@ -43,7 +47,7 @@ const receipt = z.object({
  clipId: z.uuid(),
  listenId: z.string().min(1),
  startedAt: z.number(),
- version: z.number().optional(),
+ policy: z.string().optional(),
  findings: z.array(z.string()).optional(),
  answer: z.string().optional(),
 });
@@ -69,22 +73,34 @@ function reviewFindings(answer: string | undefined) {
  return findings;
 }
 
-const reviewVersion = 4;
+async function startListening(call: SunoCall, id: string, question: string, signal?: AbortSignal) {
+ for (let attempt = 0; ; attempt++) {
+  try {
+   return listen.parse(await call('audio-listen', {id, question}));
+  } catch (error) {
+   if (!(error instanceof SunoToolError) || error.reason !== 'concurrency_limit_exceeded' || attempt >= 6) throw error;
+   const waitMs = error.retryAfterSeconds === undefined
+    ? Math.min(30_000, 1000 * 2 ** attempt)
+    : error.retryAfterSeconds * 1000;
+   await delay(waitMs, undefined, {signal});
+  }
+ }
+}
 
-async function reviewPass(call: SunoCall, clipId: string, path: string, question: string) {
+async function reviewPass(call: SunoCall, clipId: string, path: string, question: string, signal?: AbortSignal) {
  let saved: z.infer<typeof receipt> | undefined;
  try { saved = receipt.parse(await readJson(path)); }
  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
  if (saved && saved.clipId !== clipId) throw Error('The Suno audio review belongs to a different clip.');
- if (saved?.version !== reviewVersion) saved = undefined;
+ if (saved?.policy !== sunoReviewPolicy) saved = undefined;
  if (saved?.findings) return {listenId: saved.listenId, findings: saved.findings};
 
  let observation: z.infer<typeof listen> | undefined;
  // Suno only retains listening requests for one day.
  if (!saved || Date.now() - saved.startedAt >= 24 * 60 * 60 * 1000) {
-  observation = listen.parse(await call('audio-listen', {id: clipId, question}));
+  observation = await startListening(call, clipId, question, signal);
   if (observation.audio_id !== clipId) throw Error('Suno listened to a different clip.');
-  saved = {clipId, listenId: observation.id, startedAt: Date.now(), version: reviewVersion};
+  saved = {clipId, listenId: observation.id, startedAt: Date.now(), policy: sunoReviewPolicy};
   await atomicJson(path, saved);
  }
  for (let poll = 0; poll < 3 && (!observation || observation.status === 'processing'); poll++) {
@@ -102,10 +118,10 @@ async function reviewPass(call: SunoCall, clipId: string, path: string, question
 }
 
 /** Require both listening passes to clear pacing and background sound before offering a take. */
-export async function reviewSunoNarrationAudio(call: SunoCall, clipId: string, path: string) {
- const first = await reviewPass(call, clipId, path, screeningQuestion);
+export async function reviewSunoNarrationAudio(call: SunoCall, clipId: string, path: string, signal?: AbortSignal) {
+ const first = await reviewPass(call, clipId, path, screeningQuestion, signal);
  if (first.findings.length) return first.findings;
- const second = await reviewPass(call, clipId, `${path}.quiet`, targetedQuestion);
+ const second = await reviewPass(call, clipId, `${path}.quiet`, targetedQuestion, signal);
  if (first.listenId === second.listenId) return ['Suno did not supply a separate quiet-background review.'];
  return second.findings;
 }

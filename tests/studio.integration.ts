@@ -11,6 +11,7 @@ import {join} from 'node:path';
 import {promisify} from 'node:util';
 import {Client} from 'pg';
 import {wav} from '../generation/narration.js';
+import {sunoReviewPolicy} from '../generation/suno-narration-review.js';
 import {readPackage,validateContents} from '../shared/package.js';
 import {hash} from '../shared/io.js';
 
@@ -68,7 +69,7 @@ test('studio sends a manuscript to the local workflow and publishes a package th
   const clip='11111111-2222-4333-8444-555555555555';
   const manuscript='Campana\n\nSonó la campana.';
   const onboarding={bookId,sourceLanguage:'es',name:'campana.txt',manuscript:Buffer.from(manuscript).toString('base64')};
-  const take={language:'es',persona:'fixture-voice'};
+  const take={language:'es',persona:'codex-subscription'};
   assert.equal((await request('POST','',{...onboarding,narrations:[{...take,language:'ru'}]})).statusCode,400);
   const launched=await request('POST','',{...onboarding,narrations:[take]});
   assert.equal(launched.statusCode,202,launched.body);
@@ -84,6 +85,22 @@ test('studio sends a manuscript to the local workflow and publishes a package th
   assert.equal(live?.running,false);
   assert.equal(live?.stages.find((stage:{name:string})=>stage.name==='extract')?.status,'complete');
   assert.equal(await readFile(join(dir,'runs',launchedId,'input','manuscript.txt'),'utf8'),manuscript);
+  const manifestPath=join(dir,'runs',launchedId,'manifest.json');
+  const recorded=JSON.parse(await readFile(manifestPath,'utf8'));
+  assert.equal(recorded.config.narrationProvider,'suno');
+  const pendingPassage='story-001/narration/es/codex-subscription/section-0001-passage-001';
+  const pending={status:'blocked',pendingSunoDownloadIds:[clip],downloadApproval:{clipId:clip,reason:'Suno requires a download credit for this take'}};
+  recorded.stages[pendingPassage]=pending;
+  await writeFile(manifestPath,JSON.stringify(recorded));
+  const staleStatus=await request('GET',`/${launchedId}`);
+  assert.equal(staleStatus.statusCode,200,staleStatus.body);
+  assert.equal(staleStatus.json().stages.find((stage:{name:string})=>stage.name===pendingPassage).pendingSunoDownloadIds,undefined);
+  assert.equal((await request('POST',`/${launchedId}/resume`,{clip})).statusCode,409);
+  recorded.stages[pendingPassage]={...pending,sunoReviewPolicy};
+  await writeFile(manifestPath,JSON.stringify(recorded));
+  const freshStatus=await request('GET',`/${launchedId}`);
+  assert.equal(freshStatus.statusCode,200,freshStatus.body);
+  assert.deepEqual(freshStatus.json().stages.find((stage:{name:string})=>stage.name===pendingPassage).pendingSunoDownloadIds,[clip]);
   const wrongClip='99999999-2222-4333-8444-555555555555';
   assert.equal((await request('POST',`/${launchedId}/resume`,{clip:wrongClip})).statusCode,409);
 

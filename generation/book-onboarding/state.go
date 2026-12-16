@@ -41,6 +41,7 @@ type stage struct {
 	RuleContext      *[]string         `json:"ruleContext,omitempty"`
 	Approval         *downloadApproval `json:"downloadApproval,omitempty"`
 	PendingDownloads []string          `json:"pendingSunoDownloadIds,omitempty"`
+	SunoReviewPolicy string            `json:"sunoReviewPolicy,omitempty"`
 	Error            string            `json:"error,omitempty"`
 	Updated          time.Time         `json:"updatedAt"`
 }
@@ -78,6 +79,7 @@ type stepResult[T any] struct {
 	RuleContext      *[]string
 	Approval         *downloadApproval
 	PendingDownloads []string
+	SunoReviewPolicy string
 }
 
 func fileHash(path string) (string, error) {
@@ -254,6 +256,7 @@ func checkpoint[T any](ctx context.Context, s *runState, name string, input any,
 	record := stage{Status: "running", InputHash: binding}
 	if old.InputHash == binding {
 		record.ProviderIDs, record.Approval, record.PendingDownloads = old.ProviderIDs, old.Approval, old.PendingDownloads
+		record.SunoReviewPolicy = old.SunoReviewPolicy
 	}
 	if err := s.update(name, record); err != nil {
 		return value, err
@@ -265,6 +268,7 @@ func checkpoint[T any](ctx context.Context, s *runState, name string, input any,
 		record.ProviderIDs = result.ProviderIDs
 	}
 	record.Approval, record.PendingDownloads = result.Approval, result.PendingDownloads
+	record.SunoReviewPolicy = result.SunoReviewPolicy
 	if err == nil {
 		for _, path := range result.Paths {
 			file, hashErr := s.artifact(path)

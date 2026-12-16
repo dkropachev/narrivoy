@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -30,6 +31,11 @@ const usage = `Usage:
 
 const runtimeDirectory = ".runtime/book-onboarding"
 
+//go:embed suno-review-policy.txt
+var sunoReviewPolicySource string
+
+var sunoReviewPolicy = strings.TrimSpace(sunoReviewPolicySource)
+
 var (
 	slug     = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	language = regexp.MustCompile(`^[a-z]{2,3}(-[a-z0-9]{2,8})*$`)
@@ -39,7 +45,7 @@ var (
 type narrationPair struct {
 	Language  string `json:"language"`
 	Persona   string `json:"persona"`
-	Reference string `json:"reference,omitempty"` // Retained for older manifests.
+	Reference string `json:"reference"` // Retain the prior manifest and checkpoint format.
 }
 
 func (p narrationPair) key() string { return p.Language + "/" + p.Persona }
@@ -81,7 +87,10 @@ func readConfig(path string) (configuration, error) {
 	if len(config.Narrations) == 0 || config.MaxConcurrentAgents <= 0 {
 		return config, fmt.Errorf("config requires narration pairs and a positive maxConcurrentAgents")
 	}
-	if config.NarrationProvider != "" && config.NarrationProvider != "suno" && config.NarrationProvider != "codex" {
+	if config.NarrationProvider == "" {
+		config.NarrationProvider = "suno"
+	}
+	if config.NarrationProvider != "suno" && config.NarrationProvider != "codex" {
 		return config, fmt.Errorf("narrationProvider must be codex or suno")
 	}
 	seen := map[string]bool{}
@@ -210,6 +219,12 @@ func loadRun(root string) (*runState, error) {
 	}) {
 		config.NarrationProvider = "codex"
 		config.AnimatedScenes = true
+	}
+	for name, item := range state.data.Stages {
+		if item.SunoReviewPolicy != sunoReviewPolicy && (item.Approval != nil || len(item.PendingDownloads) > 0) {
+			item.Approval, item.PendingDownloads = nil, nil
+			state.data.Stages[name] = item
+		}
 	}
 	return state, nil
 }

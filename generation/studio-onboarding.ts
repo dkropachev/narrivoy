@@ -14,6 +14,7 @@ import {readPackage,references,validateContents} from '../shared/package.js';
 import {bundleIndex,packageOnboarding,publicationInput,sectionIllustration} from './onboarding-package.js';
 import {registerPublication} from './catalog-preview.js';
 import {onboardingMilestones,runPhase} from './onboarding-progress.js';
+import {sunoReviewPolicy} from './suno-narration-review.js';
 import {availableReviewTakes,humanReviewMilestone,lockReview,registerOnboardingReview,reviewBundleBinding} from './onboarding-review.js';
 
 const exec=promisify(execFile);
@@ -40,9 +41,15 @@ const upload=z.object({
  }
 });
 const recordedStage=z.object({status:z.string(),inputSha256:z.string().optional(),findings:z.array(z.string()).optional(),error:z.string().optional(),
- pendingSunoDownloadIds:z.array(clipId).optional(),providerIds:z.array(z.string()).optional(),
+ pendingSunoDownloadIds:z.array(clipId).optional(),providerIds:z.array(z.string()).optional(),sunoReviewPolicy:z.string().optional(),
  artifacts:z.array(artifact).optional(),output:artifact.optional(),
- downloadApproval:z.object({clipId,reason:z.string()}).optional()});
+ downloadApproval:z.object({clipId,reason:z.string()}).optional()}).transform(stage=>{
+ if(stage.sunoReviewPolicy!==sunoReviewPolicy){
+  delete stage.pendingSunoDownloadIds;
+  delete stage.downloadApproval;
+ }
+ return stage;
+});
 const manifest=z.object({runId,bundleRevision:artifact.shape.sha256.optional(),sourceName:z.string(),config:z.object({bookId:slug,sourceLanguage:language,narrations:z.array(z.object({language,persona:slug})).optional()}),stages:z.record(z.string(),recordedStage)});
 const animationRequest=z.object({base:artifact.shape.sha256,state:z.enum(['queued','failed','done']),editorial:artifact.shape.sha256.optional()});
 const pictureAnimations=z.object({base:artifact.shape.sha256,pictures:z.record(z.string(),animationRequest.shape.state)});
@@ -432,7 +439,7 @@ export function registerStudioOnboarding(api:FastifyInstance,codexReady:()=>Prom
    const cachedPython=join(project,'.runtime','asr','bin','python');
    const cachedModel=join(project,'.runtime','asr-model-medium');
    const exists=(file:string)=>access(file).then(()=>true,()=>false);
-   await writeFile(config,JSON.stringify({bookId:data.bookId,sourceLanguage:data.sourceLanguage,narrations:data.narrations,animatedScenes:true,
+   await writeFile(config,JSON.stringify({bookId:data.bookId,sourceLanguage:data.sourceLanguage,narrations:data.narrations,narrationProvider:'suno',animatedScenes:true,
     asrPython:process.env.BOOK_ONBOARD_ASR_PYTHON||(await exists(cachedPython)?cachedPython:'python3'),
     asrModel:process.env.BOOK_ONBOARD_ASR_MODEL||(await exists(cachedModel)?cachedModel:'medium'),
    }),{mode:0o600});
