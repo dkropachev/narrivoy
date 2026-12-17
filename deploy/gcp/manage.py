@@ -278,6 +278,74 @@ def valid_privacy_contact(contact):
     return re.fullmatch(r'[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+', contact)
 
 
+def service_origin():
+    project_number = CONFIG.get('project_number', '')
+    if not isinstance(project_number, str) or not re.fullmatch(r'[0-9]+', project_number):
+        raise RuntimeError('Set the numeric project_number in the private deployment config')
+    host_label = f'{CONFIG["service"]}-{project_number}'
+    if len(host_label) > 63:
+        raise RuntimeError('The API service name is too long for a deterministic URL')
+    return f'https://{host_label}.{REGION}.run.app'
+
+
+def stage_api(source, validate_only):
+    """Create a private replacement from the single revision currently serving traffic."""
+    target = CONFIG['service']
+    for name in (source, target):
+        if not re.fullmatch(r'[a-z](?:[a-z0-9-]{0,47}[a-z0-9])?', name):
+            raise RuntimeError('Invalid Cloud Run service name')
+    if source == target:
+        raise RuntimeError('The source and replacement service names must differ')
+    origin = service_origin()
+
+    token = gc('auth', 'print-access-token', capture=True)
+    services = f'https://run.googleapis.com/v2/projects/{PROJECT}/locations/{REGION}/services'
+
+    def request(url, body=None):
+        call = urllib.request.Request(
+            url, data=json.dumps(body).encode() if body is not None else None,
+            headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
+        try:
+            with urllib.request.urlopen(call, timeout=30) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            raise RuntimeError(f'Cloud Run returned HTTP {error.code} while staging the replacement API') from None
+
+    current = request(f'{services}/{source}')
+    latest = current.get('latestReadyRevision', '').rsplit('/', 1)[-1]
+    created = current.get('latestCreatedRevision', '').rsplit('/', 1)[-1]
+    traffic = [item for item in current.get('trafficStatuses', []) if item.get('percent', 0) > 0]
+    if (current.get('reconciling') or not latest or latest != created or len(traffic) != 1
+            or traffic[0]['percent'] != 100 or traffic[0].get('revision', '').rsplit('/', 1)[-1] != latest):
+        raise RuntimeError('The source service must serve all traffic from its latest ready revision')
+
+    template = current['template']
+    template.pop('revision', None)
+    containers = template['containers']
+    if not containers or any(not re.search(r'@sha256:[a-f0-9]{64}$', container['image']) for container in containers):
+        raise RuntimeError('The source service must use images pinned by digest')
+    notification_env = containers[0].setdefault('env', [])
+    notification_env[:] = [item for item in notification_env if item['name'] != 'PUBSUB_AUDIENCE']
+    notification_env.append({'name': 'PUBSUB_AUDIENCE', 'value': origin + '/play/notifications'})
+
+    # Keep the runtime configuration and secret references. Leave service IAM and traffic on the source.
+    replacement = {key: current[key] for key in
+                   ('labels', 'annotations', 'ingress', 'launchStage', 'binaryAuthorization', 'scaling')
+                   if key in current}
+    replacement['template'] = template
+    replacement['invokerIamDisabled'] = False
+    params = urllib.parse.urlencode({'serviceId': target, 'validateOnly': str(validate_only).lower()})
+    operation = request(f'{services}?{params}', replacement)
+    if operation.get('error'):
+        raise RuntimeError('Cloud Run rejected the replacement API configuration')
+    if validate_only:
+        print('Validated replacement API:', origin)
+    else:
+        print('Staging replacement API:', origin)
+        if operation.get('name'):
+            print('Cloud Run operation:', operation['name'])
+
+
 def release_preflight():
     try:
         service = query('run', 'services', 'describe', CONFIG['service'], '--region=' + REGION)
@@ -433,6 +501,9 @@ def main():
     sub.add_parser('database', help='Create the paid database and its runtime secret without deploying the API')
     release = sub.add_parser('deploy', help='Create the paid database and deploy the prepared API')
     release.add_argument('--google-client-id', required=True)
+    stage = sub.add_parser('stage-api', help='Create a private API service from a serving revision')
+    stage.add_argument('--source', required=True, help='Current Cloud Run API service name')
+    stage.add_argument('--validate-only', action='store_true')
     publication = sub.add_parser('publish', help='Validate/upload a completed book and update the deployed catalog')
     publication.add_argument('package')
     publication.add_argument('--upload-only', action='store_true')
@@ -440,6 +511,8 @@ def main():
     configure()
     if args.command == 'deploy':
         deploy(args.google_client_id)
+    elif args.command == 'stage-api':
+        stage_api(args.source, args.validate_only)
     elif args.command == 'publish':
         publish(args.package, args.upload_only)
     else:

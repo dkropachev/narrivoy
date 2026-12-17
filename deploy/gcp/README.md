@@ -19,7 +19,9 @@ name with its trailing `-api` removed.
 The production project is `narrivoy`. Use `python3 deploy/gcp/manage.py status`
 to inspect the configured project's current resources. The `prepare` and
 `image` stages prepare cloud resources and record the pushed image's exact
-registry digest and source checksum in `deploy/gcp/image.json`.
+registry digest and source checksum in `deploy/gcp/image.json`. See
+[Move production to the Narrivoy hostname](CI-CD.md#move-production-to-the-narrivoy-hostname)
+for the existing deployment's name migration.
 
 ## Code and skills
 

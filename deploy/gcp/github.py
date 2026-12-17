@@ -144,7 +144,7 @@ def setup_release(repo):
               '--member=serviceAccount:' + account, '--role=roles/storage.objectCreator', '--format=none')
     variables = deploy_variables(account, provider, repository)
     variables.update(RELEASE_BUCKET=bucket, GOOGLE_WEB_CLIENT_ID=client_id,
-                     BACKEND_URL=f'https://{config["service"]}-{config["project_number"]}.{manage.REGION}.run.app',
+                     BACKEND_URL=manage.service_origin(),
                      ANDROID_UPLOAD_KEY_ALIAS='narrivoy-upload')
     github_environment(repo, environment, 'main', variables)
     for name, value in [('ANDROID_UPLOAD_KEYSTORE_BASE64', base64.b64encode(keystore.read_bytes())),
