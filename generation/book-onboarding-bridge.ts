@@ -11,9 +11,9 @@ import {z} from 'zod';
 import {atomicJson, hash, readJson} from '../shared/io.js';
 import {renderAmbience, type RenderCue} from './ambience-audio.js';
 import {recordSubscriptionPassageWithRetry} from './onboarding-speech.js';
-import {generateSunoPassage, promptNarrationRequest} from './reference-narration.js';
+import {generateSunoPassage, promptNarrationRequest, reviewSunoPassageTake} from './reference-narration.js';
 import {SunoToolError, withSuno, type SunoCall} from './suno.js';
-import {reviewSunoNarrationAudio, sunoReviewPolicy} from './suno-narration-review.js';
+import {sunoReviewPolicy} from './suno-narration-review.js';
 
 type PassageRequest = {
  title: string;
@@ -345,10 +345,13 @@ async function narrate(file: string) {
     for (const clip of ordered) {
      const take = join(output, clip.id);
      await mkdir(take, {recursive: true, mode: 0o700});
-     const audioFindings = await reviewSunoNarrationAudio(call, clip.id, join(take, 'voice-review.json'), signal);
-     if (audioFindings.length) {
+     const {findings, notes} = await reviewSunoPassageTake(call, clip.id, output, join(take, 'voice-review.json'), signal);
+     const prefix = `${clip.id}: `;
+     for (const finding of rejected) if (finding.startsWith(prefix)) rejected.delete(finding);
+     if (findings.length) {
       pending.delete(clip.id);
-      for (const note of audioFindings) rejected.add(`${clip.id}: ${note}`);
+      for (const finding of findings) rejected.add(prefix + finding);
+      for (const note of notes) rejected.add(`${prefix}Style note. ${note}`);
       await save();
       continue;
      }
@@ -377,7 +380,7 @@ async function narrate(file: string) {
     }
     if (clips.some(clip => pending.has(clip.id))) throw Error(pendingMessage);
    }
-   throw Error('No Suno take passed the listening and full-script checks in two batches.');
+   throw Error('No Suno take passed the style, listening, and full-script checks in two batches.');
   });
  } finally {
   await save();

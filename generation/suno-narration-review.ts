@@ -158,6 +158,75 @@ async function reviewPass(call: SunoCall, clipId: string, path: string, question
  }
 }
 
+const appliedSettings = z.object({
+ id: z.uuid(),
+ metadata: z.object({
+  style: z.string().nullish(), negative_style: z.string().nullish(),
+  cover_audio_id: z.string().nullish(), extend_audio_id: z.string().nullish(), voice_id: z.string().nullish(),
+  mashup_clip_ids: z.array(z.string()).nullish(), reference_audio_ids: z.array(z.string()).nullish(),
+  persona_id: z.string().nullish(),
+  speech: z.boolean().nullish(), backing_music: z.boolean().nullish(),
+ }),
+});
+
+type StyleRequest = {style: string; negative_style: string};
+
+function normalizeStyle(value: string) {
+ return value.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
+}
+
+function exclusions(value: string) {
+ return [...new Set(value.split(',').map(normalizeStyle).filter(Boolean))].sort();
+}
+
+async function reviewSunoNarrationStyle(call: SunoCall, clipId: string, path: string, request: StyleRequest) {
+ let applied: z.infer<typeof appliedSettings>;
+ try {
+  applied = appliedSettings.parse(await call('audio-retrieve', {id: clipId}));
+ } catch (error) {
+  if (error instanceof SunoToolResponseError || error instanceof z.ZodError || error instanceof SyntaxError) {
+   return {findings: ['Suno supplied invalid style settings.'], notes: []};
+  }
+  if (error instanceof SunoToolError && ['not_found', 'audio_not_found'].includes(error.reason ?? '')) {
+   return {findings: ['Suno could not retrieve style settings for this clip.'], notes: []};
+  }
+  throw error;
+ }
+ const {id, metadata} = applied;
+ if (id !== clipId) return {findings: ['Suno returned style settings for a different clip.'], notes: []};
+ const findings: string[] = [];
+ const notes: string[] = [];
+ const style = normalizeStyle(metadata.style ?? '');
+ if (!style) findings.push('Suno did not return the applied narration style.');
+ else if (style !== normalizeStyle(request.style)) findings.push('Suno returned a narration style different from the submitted style.');
+ const appliedExclusions = exclusions(metadata.negative_style ?? '');
+ const submittedExclusions = exclusions(request.negative_style);
+ if (appliedExclusions.join(',') !== submittedExclusions.join(',')) {
+  findings.push('Suno returned style exclusions different from the submitted exclusions.');
+ }
+ if (metadata.cover_audio_id || metadata.extend_audio_id || metadata.voice_id || metadata.persona_id ||
+  metadata.mashup_clip_ids?.length || metadata.reference_audio_ids?.length) {
+  findings.push('Suno reports an audio source or saved voice on a text-only take.');
+ }
+ if (metadata.backing_music === true) findings.push('Suno reports that backing music was enabled.');
+
+ if (/\b(?:clean|long|dramatic) pauses\b|\bunhurried\b/u.test(style)) {
+  notes.push('The positive style cues slower delivery or more pronounced pauses. Use connected phrases and brief breaths.');
+ }
+ if (/\bdry\b|\bacoustically treated booth\b|\broom reflections\b/u.test(style)) {
+  notes.push('The positive style names a recording treatment or space. Describe a close, natural voice and keep unwanted effects in the exclusions.');
+ }
+ if (/\b(?:silent|silence)\b/u.test(style) &&
+  /\b(?:between phrases|between sentences|before the first word|after the final word)\b/u.test(style) &&
+  !/\b(?:throughout|under (?:the )?(?:voice|speech|narration))\b/u.test(style)) {
+  notes.push('The silence instruction mentions gaps or clip boundaries and leaves the background under the voice unspecified.');
+ }
+ if (!metadata.speech) notes.push('Suno used general audio generation. The style and exclusions request voice only, and the recording still needs listening checks.');
+
+ await atomicJson(path, {clipId, requested: {style: request.style, negative_style: request.negative_style}, applied: metadata, findings, notes});
+ return {findings, notes};
+}
+
 /** Require both listening passes to clear pacing and background sound before offering a take. */
 export async function reviewSunoNarrationAudio(call: SunoCall, clipId: string, path: string, signal?: AbortSignal) {
  try {
@@ -174,4 +243,13 @@ export async function reviewSunoNarrationAudio(call: SunoCall, clipId: string, p
   if (error instanceof ClipReviewError) return [error.message];
   throw error;
  }
+}
+
+/** Verify what Suno applied before considering a take for listening clearance. */
+export async function reviewSunoNarrationTake(call: SunoCall, clipId: string, path: string, request: StyleRequest, signal?: AbortSignal) {
+ signal?.throwIfAborted();
+ const style = await reviewSunoNarrationStyle(call, clipId, `${path}.style`, request);
+ if (style.findings.length) return style;
+ const findings = await reviewSunoNarrationAudio(call, clipId, path, signal);
+ return {findings, notes: style.notes};
 }

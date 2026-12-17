@@ -2,7 +2,7 @@ import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {z} from 'zod';
 
-export type SunoCall = (tool: 'account-usage' | 'audio-create' | 'audio-wait' | 'audio-download' |
+export type SunoCall = (tool: 'account-usage' | 'audio-create' | 'audio-wait' | 'audio-download' | 'audio-retrieve' |
  'audio-listen' | 'audio-listen-wait', args: object) => Promise<unknown>;
 
 export class SunoToolError extends Error {
