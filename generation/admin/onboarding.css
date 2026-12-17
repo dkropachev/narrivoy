@@ -29,7 +29,7 @@
 .run-header,.clip-row{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
 .run-header{margin-bottom:.75rem}
 #run-detail{margin-top:1rem;border-top:1px solid var(--sand);overflow-wrap:anywhere}
-#pending-clips a,.onboarding .media-link{color:var(--sea);text-underline-offset:.2em}
+#pending-clips a,#rejected-suno-clips a,.onboarding .media-link{color:var(--sea);text-underline-offset:.2em}
 .clip-row{border-bottom:1px solid var(--sand);padding:.6rem 0}
 .clip-row a{font-size:.85rem}
 #stage-list{padding-inline-start:1.2rem;display:grid;gap:.5rem}

@@ -4,8 +4,8 @@ import {z} from 'zod';
 import {language, tokenize} from '../shared/book.js';
 import {atomicJson, hash, readJson} from '../shared/io.js';
 import {runLocked} from './lock.js';
-import {withSuno, type SunoCall} from './suno.js';
-import {reviewSunoNarrationAudio} from './suno-narration-review.js';
+import {SunoToolError, withSuno, type SunoCall} from './suno.js';
+import {reviewSunoNarrationTake} from './suno-narration-review.js';
 
 const projectRoot = resolve(import.meta.dirname, '..');
 const defaultModel = 'v6';
@@ -170,6 +170,43 @@ export async function generateSunoPassage(plan: PassagePlan, call: SunoCall) {
  return ordered;
 }
 
+export async function reviewSunoPassageTake(call: SunoCall, clipId: string, output: string, reviewPath: string, signal?: AbortSignal) {
+ const {request} = z.object({request: promptRequest}).parse(await readJson(join(output, 'request.json')));
+ return reviewSunoNarrationTake(call, clipId, reviewPath, request, signal);
+}
+
+export async function reviewSunoPassageTakes(call: SunoCall, plan: PassagePlan,
+ clips: Awaited<ReturnType<typeof generateSunoPassage>>, signal?: AbortSignal) {
+ const path = join(plan.output, 'review.json');
+ const takes = clips.map(clip => ({
+  id: clip.id, playbackUrl: clip.song_url, model: clip.metadata.model, seconds: clip.metadata.duration,
+  status: 'pending' as 'pending' | 'rejected' | 'listening-cleared' | 'review-error',
+  findings: [] as string[], notes: [] as string[],
+ }));
+ const save = () => atomicJson(path, {passage: plan.passage, language: plan.targetLanguage, persona: plan.persona, takes});
+ await save();
+ for (const take of takes) {
+  signal?.throwIfAborted();
+  const receipt = join(plan.output, `voice-review-${take.id}.json`);
+  try {
+   const {findings, notes} = await reviewSunoPassageTake(call, take.id, plan.output, receipt, signal);
+   take.status = findings.length ? 'rejected' : 'listening-cleared';
+   take.findings = findings;
+   take.notes = notes;
+  } catch (error) {
+   signal?.throwIfAborted();
+   take.status = 'review-error';
+   take.findings = [error instanceof Error ? error.message : String(error)];
+   if (error instanceof SunoToolError) {
+    await save();
+    throw error;
+   }
+  }
+  await save();
+ }
+ return {path, takes};
+}
+
 const help = `Usage: npm run book:narration -- BOOK --language es|en|ru --persona ID [options]
 
   --catalog PATH                     Local persona catalog (default: BOOK/audio/samples/personas.json)
@@ -178,7 +215,7 @@ const help = `Usage: npm run book:narration -- BOOK --language es|en|ru --person
   --passage ID                       Process one passage (default: all passages)
   --target-seconds N                 Override the estimated clip length (15–360)
   --attempt NAME                     Give a fresh batch a name so it can be resumed separately
-  --generate                         Submit text to Suno and screen the pacing and background audio
+  --generate                         Submit text to Suno and review the applied style, pacing, and background audio
 
 Without --generate, prints the plan without contacting Suno.`;
 
@@ -225,23 +262,25 @@ async function main() {
    const usage = z.object({allowed_models: z.array(z.string())}).parse(await call('account-usage', {}));
    const model = plan[0].request.model;
    if (!usage.allowed_models.includes(model)) throw new Error(`Suno ${model} is unavailable on this account.`);
-   const emptyPassages: string[] = [];
+   const blocked: string[] = [];
    for (const passage of plan) {
     const clips = await generateSunoPassage(passage, call);
+    const {path, takes} = await reviewSunoPassageTakes(call, passage, clips, controller.signal);
     console.log(`${passage.targetLanguage}/${passage.passage}`);
+    console.log(`  Review saved to ${path}`);
     let clear = 0;
-    for (const clip of clips) {
-     const findings = await reviewSunoNarrationAudio(call, clip.id, join(passage.output, `voice-review-${clip.id}.json`), controller.signal);
-     if (findings.length) {
-      console.error(`  Rejected ${clip.id}: ${findings.join(' ')}`);
+    for (const take of takes) {
+     for (const note of take.notes) console.error(`  Style note for ${take.id}: ${note}`);
+     if (take.status !== 'listening-cleared') {
+      console.error(`  ${take.status === 'rejected' ? 'Rejected' : 'Could not review'} ${take.id}: ${take.findings.join(' ')}`);
       continue;
      }
      clear++;
-     console.log(`  ${clip.song_url} (${clip.metadata.duration}s, waveform and script checks pending)`);
+     console.log(`  ${take.playbackUrl} (${take.seconds}s, waveform and script checks pending)`);
     }
-    if (!clear) emptyPassages.push(passage.passage);
+    if (!clear) blocked.push(passage.passage);
    }
-   if (emptyPassages.length) throw Error(`No Suno take cleared both listening checks for: ${emptyPassages.join(', ')}.`);
+   if (blocked.length) throw Error(`No Suno take cleared the style and listening checks for ${blocked.join(', ')}. See the saved reviews.`);
   });
  } finally {
   process.off('SIGINT', abort);

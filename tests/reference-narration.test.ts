@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import {execFile, spawnSync} from 'node:child_process';
-import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test, type TestContext} from 'node:test';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
-import {atomicJson} from '../shared/io.js';
-import {generateSunoPassage, planSunoNarration, promptNarrationRequest} from '../generation/reference-narration.js';
+import {atomicJson, readJson} from '../shared/io.js';
+import {generateSunoPassage, planSunoNarration, promptNarrationRequest, reviewSunoPassageTake, reviewSunoPassageTakes} from '../generation/reference-narration.js';
 import {SunoToolError,type SunoCall} from '../generation/suno.js';
 import {reviewSunoNarrationAudio, sunoReviewPolicy} from '../generation/suno-narration-review.js';
 
@@ -271,11 +271,84 @@ test('retries a listening request when Suno has too many questions pending', asy
  assert.equal(requests, 3);
 });
 
+test('reviews the applied Suno style against the saved request before listening clearance', async t => {
+ const {English} = await plan(t);
+ const request = {
+  ...English.request,
+  style: 'Read in native English. Use a dry booth, clean pauses, and an unhurried pace. Keep the background silent between phrases.',
+ };
+ await atomicJson(join(English.output, 'request.json'), {request});
+ const path = join(English.output, 'review.json');
+ const calls: string[] = [];
+ const settings = {style: request.style, negative_style: request.negative_style.split(', ').reverse().join(',')};
+ const call: SunoCall = async (tool, args) => {
+  calls.push(tool);
+  if (tool === 'audio-retrieve') {
+   assert.deepEqual(args, {id: take});
+   return {id: take, metadata: settings};
+  }
+  assert.equal(tool, 'audio-listen');
+  return {id: `review-${calls.length}`, audio_id: take, status: 'complete', answer: JSON.stringify(clearedListening)};
+ };
+ const review = await reviewSunoPassageTake(call, take, English.output, path);
+ assert.deepEqual(review.findings, []);
+ assert.match(review.notes.join(' '), /slower delivery.*recording treatment.*under the voice unspecified.*general audio generation/);
+ assert.deepEqual(calls, ['audio-retrieve', 'audio-listen', 'audio-listen']);
+ assert.deepEqual(await readJson(`${path}.style`), {
+  clipId: take, requested: {style: request.style, negative_style: request.negative_style}, applied: settings,
+  findings: [], notes: review.notes,
+ });
+});
+
+test('blocks Suno style drift, missing exclusions, references, and enabled backing before listening', async t => {
+ const {English} = await plan(t);
+ await atomicJson(join(English.output, 'request.json'), {request: English.request});
+ const path = join(English.output, 'review.json');
+ const call: SunoCall = async tool => {
+  assert.equal(tool, 'audio-retrieve');
+  return {id: take, metadata: {style: 'Different delivery', reference_audio_ids: [source], backing_music: true}};
+ };
+ const review = await reviewSunoPassageTake(call, take, English.output, path);
+ assert.deepEqual(review.findings, [
+  'Suno returned a narration style different from the submitted style.',
+  'Suno returned style exclusions different from the submitted exclusions.',
+  'Suno reports an audio source or saved voice on a text-only take.',
+  'Suno reports that backing music was enabled.',
+ ]);
+ const wrongClip: SunoCall = async () => ({id: source, metadata: {}});
+ assert.deepEqual((await reviewSunoPassageTake(wrongClip, take, English.output, path)).findings,
+  ['Suno returned style settings for a different clip.']);
+});
+
+test('keeps an audition review when no Suno take clears and a review is unavailable', async t => {
+ const {English} = await plan(t);
+ await atomicJson(join(English.output, 'request.json'), {request: English.request});
+ const clips = [source, take].map(id => ({id, song_url: song(id), status: 'complete', metadata: {model: 'v6' as const, duration: 28}}));
+ const call: SunoCall = async (tool, args) => {
+  const {id} = args as {id: string};
+  if (tool === 'audio-retrieve') {
+   if (id === source) throw Error('Suno review connection lost');
+   return {id, metadata: {style: English.request.style, negative_style: English.request.negative_style}};
+  }
+  assert.equal(tool, 'audio-listen');
+  return {id: 'listening', audio_id: take, status: 'complete', answer: JSON.stringify({...clearedListening, backgroundMusic: 'audible'})};
+ };
+ const {path, takes} = await reviewSunoPassageTakes(call, English, clips);
+ assert.deepEqual(takes.map(({status, playbackUrl, findings}) => ({status, playbackUrl, findings})), [
+  {status: 'review-error', playbackUrl: song(source), findings: ['Suno review connection lost']},
+  {status: 'rejected', playbackUrl: song(take), findings: ['Audible background music in narration.']},
+ ]);
+ assert.deepEqual(await readJson(path), {language: 'en', persona: 'darya', passage: 's1', takes});
+});
+
 async function mockSuno(book: string) {
  const bin = join(book, 'bin');
  await mkdir(bin);
  await writeFile(join(bin, 'codex'), `#!/usr/bin/env node
 const {createInterface} = require('node:readline');
+const {readFileSync, writeFileSync, existsSync} = require('node:fs');
+const settingsFile = ${JSON.stringify(join(bin, 'applied-settings.json'))};
+const applied = existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, 'utf8')) : {};
 const early = ${JSON.stringify(take)}, later = ${JSON.stringify(source)};
 const clear = ${JSON.stringify(clearedListening)};
 let batch = 0;
@@ -295,10 +368,13 @@ createInterface({input: process.stdin}).on('line', line => {
      if (process.env.NARRIVOY_TEST_SUNO_RESUMING) throw Error('Resume created a new batch');
      const first = process.env.NARRIVOY_TEST_SUNO_BATCHES ? ++batch === 1 : args.lyrics.startsWith('First');
      value = {clip_ids: first && process.env.NARRIVOY_TEST_SUNO_EMPTY_RESULT ? [early, later] : [first ? early : later]};
+     for (const clip of value.clip_ids) applied[clip] = {style: args.style, negative_style: args.negative_style};
+     writeFileSync(settingsFile, JSON.stringify(applied));
      break;
     }
     case 'audio-wait': value = {clips: args.ids.map(id => ({id, song_url: 'https://suno.com/song/'+id,
      status: 'complete', metadata: {model: 'v6', duration: 20}}))}; break;
+    case 'audio-retrieve': value = {id: args.id, metadata: applied[args.id]}; break;
     case 'audio-listen':
      if (process.env.NARRIVOY_TEST_SUNO_LISTEN_QUOTA) {
       process.stdout.write(JSON.stringify({id, result: {isError: true,
@@ -354,9 +430,15 @@ test('generation continues after a rejected passage and prints later cleared tak
   assert.ok(stdout.includes(song(source)), `stdout: ${stdout}; stderr: ${stderr}`);
   assert.ok(!stdout.includes(song(take)));
   assert.match(stderr, /Suno voice-effects review failed after retry: analysis failed/);
-  assert.match(stderr, /No Suno take cleared both listening checks for: first/);
+  assert.match(stderr, /No Suno take cleared the style and listening checks for first/);
   return true;
  });
+ const first = join(settings.book, 'work/suno-narration/en/darya/first');
+ const [attempt] = await readdir(first);
+ const {takes} = await readJson(join(first, attempt, 'review.json'));
+ assert.equal(takes[0].status, 'rejected');
+ assert.equal(takes[0].playbackUrl, song(take));
+ assert.match(takes[0].findings[0], /analysis failed/);
 });
 
 test('generation checks the next take after an empty listening result', async t => {

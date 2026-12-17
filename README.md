@@ -137,7 +137,8 @@ prompted. Upload the
 manuscript, select the source language, and enter the target languages and
 persona IDs. The run starts on the studio machine.
 You can return to it from **Onboarding runs** to check progress, stop or resume
-it, and approve a specific Suno download after listening to the take.
+it, or open **Review Suno takes** to inspect rejected takes and their findings.
+Eligible takes have a separate download approval control.
 
 Once the bundle is verified, open **Review Studio** from Book status or the run.
 Read the passage text and inspect the illustrations in each language. The last
@@ -337,7 +338,9 @@ npm run book:narration -- books/example-book --language ru --persona darya --pas
 npm run book:narration -- books/example-book --language ru --persona darya --passage s1 --generate
 ```
 
-Omit `--passage` to process every passage in the selected edition. The default model is `v6`. Use `--model v6.1` for an audition on that model, `--attempt NAME` for a fresh batch, or `--target-seconds N` to give a clipped passage more room. The command records submissions under the book's ignored `work/suno-narration/` directory and resumes the same submission when rerun. Both listening checks must clear the pacing, sound effects and ambience, music, echo, reverb, and doubled vocals before the CLI offers a take for playback. Onboarding also verifies the downloaded waveform and full script.
+Omit `--passage` to process every passage in the selected edition. The default model is `v6`. Use `--model v6.1` for an audition on that model, `--attempt NAME` for a fresh batch, or `--target-seconds N` to give a clipped passage more room. The command records submissions under the book's ignored `work/suno-narration/` directory and resumes the same submission when rerun. The style review compares the applied style and exclusions with the saved request and checks for reported audio sources, saved voices, and backing music. Both listening checks must also pass before the CLI offers a take for playback. Onboarding verifies the downloaded waveform and full script.
+
+Each audition saves its findings and playback links in `review.json`, including when every take is rejected. Read the review file to inspect those takes. The CLI checks the remaining passages after a rejected take and reports any passage that did not clear.
 
 ## Generate book ambience locally
 

@@ -376,7 +376,7 @@ export function setupOnboarding(session){
   if(!run)return;
   showRunProgress(bookForRun({...run,recorded:true}));
   for(const id of ['resume-run','recheck-bundle','stop-run','export-run','publish-run','review-before-staging',
-   'download-approval','approval-shortcut','run-stages','log-details'])$(id).hidden=true;
+   'download-approval','rejected-suno-review','approval-shortcut','run-stages','log-details'])$(id).hidden=true;
   $('approval-empty').hidden=false;
   $('approval-empty').textContent='Reconnect the processing worker to review approvals.';
   reviewReady=false;
@@ -410,6 +410,9 @@ export function setupOnboarding(session){
   $('run-progress').replaceChildren();
   $('run-milestones').replaceChildren();
   $('pending-clips').replaceChildren();
+  $('rejected-suno-review').open=false;
+  delete $('rejected-suno-review').dataset.signature;
+  $('rejected-suno-clips').replaceChildren();
   $('stage-list').replaceChildren();
   $('run-log').textContent='';
   $('publication-state').textContent='';
@@ -433,6 +436,41 @@ export function setupOnboarding(session){
   });
   $('stage-list').replaceChildren(...items);
  }
+ function renderRejectedSunoTakes(stages){
+  const groups=stages.flatMap(stage=>{
+   if(!/^[^/]+\/narration\/[^/]+\/[^/]+\/[^/]+$/u.test(stage.name))return [];
+   const clips=(stage.providerIds??[]).flatMap(id=>{
+    if(!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu.test(id))return [];
+    const prefix=`${id}: `;
+    const findings=(stage.findings??[]).filter(note=>note.startsWith(prefix)).map(note=>note.slice(prefix.length));
+    return findings.length?[{id,findings}]:[];
+   });
+   return clips.length?[{name:stage.name,clips}]:[];
+  });
+  const count=groups.reduce((total,group)=>total+group.clips.length,0);
+  const review=$('rejected-suno-review');
+  review.hidden=count===0;
+  const signature=JSON.stringify(groups);
+  if(signature===review.dataset.signature)return count;
+  review.dataset.signature=signature;
+  $('rejected-suno-summary').textContent=`Review ${count} rejected Suno ${count===1?'take':'takes'}`;
+  $('rejected-suno-clips').replaceChildren(...groups.map(({name,clips})=>{
+   const section=document.createElement('section'),heading=document.createElement('h3'),list=document.createElement('ul');
+   heading.textContent=stageLabel(name);
+   for(const {id,findings} of clips){
+    const item=document.createElement('li'),link=document.createElement('a');
+    link.href=`https://suno.com/song/${id}`;link.target='_blank';link.rel='noopener noreferrer';
+    link.textContent=`Listen to rejected take (${id.slice(0,8)})`;
+    const notes=document.createElement('ul');
+    for(const finding of findings){
+     const note=document.createElement('li');note.textContent=finding;notes.append(note);
+    }
+    item.append(link,notes);list.append(item);
+   }
+   section.append(heading,list);return section;
+  }));
+  return count;
+ }
  function renderApprovals(stages,running){
   const pending=new Map();
   if(!running)for(const stage of stages){
@@ -440,9 +478,10 @@ export function setupOnboarding(session){
    if(stage.downloadApproval) pending.set(stage.downloadApproval.clipId,stage.name);
   }
   $('download-approval').hidden=!pending.size;
-  $('approval-empty').hidden=!!pending.size;
+  const rejected=renderRejectedSunoTakes(stages);
+  $('approval-empty').hidden=Boolean(pending.size||rejected);
   const signature=JSON.stringify([...pending]);
-  if(signature===renderedPending)return;
+  if(signature===renderedPending)return rejected;
   renderedPending=signature;
   $('pending-clips').replaceChildren(...[...pending].map(([clip,stage])=>{
    const row=document.createElement('div');row.className='clip-row';
@@ -460,6 +499,7 @@ export function setupOnboarding(session){
    };
    row.append(link,approve);return row;
   }));
+  return rejected;
  }
 
  function addMedia(container,runId,path,label,kind){
@@ -594,7 +634,9 @@ export function setupOnboarding(session){
   showRunProgress(bookForRun(updated));
   const focused=document.activeElement;
   const awaitsApproval=stage==='awaiting-approval';
-  $('approval-shortcut').hidden=!awaitsApproval;
+  const rejected=renderApprovals(run.stages,run.running);
+  $('approval-shortcut').hidden=!awaitsApproval&&!rejected;
+  setText('approval-shortcut',awaitsApproval?'Review Suno take':'Review Suno takes');
   $('resume-run').hidden=run.complete||run.running||awaitsApproval||run.revised;
   $('recheck-bundle').hidden=!run.complete||!!run.revised||['queued','running'].includes(run.milestones?.animation?.state);
   $('stop-run').hidden=!run.running;
@@ -613,7 +655,7 @@ export function setupOnboarding(session){
   if(!reviewReady)pauseReviewStudio();
   showReviewStudio();
   $('run-stages').hidden=!run.stages.length;
-  $('approval-empty').textContent='No take is awaiting approval.';
+  $('approval-empty').textContent='No Suno takes to review.';
   $('bundle-empty').textContent=run.bundleReviewIssue??'The bundle will appear after manuscript, audio, and timing checks finish.';
   $('catalog-title').required=(run.bundle?.stories.length??0)>1;
   if(!$('publish-run').open){
@@ -624,7 +666,7 @@ export function setupOnboarding(session){
   $('publication-state').textContent=run.publication?`Package ${run.publication.id} v${run.publication.version} staged.`:'';
   $('log-details').hidden=!run.log;
   $('run-log').textContent=run.log??'';
-  renderStages(run.stages);renderApprovals(run.stages,run.running);renderBundle(run.bundle,id);updateControls();
+  renderStages(run.stages);renderBundle(run.bundle,id);updateControls();
   if(['queued','running'].includes(run.milestones?.animation?.state))queueRunRefresh(id,2500);
   else if(!run.complete)queueRunRefresh(id,run.running?2500:8000);
  }

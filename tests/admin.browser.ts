@@ -70,9 +70,9 @@ try {
  assert.equal(await page.getByRole('link',{name:'Open Codex sign-in'}).getAttribute('href'),'https://auth.openai.com/codex/device');
  await page.unroute('**/admin/api/codex');
  await page.route('**/admin/api/codex',route=>route.fulfill({json:{status:'signed-in'}}));
- const runId='campana-123',clip='11111111-2222-4333-8444-555555555555';
+ const runId='campana-123',clip='11111111-2222-4333-8444-555555555555',rejectedClip='22222222-2222-4333-8444-555555555555';
  const manuscript='La campana\n\nSonó una campana.';
- let uploaded=false,editorialBlocked=true,approved=false,published=false;
+ let uploaded=false,editorialBlocked=true,onlyRejected=true,approved=false,published=false;
  await page.route('**/admin/api/onboarding',route=>{
   assert.equal(route.request().headers().authorization,'Bearer test-google-token');
   if(route.request().method()==='GET')return route.fulfill({json:{runs:uploaded?[{id:runId,bookId:'campana',name:'campana.txt',stage:'awaiting-approval'}]:[]}});
@@ -86,19 +86,21 @@ try {
  });
  await page.route(`**/admin/api/onboarding/${runId}`,route=>route.fulfill({json:{
   id:runId,sourceName:'campana.txt',running:false,complete:approved,log:'',
-  stage:approved?'review':editorialBlocked?'blocked':'awaiting-approval',
+  stage:approved?'review':editorialBlocked||onlyRejected?'blocked':'awaiting-approval',
   stages:approved?[{name:'bundle',status:'complete'}]:editorialBlocked
    ?[{name:'story-001/metadata/approval',status:'blocked',error:'Production plan still needs changes after 8 fix rounds.',
     findings:['Section 1 · Check the scene continuity.']}]
-   :[{name:'story-001/narration/es/darya/passage-001',status:'blocked',pendingSunoDownloadIds:[clip]}],
+   :[{name:'story-001/narration/es/darya/passage-001',status:'blocked',providerIds:[rejectedClip,clip],
+    findings:[rejectedClip+': Audible background music in narration.'],pendingSunoDownloadIds:onlyRejected?[]:[clip]}],
   publication:published?{id:'campana',version:1}:null,
   bundle:approved?{source:'source.txt',sourceManifest:'source-manifest.json',audioReview:'visual and signal-level inspection',incompleteStories:[],stories:[{
    title:'La campana',metadata:'story/production.json',illustrations:[],narrations:[{language:'es',persona:'darya',narration:'story/narration.wav',sound:'story/sound.wav',music:'story/music.wav',timeline:'story/timeline.json'}],
   }]}:null,
  }}));
  await page.route(`**/admin/api/onboarding/${runId}/resume`,route=>{
-  assert.deepEqual(route.request().postDataJSON(),editorialBlocked?{}:{clip});
+  assert.deepEqual(route.request().postDataJSON(),editorialBlocked||onlyRejected?{}:{clip});
   if(editorialBlocked)editorialBlocked=false;
+  else if(onlyRejected)onlyRejected=false;
   else approved=true;
   return route.fulfill({status:202,json:{id:runId}});
  });
@@ -125,7 +127,14 @@ try {
  await page.getByText('Section 1 · Check the scene continuity.').waitFor();
  await page.getByText('Checkpoint details',{exact:true}).click();
  await page.getByRole('button',{name:'Resume run',exact:true}).click();
- await page.getByRole('button',{name:'Review Suno take'}).click();
+ await page.getByRole('button',{name:'Review Suno takes',exact:true}).click();
+ await page.getByText('Review 1 rejected Suno take',{exact:true}).click();
+ const rejectedReview=page.locator('#rejected-suno-review');
+ await expect(rejectedReview.getByText('Audible background music in narration.')).toBeVisible();
+ await expect(rejectedReview.getByRole('link',{name:/Listen to rejected take/u})).toHaveAttribute('href',`https://suno.com/song/${rejectedClip}`);
+ await expect(page.getByRole('button',{name:'Approve download and resume'})).toHaveCount(0);
+ await page.getByRole('button',{name:'Resume run',exact:true}).click();
+ await page.getByRole('button',{name:'Review Suno take',exact:true}).click();
  await page.getByRole('button',{name:'Approve download and resume'}).click();
  await page.getByRole('dialog').getByRole('button',{name:'Approve and resume'}).click();
  await page.locator('#run-state').getByText('Ready for review',{exact:true}).waitFor();

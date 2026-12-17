@@ -53,7 +53,14 @@
       <details id="run-stages"><summary>Checkpoint details</summary><ul id="stage-list"></ul><button class="button" type="button" id="recheck-bundle" hidden>Recheck bundle</button></details>
       <details id="log-details" hidden><summary>Latest run log</summary><pre id="run-log"></pre></details>
       </section>
-      <section data-run-pane="approval" hidden><p id="approval-empty" class="muted">No take is awaiting approval.</p><section id="download-approval" hidden><h2>Suno download approval</h2><p>Listen to a take before spending one download credit.</p><div id="pending-clips"></div></section></section>
+      <section data-run-pane="approval" hidden>
+       <p id="approval-empty" class="muted">No Suno takes to review.</p>
+       <section id="download-approval" hidden><h2>Suno download approval</h2><p>Listen to a take before spending one download credit.</p><div id="pending-clips"></div></section>
+       <details id="rejected-suno-review" hidden>
+        <summary id="rejected-suno-summary">Rejected Suno takes</summary>
+        <div id="rejected-suno-clips"></div>
+       </details>
+      </section>
       <section data-run-pane="review" hidden><p id="review-unavailable" class="muted">Review Studio opens when the bundle has been verified.</p><iframe id="run-review-frame" title="Review Studio" hidden></iframe></section>
       <section data-run-pane="bundle" hidden><p id="bundle-empty" class="muted">The bundle will appear after manuscript, audio, and timing checks finish.</p>
       <section id="run-bundle" hidden><h2>Production bundle</h2><p id="bundle-status"></p><div id="bundle-stories"></div></section>
